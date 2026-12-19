@@ -14,3 +14,28 @@ describe("server", () => {
     expect(await res.json()).toMatchObject({ error: { code: "not_found" } });
   });
 });
+
+describe("server errors", () => {
+  it("maps thrown AwikiErrors to their status and body", async () => {
+    const { AwikiError } = await import("@awiki/core");
+    const app = createApp();
+    app.get("/boom", () => {
+      throw new AwikiError("conflict", "Changed.", { hint: "Pull first." });
+    });
+    const res = await app.request("/boom");
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: { code: "conflict", message: "Changed.", hint: "Pull first." },
+    });
+  });
+
+  it("hides unexpected errors", async () => {
+    const app = createApp();
+    app.get("/boom", () => {
+      throw new Error("secret detail");
+    });
+    const res = await app.request("/boom");
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain("secret");
+  });
+});
