@@ -388,6 +388,24 @@ describe("large inputs", () => {
     expect(applyUnified(a, patch)).toBe(b);
   });
 
+  it("does not overflow the stack on inputs that nest patience splits deeply", () => {
+    // Each step reveals one new unique anchor per recursive split (found in review).
+    // 20,000 steps (60,000 lines) overflow the stack on Node 22 without the depth cap.
+    const a = ["a", "a"];
+    const b = ["b", "b"];
+    for (let i = 1; i <= 20_000; i++) {
+      a.push(String(i), String(i - 1), "a");
+      b.push(String(i), "b", String(i - 1));
+    }
+    const ta = a.join("\n");
+    const tb = b.join("\n");
+    const t0 = performance.now();
+    const patch = unifiedDiff(ta, tb);
+    expect(applyUnified(ta, patch)).toBe(tb);
+    expect(merge3(ta, ta, tb).text).toBe(tb);
+    expect(performance.now() - t0).toBeLessThan(5_000);
+  });
+
   it("merges large inputs with separate edits", () => {
     const base = big(50_000, "x");
     const ours = base.replace("x row 10 of", "OURS row 10 of");

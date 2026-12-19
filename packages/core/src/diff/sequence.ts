@@ -23,6 +23,12 @@ export interface DiffChunk {
 
 /** Below this many lines (both sides), skip patience anchoring and go straight to Myers. */
 const SMALL_RANGE = 2_000;
+/**
+ * Deepest nesting of patience splits. Adversarial inputs can reveal one new
+ * anchor per level; past this depth the range goes to the budgeted Myers
+ * instead, so the call stack stays bounded whatever the input.
+ */
+const MAX_SPLIT_DEPTH = 32;
 /** Largest edit distance Myers explores before giving up on a range. */
 const MAX_EDITS = 2_000;
 /** Snake steps Myers may take for one range before giving up. */
@@ -47,7 +53,7 @@ class Builder {
 
 export function diffSequences(a: Seq, b: Seq): DiffChunk[] {
   const out = new Builder();
-  diffRange(a, 0, a.length, b, 0, b.length, out);
+  diffRange(a, 0, a.length, b, 0, b.length, out, 0);
   return out.chunks;
 }
 
@@ -59,6 +65,7 @@ function diffRange(
   bLo: number,
   bHi: number,
   out: Builder,
+  depth: number,
 ): void {
   let pre = 0;
   while (aLo + pre < aHi && bLo + pre < bHi && a[aLo + pre] === b[bLo + pre]) pre++;
@@ -75,7 +82,8 @@ function diffRange(
     out.push(false, aLo, sufA, bLo, sufB);
   } else if (
     sufA - aLo + (sufB - bLo) <= SMALL_RANGE ||
-    !splitOnAnchors(a, aLo, sufA, b, bLo, sufB, out)
+    depth >= MAX_SPLIT_DEPTH ||
+    !splitOnAnchors(a, aLo, sufA, b, bLo, sufB, out, depth)
   ) {
     if (!myers(a, aLo, sufA, b, bLo, sufB, out)) out.push(false, aLo, sufA, bLo, sufB);
   }
@@ -92,6 +100,7 @@ function splitOnAnchors(
   bLo: number,
   bHi: number,
   out: Builder,
+  depth: number,
 ): boolean {
   // count[id] = [occurrences in a, position in a, occurrences in b, position in b]
   const seen = new Map<number, [number, number, number, number]>();
@@ -136,12 +145,12 @@ function splitOnAnchors(
   let ai = aLo;
   let bi = bLo;
   for (const [pa, pb] of anchors) {
-    diffRange(a, ai, pa, b, bi, pb, out);
+    diffRange(a, ai, pa, b, bi, pb, out, depth + 1);
     out.push(true, pa, pa + 1, pb, pb + 1);
     ai = pa + 1;
     bi = pb + 1;
   }
-  diffRange(a, ai, aHi, b, bi, bHi, out);
+  diffRange(a, ai, aHi, b, bi, bHi, out, depth + 1);
   return true;
 }
 
