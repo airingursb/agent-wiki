@@ -1,4 +1,4 @@
-import { VERSION } from "@awiki/core";
+import { AwikiError, VERSION } from "@awiki/core";
 
 export interface RunResult {
   code: number;
@@ -35,14 +35,17 @@ export function run(argv: string[]): RunResult {
     };
   }
 
-  const error = {
-    code: "invalid_argument",
-    message: `Unknown command: ${first}`,
+  const error = new AwikiError("invalid_argument", `Unknown command: ${first}`, {
     hint: "Run `awiki --help` to see available commands.",
-  };
+  });
   return {
     code: 2,
     stdout: "",
-    stderr: json ? `${JSON.stringify({ error })}\n` : `error: ${error.message}\n${error.hint}\n`,
+    stderr: json
+      ? `${JSON.stringify(error)}
+`
+      : `error: ${error.message}
+${error.hint}
+`,
   };
 }
