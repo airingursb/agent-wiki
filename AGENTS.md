@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Working agreement for anyone (human or coding agent) changing this repository. Read it before your first change. If something here is wrong or out of date, fix it in the same PR that proves it wrong.
+Working agreement for anyone (human or coding agent) changing this repository. Read it before your first change. If something here is wrong or out of date, fix it in the same PR that proves it wrong. `CLAUDE.md` is a symlink to this file; edit only this one.
 
 The product spec lives in [README.md](./README.md). This file is about how we build it.
 
@@ -21,7 +21,7 @@ packages/
 docs/        Design notes and ADRs (docs/adr/NNNN-title.md).
 ```
 
-Dependency direction: `cli`, `mcp`, `server`, `reader` → `core`. Nothing depends on `cli` or `server`. `core` never imports Node-only or browser-only APIs.
+Dependency direction: `cli`, `mcp`, `server`, `reader` → `core`. Nothing depends on `cli`; only `cli` may import `server`, lazily, to implement `awiki server`. `core` never imports Node-only or browser-only APIs.
 
 ## Toolchain
 
@@ -79,11 +79,88 @@ These are the invariants that make the product work. A PR that breaks one is wro
 
 Guides show real commands with `--json` and describe failure modes (conflict, forbidden) and how to recover.
 
-## Commits and PRs
+## Commit messages: Conventional Commits
 
-- Conventional commits: `feat(cli): …`, `fix(server): …`, `docs: …`.
-- One logical change per PR. Describe user-visible behaviour, how you verified it, and any hard rule it touches.
-- Do not commit secrets, `.env` files or local data directories (`awiki-data/`).
+```
+<type>(<scope>): <what this change does>
+
+<body: why, optional>
+
+<footer: refs, BREAKING CHANGE, Co-Authored-By, optional>
+```
+
+- **Types:** `feat` `fix` `docs` `refactor` `test` `perf` `build` `ci` `chore`.
+- **Scope** is the package or area: `core`, `server`, `cli`, `reader`, `mcp`, `skills`, `migrations`, `deploy`, `adr`. Leave it out when a change spans several.
+- **Subject:** English, lower case, imperative (`add`, not `added`), no trailing period, ≤ 72 characters.
+- **One commit, one thing.** An unrelated fix found along the way is a separate commit.
+- **Breaking changes** get `!` after the type and a `BREAKING CHANGE: <what changed, how to migrate>` footer.
+- Commits written by an agent end with a `Co-Authored-By:` line naming the model.
+
+## Working together: issues and PRs
+
+Several people work on this repo at the same time, each with their own agents. The failure we guard against is two people (or two agents) doing the same thing, or editing the same area without knowing.
+
+### One issue per piece of work
+
+- Anything that takes more than a few minutes starts as an issue: what to do, which README/ADR section it implements, and what "done" means.
+- Label by area so ownership is visible:
+
+  | Label | Area |
+  | --- | --- |
+  | `core` | `packages/core/` |
+  | `server` | `packages/server/`, `migrations/`, deploy files |
+  | `cli` | `packages/cli/`, `packages/mcp/`, `packages/skills/` |
+  | `reader` | `packages/reader/` |
+  | `contract` | Shared agreements: the HTTP API shape, DB schema, error codes, permission predicates in `core`, this file |
+  | `docs` | README, ADRs |
+
+- Every issue belongs to a milestone (`v0.1`, `v0.2`, …) matching the README roadmap. Split large issues into sub-issues.
+
+### Check before you start
+
+Humans and agents alike, before writing code for an issue:
+
+```sh
+gh issue view <n>              # assigned? anyone saying they're on it in the comments?
+gh pr list --state open        # any PR (drafts included) touching the same area?
+git fetch && git branch -r     # any branch carrying this issue number?
+```
+
+Only claim it if all three are clear. **If someone has already done part of it, stop and say so on the issue; do not write a second version.** An agent that finds this stops and asks its human; it never decides on its own to rewrite, merge or discard someone else's work.
+
+### Claiming and letting go
+
+- Claim: `gh issue edit <n> --add-assignee @me` and comment "starting, branch `<branch>`".
+- Push early and open a draft PR (`gh pr create --draft`) whose body says `Closes #<n>`, so the PR list shows who is doing what.
+- Stopping halfway: comment where you got to and whether the branch should be kept, then unassign yourself.
+- Keep one or two issues in flight per person; leave the rest for others.
+
+### Someone else's area
+
+- Don't take over an assigned issue. Ask on it first; start only after they agree.
+- Need a stub of someone else's part to make progress? Keep it in your own package or in test files, not as a real implementation in theirs.
+- Need to change their area? Mention them on the issue with what and why, and wait for agreement (or ask them to make the change).
+
+### Changing a `contract`
+
+- Its own PR, labelled `contract`, never mixed with feature code.
+- Needs approval from every other active maintainer before merging.
+- Lands on `main` first; feature branches rebase onto it afterwards.
+
+## Branches and merging
+
+- **`main` changes only through PRs.** No direct pushes, no force pushes. CI must be green and at least one other person must approve.
+- **Branch names:** `<person>/<issue>-<what>`, e.g. `airing/3-core-selectors`. One issue, one branch, one PR; a PR closes only its own issue.
+- **Branch from the latest `main`.** To stack on an unmerged PR, target that PR's branch and say "stacked on #<n>" in the body; retarget to `main` once it merges.
+- **Squash and merge.** The PR title becomes the commit on `main`, so it follows Conventional Commits.
+- Your own branch: rebase and `git push --force-with-lease` freely. Someone else's branch: never push; comment or open your own branch.
+- Delete branches after merging. Ping draft PRs that have been idle for several days.
+
+## Never commit
+
+- Secrets, tokens, keys, `.env` files, local data directories (`awiki-data/`).
+- Internal data from any company or employer: internal system names, domains, metrics, colleagues' names, verbatim internal documents.
+- Code copied from other projects. Borrow ideas, not code; keep upstream license notices on any third-party test fixtures.
 
 ## When unsure
 
