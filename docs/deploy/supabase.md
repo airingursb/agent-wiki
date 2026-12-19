@@ -74,6 +74,8 @@ fly certs add wiki.example.com          # then point a CNAME for wiki.example.co
 fly logs | grep 'One-time password'     # printed once, on the first start
 ```
 
+`ghcr.io/airingursb/agent-wiki` is only pullable without credentials while the repository is public. Otherwise, build from a checkout instead: delete the `[build]` section, put `fly.toml` in the repo root and run `fly deploy` there (Fly builds the `Dockerfile` remotely). Or run `docker build -t awiki .` and push the image to a registry your host can pull from.
+
 On any other container host, the same image and variables work:
 
 ```sh
