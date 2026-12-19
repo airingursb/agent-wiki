@@ -1,6 +1,7 @@
 import { API_PREFIX, AwikiError, newId, toErrorBody, VERSION } from "@awiki/core";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { sql } from "kysely";
 import { ANONYMOUS, authMiddleware } from "./http/auth.js";
 import type { AppDeps, AppEnv } from "./http/env.js";
 import { loginLimiter } from "./http/login-limiter.js";
@@ -19,6 +20,9 @@ export type { AppDeps, AppEnv, Auth } from "./http/env.js";
  * `app.request`. Without `deps` only the health route exists, which is what
  * the process-level tests need before a database is configured.
  */
+/** sha256 of no bytes: a valid address that readiness can look up. */
+const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
 export function createApp(deps?: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use(async (c, next) => {
@@ -30,6 +34,20 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
   });
   app.get(`${API_PREFIX}/health`, (c) => c.json({ ok: true, version: VERSION }));
   if (deps) {
+    // Before auth: readiness needs no credentials and must not touch sessions.
+    app.get(`${API_PREFIX}/ready`, async (c) => {
+      try {
+        await sql`select 1`.execute(deps.db.kysely);
+        await deps.blobs.has(EMPTY_SHA256);
+      } catch {
+        const err = new AwikiError("unavailable", "The database or blob store is not reachable.", {
+          hint: "Check the server logs and the database and blob store settings.",
+          retryable: true,
+        });
+        return c.json(err.toBody(c.get("requestId")), 503);
+      }
+      return c.json({ ok: true });
+    });
     app.use(authMiddleware(deps));
     const failures = loginLimiter(deps.clock);
     authRoutes(app, deps, failures);
