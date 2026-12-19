@@ -17,6 +17,7 @@ import {
   signPass,
   softDeletePage,
   transaction,
+  updatePageSettings,
 } from "../../src/index.js";
 import { makeUser } from "../store/fixtures.js";
 import { ENGINES, uniq, useDb } from "../store/harness.js";
@@ -341,11 +342,25 @@ for (const engine of ENGINES) {
       });
       expect(cross.status).toBe(403);
 
-      t.clock.advance(86400_000);
+      // A new password revokes earlier unlocks, cookie and token alike.
+      const ctx = { q: t.db().kysely, dialect: t.db().dialect, now: t.clock.now };
+      const current = await getPage(ctx, page.id);
+      if (!current) throw new Error("no page");
+      await updatePageSettings(ctx, current, { password_hash: await hashPassword("new one") });
+      const passWith = (headers: Record<string, string>, token?: string) =>
+        call("POST", `/api/v1/pages/${page.id}/passes`, token ? { token, headers } : { headers });
+      expect((await passWith({ Cookie: cookie })).status).toBe(403);
       expect(
-        (await call("POST", `/api/v1/pages/${page.id}/passes`, { headers: { Cookie: cookie } }))
-          .status,
+        (await passWith({ "X-Awiki-Unlock": ok.json.unlock_token }, reader.token)).status,
       ).toBe(403);
+      const again = await call("POST", `/api/v1/pages/${page.id}/unlock`, {
+        body: { password: "new one" },
+      });
+      const cookie2 = (again.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+      expect((await passWith({ Cookie: cookie2 })).status).toBe(201);
+
+      t.clock.advance(86400_000);
+      expect((await passWith({ Cookie: cookie2 })).status).toBe(403);
     });
 
     it("answers 404 to unlock attempts on pages that are not password pages", async () => {

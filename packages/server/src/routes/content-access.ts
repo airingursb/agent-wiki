@@ -7,7 +7,13 @@ import type { Context, Hono } from "hono";
 import { setCookie } from "hono/cookie";
 import { verifyPassword } from "../auth/password.js";
 import { passKey, secureCookies } from "../config.js";
-import { PASS_TTL_MS, signPass, signUnlock, UNLOCK_TTL_MS } from "../content/pass.js";
+import {
+  PASS_TTL_MS,
+  passwordFingerprint,
+  signPass,
+  signUnlock,
+  UNLOCK_TTL_MS,
+} from "../content/pass.js";
 import type { PagesTable } from "../db/schema.js";
 import { jsonBody } from "../http/body.js";
 import { denialError } from "../http/denial.js";
@@ -128,7 +134,11 @@ export function contentAccessRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     }
     unlockFailures.reset(key);
     const expiresAt = ctx.now() + UNLOCK_TTL_MS;
-    const token = signUnlock(passKey(deps.config), { p: id, exp: expiresAt });
+    const token = signUnlock(passKey(deps.config), {
+      p: id,
+      f: passwordFingerprint(loaded.page.password_hash),
+      exp: expiresAt,
+    });
     setCookie(c, unlockCookieName(id), token, {
       path: "/",
       httpOnly: true,

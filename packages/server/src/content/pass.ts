@@ -9,7 +9,7 @@
  * returns null for anything malformed, tampered with, signed with another key
  * or expired; callers don't learn which.
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 /** Passes last 10 minutes (D10). */
 export const PASS_TTL_MS = 10 * 60 * 1000;
@@ -78,15 +78,30 @@ export function verifyPass(key: Uint8Array, token: string, now: number): Pass | 
 export interface Unlock {
   /** Page id. */
   p: string;
+  /** `passwordFingerprint` of the page's password hash when unlocked. */
+  f: string;
   exp: number;
 }
 
+/**
+ * Short digest of a page's `password_hash`. Unlocks carry it, and the server
+ * drops any whose fingerprint no longer matches, so changing the password (or
+ * the visibility) revokes earlier unlocks (core/permissions.ts › Actor).
+ */
+export function passwordFingerprint(passwordHash: string): string {
+  return createHash("sha256")
+    .update(passwordHash, "utf8")
+    .digest()
+    .subarray(0, 12)
+    .toString("base64url");
+}
+
 export function signUnlock(key: Uint8Array, unlock: Unlock): string {
-  return sign(key, "unlock", { p: unlock.p, exp: unlock.exp });
+  return sign(key, "unlock", { p: unlock.p, f: unlock.f, exp: unlock.exp });
 }
 
 export function verifyUnlock(key: Uint8Array, token: string, now: number): Unlock | null {
   const v = open(key, "unlock", token, now);
-  if (!v || typeof v.p !== "string") return null;
-  return { p: v.p, exp: v.exp as number };
+  if (!v || typeof v.p !== "string" || typeof v.f !== "string") return null;
+  return { p: v.p, f: v.f, exp: v.exp as number };
 }

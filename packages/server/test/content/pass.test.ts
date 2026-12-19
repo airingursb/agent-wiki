@@ -42,7 +42,7 @@ describe("passes", () => {
     ["junk", () => verifyPass(KEY, "a.b", NOW)],
     [
       "unlock token used as pass",
-      () => verifyPass(KEY, signUnlock(KEY, { p: PASS.p, exp: PASS.exp }), NOW),
+      () => verifyPass(KEY, signUnlock(KEY, { p: PASS.p, f: "fp", exp: PASS.exp }), NOW),
     ],
     [
       "re-signed with another version, old signature",
@@ -64,8 +64,8 @@ describe("passes", () => {
   });
 
   it("keeps unlock tokens and passes apart", () => {
-    const unlock = signUnlock(KEY, { p: PASS.p, exp: PASS.exp });
-    expect(verifyUnlock(KEY, unlock, NOW)).toEqual({ p: PASS.p, exp: PASS.exp });
+    const unlock = signUnlock(KEY, { p: PASS.p, f: "fp", exp: PASS.exp });
+    expect(verifyUnlock(KEY, unlock, NOW)).toEqual({ p: PASS.p, f: "fp", exp: PASS.exp });
     expect(verifyUnlock(KEY, token, NOW)).toBeNull();
     expect(verifyUnlock(KEY, unlock, PASS.exp)).toBeNull();
   });

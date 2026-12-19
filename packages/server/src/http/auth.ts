@@ -14,7 +14,7 @@ import { type Actor, AwikiError, type TokenScope } from "@awiki/core";
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { appOrigin, passKey, type ServerConfig, secureCookies } from "../config.js";
-import { verifyUnlock } from "../content/pass.js";
+import { passwordFingerprint, type Unlock, verifyUnlock } from "../content/pass.js";
 import { json } from "../store/context.js";
 import { lookupSession, SESSION_TTL_MS } from "../store/sessions.js";
 import { authenticateToken, touchToken } from "../store/tokens.js";
@@ -46,7 +46,7 @@ function unauthenticated(reason: "missing" | "invalid" | "expired" | "revoked", 
 
 export function authMiddleware(deps: AppDeps): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    c.set("auth", withUnlocks(c, deps, await authenticate(c, deps)));
+    c.set("auth", await withUnlocks(c, deps, await authenticate(c, deps)));
     await next();
   };
 }
@@ -56,21 +56,37 @@ const UNLOCK_COOKIE = /^awiki_unlock_(pg_[0-9a-z]{12})$/;
 /**
  * Password pages this request has unlocked (§12.2): from unlock cookies set by
  * `POST /pages/:id/unlock`, and from `X-Awiki-Unlock` (comma-separated tokens)
- * for clients without cookies. Invalid or expired tokens are ignored; they
- * only ever add read access to the one page they name.
+ * for clients without cookies. A token counts only while its page is still a
+ * password page with the same password: it carries a fingerprint of the
+ * password hash, so a new password (or visibility) revokes it. Invalid tokens
+ * are ignored; each only ever adds read access to the one page it names.
  */
-function withUnlocks(c: Context<AppEnv>, deps: AppDeps, auth: Auth): Auth {
+async function withUnlocks(c: Context<AppEnv>, deps: AppDeps, auth: Auth): Promise<Auth> {
   const key = passKey(deps.config);
-  const now = (deps.clock ?? { now: Date.now }).now();
-  const ids = new Set<string>();
+  const ctx = readCtx(deps.db, deps.clock);
+  const now = ctx.now();
+  const claims: Unlock[] = [];
   for (const [name, value] of Object.entries(getCookie(c))) {
     const m = UNLOCK_COOKIE.exec(name);
-    if (m && verifyUnlock(key, value, now)?.p === m[1]) ids.add(m[1] ?? "");
+    const u = m ? verifyUnlock(key, value, now) : null;
+    if (u && u.p === m?.[1]) claims.push(u);
   }
   for (const token of (c.req.header("X-Awiki-Unlock") ?? "").split(",").slice(0, 50)) {
     const u = token.trim() ? verifyUnlock(key, token.trim(), now) : null;
-    if (u) ids.add(u.p);
+    if (u) claims.push(u);
   }
+  if (claims.length === 0) return auth;
+  const pages = await ctx.q
+    .selectFrom("pages")
+    .select(["id", "visibility", "password_hash"])
+    .where("id", "in", [...new Set(claims.map((u) => u.p))].slice(0, 50))
+    .execute();
+  const current = new Map(
+    pages
+      .filter((p) => p.visibility === "password" && p.password_hash !== null)
+      .map((p) => [p.id, passwordFingerprint(p.password_hash as string)]),
+  );
+  const ids = new Set(claims.filter((u) => current.get(u.p) === u.f).map((u) => u.p));
   if (ids.size === 0) return auth;
   return { ...auth, actor: { ...auth.actor, unlocked: [...ids] } };
 }
