@@ -13,7 +13,8 @@
 import { type Actor, AwikiError, type TokenScope } from "@awiki/core";
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { appOrigin, type ServerConfig, secureCookies } from "../config.js";
+import { appOrigin, passKey, type ServerConfig, secureCookies } from "../config.js";
+import { verifyUnlock } from "../content/pass.js";
 import { json } from "../store/context.js";
 import { lookupSession, SESSION_TTL_MS } from "../store/sessions.js";
 import { authenticateToken, touchToken } from "../store/tokens.js";
@@ -45,9 +46,33 @@ function unauthenticated(reason: "missing" | "invalid" | "expired" | "revoked", 
 
 export function authMiddleware(deps: AppDeps): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    c.set("auth", await authenticate(c, deps));
+    c.set("auth", withUnlocks(c, deps, await authenticate(c, deps)));
     await next();
   };
+}
+
+const UNLOCK_COOKIE = /^awiki_unlock_(pg_[0-9a-z]{12})$/;
+
+/**
+ * Password pages this request has unlocked (§12.2): from unlock cookies set by
+ * `POST /pages/:id/unlock`, and from `X-Awiki-Unlock` (comma-separated tokens)
+ * for clients without cookies. Invalid or expired tokens are ignored; they
+ * only ever add read access to the one page they name.
+ */
+function withUnlocks(c: Context<AppEnv>, deps: AppDeps, auth: Auth): Auth {
+  const key = passKey(deps.config);
+  const now = (deps.clock ?? { now: Date.now }).now();
+  const ids = new Set<string>();
+  for (const [name, value] of Object.entries(getCookie(c))) {
+    const m = UNLOCK_COOKIE.exec(name);
+    if (m && verifyUnlock(key, value, now)?.p === m[1]) ids.add(m[1] ?? "");
+  }
+  for (const token of (c.req.header("X-Awiki-Unlock") ?? "").split(",").slice(0, 50)) {
+    const u = token.trim() ? verifyUnlock(key, token.trim(), now) : null;
+    if (u) ids.add(u.p);
+  }
+  if (ids.size === 0) return auth;
+  return { ...auth, actor: { ...auth.actor, unlocked: [...ids] } };
 }
 
 async function authenticate(c: Context<AppEnv>, deps: AppDeps): Promise<Auth> {

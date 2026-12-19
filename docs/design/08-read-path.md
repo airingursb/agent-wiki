@@ -39,7 +39,7 @@ The content origin has no sessions, so it needs another way to know the viewer m
 POST /api/v1/pages/:id/passes { version }      → { url: "https://content…/c/<pass>/index.html", expires_at }
 ```
 
-A pass is `base64url(payload) + "." + base64url(HMAC-SHA256(secret, payload))` with payload `{ v: version_id, u: actor_id|null, exp }`. Initial lifetime: 10 minutes (D10). The content origin verifies the HMAC and expiry, then serves the version's blob. It does not re-check permissions: issuing the pass was the check, and the short lifetime bounds revocation delay.
+A pass is `base64url(payload) + "." + base64url(HMAC-SHA256(secret, "pass\0" + payload))` with payload `{ v: version_id, p: page_id, u: actor_id|null, exp }`. The purpose prefix keeps passes and password-unlock tokens (`"unlock\0"`, same key, §16.5) from standing in for each other; the content origin also checks that `v` belongs to `p`. Every pass problem (malformed, tampered, other key, expired, unknown version) gets the same `404`, so responses reveal nothing about pass contents (`packages/server/src/content/`). Initial lifetime: 10 minutes (D10). The content origin verifies the HMAC and expiry, then serves the version's blob. It does not re-check permissions: issuing the pass was the check, and the short lifetime bounds revocation delay.
 
 Because the pass is in the **path**, relative URLs inside the page inherit it:
 

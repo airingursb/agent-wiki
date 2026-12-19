@@ -5,6 +5,7 @@ import { ANONYMOUS, authMiddleware } from "./http/auth.js";
 import type { AppDeps, AppEnv } from "./http/env.js";
 import { loginLimiter } from "./http/login-limiter.js";
 import { authRoutes } from "./routes/auth.js";
+import { contentAccessRoutes } from "./routes/content-access.js";
 import { grantRoutes } from "./routes/grants.js";
 import { loginPages } from "./routes/login-pages.js";
 import { pageRoutes } from "./routes/pages.js";
@@ -37,6 +38,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     versionRoutes(app, deps);
     grantRoutes(app, deps);
     loginPages(app, deps, failures);
+    contentAccessRoutes(app, deps);
   }
   app.notFound((c) =>
     c.json(new AwikiError("not_found", "No such route.").toBody(c.get("requestId") ?? null), 404),
@@ -57,6 +59,8 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
 export * from "./auth/password.js";
 export * from "./blobs/index.js";
 export * from "./config.js";
+export * from "./content/app.js";
+export * from "./content/pass.js";
 export * from "./db/connect.js";
 export * from "./db/migrate.js";
 export type { Database } from "./db/schema.js";
