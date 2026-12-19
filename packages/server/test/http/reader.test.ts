@@ -1,0 +1,268 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { passKey, type ServerConfig, verifyPass } from "../../src/index.js";
+import { ENGINES } from "../store/harness.js";
+import { ORIGIN, useApp } from "./app.js";
+
+// A stand-in for `packages/reader/dist/shell`, so these tests don't need a reader build.
+const SHELL = mkdtempSync(join(tmpdir(), "awiki-shell-"));
+mkdirSync(join(SHELL, ".vite"));
+mkdirSync(join(SHELL, "assets"));
+writeFileSync(
+  join(SHELL, ".vite", "manifest.json"),
+  JSON.stringify({
+    "src/shell/main.tsx": {
+      file: "assets/main-abc123.js",
+      isEntry: true,
+      css: ["assets/main-def456.css"],
+    },
+  }),
+);
+writeFileSync(join(SHELL, "assets", "main-abc123.js"), "console.log('shell')");
+writeFileSync(join(SHELL, "assets", "main-def456.css"), "body{}");
+
+const CONTENT = "http://127.0.0.1:7421";
+const CONFIG: ServerConfig = { publicUrl: ORIGIN, contentUrl: CONTENT, shellDir: SHELL };
+
+function shellInput(html: string) {
+  const m = /<script type="application\/json" id="awiki-shell">([^<]*)<\/script>/.exec(html);
+  if (!m) throw new Error("no shell input");
+  return JSON.parse(m[1] as string);
+}
+
+for (const engine of ENGINES) {
+  describe(`reader /p/:id on ${engine.name}`, () => {
+    const a = useApp(engine, CONFIG);
+
+    async function owner() {
+      const u = await a.user();
+      const cookie = await a.signIn(u.handle);
+      const { secret } = await a.token(cookie, { name: "agent" });
+      return { ...u, cookie, token: secret };
+    }
+    async function publish(token: string, body: Record<string, unknown>) {
+      const res = await a.call("POST", "/api/v1/pages", { token, body });
+      expect(res.status).toBe(201);
+      return res.json as { page: { id: string; slug: string }; version: { id: string } };
+    }
+
+    it("serves the shell to readers with page data and a pass (acceptance 11)", async () => {
+      const o = await owner();
+      const { page, version } = await publish(o.token, {
+        content: "<h1>Hi</h1>",
+        title: "Q4 report",
+      });
+      const res = await a.call("GET", `/p/${page.id}`, { cookie: o.cookie });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toMatch(/^text\/html/);
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+      expect(res.headers.get("X-Frame-Options")).toBe("DENY");
+      const csp = res.headers.get("Content-Security-Policy") ?? "";
+      expect(csp).toContain(`frame-src ${CONTENT}`);
+      expect(csp).toContain("script-src 'self'");
+      expect(csp).not.toContain("unsafe-inline");
+      expect(res.text).toContain('<script type="module" src="/_shell/assets/main-abc123.js">');
+      expect(res.text).toContain('<link rel="stylesheet" href="/_shell/assets/main-def456.css">');
+      expect(res.text).toContain("<title>Q4 report · agent-wiki</title>");
+      expect(res.text).toContain('<meta name="robots" content="noindex">');
+      expect(res.text).not.toContain("og:title"); // private
+
+      const input = shellInput(res.text);
+      expect(input).toMatchObject({
+        page: {
+          id: page.id,
+          title: "Q4 report",
+          address: `awiki://${o.handle}/${page.slug}`,
+          visibility: "private",
+        },
+        version: { id: version.id, number: 1, author: { handle: o.handle } },
+        display: { header: "full", toc: "auto", meta: "on" },
+      });
+      const url = new URL(input.content_url);
+      expect(url.origin).toBe(CONTENT);
+      const pass = verifyPass(passKey(CONFIG), url.pathname.split("/")[2] as string, a.clock.now());
+      expect(pass).toMatchObject({ v: version.id, p: page.id, u: o.user.id });
+    });
+
+    it("embeds titles so they can't break out of the script element", async () => {
+      const o = await owner();
+      const title = `</script><script>alert(1)</script><!-- & \u2028`;
+      const { page } = await publish(o.token, { content: "<p>x</p>", title });
+      const res = await a.call("GET", `/p/${page.id}`, { cookie: o.cookie });
+      expect(res.text).not.toContain("<script>alert(1)");
+      expect(res.text).not.toContain("<!--");
+      expect(shellInput(res.text).page.title).toBe(title);
+      expect(res.text).toContain("<title>&#60;/script&#62;&#60;script&#62;alert(1)");
+    });
+
+    it("serves a version by number and 404s unknown ones", async () => {
+      const o = await owner();
+      const { page, version } = await publish(o.token, { content: "<p>1</p>", title: "Doc" });
+      await a.call("POST", `/api/v1/pages/${page.id}/versions`, {
+        token: o.token,
+        body: { content: "<p>2</p>", base_version: version.id },
+      });
+      expect(
+        shellInput((await a.call("GET", `/p/${page.id}`, { cookie: o.cookie })).text).version
+          .number,
+      ).toBe(2);
+      expect(
+        shellInput((await a.call("GET", `/p/${page.id}@1`, { cookie: o.cookie })).text).version.id,
+      ).toBe(version.id);
+      expect((await a.call("GET", `/p/${page.id}@9`, { cookie: o.cookie })).status).toBe(404);
+      expect((await a.call("GET", `/p/${page.id}@latest`, { cookie: o.cookie })).status).toBe(404);
+    });
+
+    it("answers non-readers the same way whether or not the page exists (hard rule 9)", async () => {
+      const o = await owner();
+      const { page } = await publish(o.token, { content: "<p>x</p>", title: "Secret plans" });
+      const missing = "pg_0000000000aa";
+
+      const anon = await a.call("GET", `/p/${page.id}`);
+      expect(anon.status).toBe(303);
+      expect(anon.headers.get("Location")).toBe(
+        `/login?next=${encodeURIComponent(`/p/${page.id}`)}`,
+      );
+      const anonMissing = await a.call("GET", `/p/${missing}`);
+      expect(anonMissing.status).toBe(303);
+      expect((await a.call("GET", "/p/not-a-page")).status).toBe(303);
+
+      const other = await owner();
+      const denied = await a.call("GET", `/p/${page.id}`, { cookie: other.cookie });
+      const nothing = await a.call("GET", `/p/${missing}`, { cookie: other.cookie });
+      expect(denied.status).toBe(404);
+      expect(denied.text).not.toContain("Secret plans");
+      expect(denied.text).toBe(nothing.text);
+      // The login form keeps the version suffix for the redirect back.
+      const login = await a.call("GET", `/login?next=${encodeURIComponent(`/p/${page.id}@2`)}`);
+      expect(login.text).toContain(`value="/p/${page.id}@2"`);
+    });
+
+    it("describes only public pages to link previews (§8.7)", async () => {
+      const o = await owner();
+      const { page } = await publish(o.token, {
+        content: "<p>x</p>",
+        title: "Launch notes",
+        visibility: "public",
+      });
+      const res = await a.call("GET", `/p/${page.id}`);
+      expect(res.status).toBe(200);
+      expect(res.text).toContain('<meta property="og:title" content="Launch notes">');
+      expect(shellInput(res.text).content_url).toMatch(/^http:\/\/127\.0\.0\.1:7421\/c\//);
+    });
+
+    it("shows deleted pages as gone to managers only", async () => {
+      const o = await owner();
+      const { page } = await publish(o.token, {
+        content: "<p>x</p>",
+        title: "Old",
+        visibility: "internal",
+      });
+      await a.call("DELETE", `/api/v1/pages/${page.id}`, { token: o.token });
+      const gone = await a.call("GET", `/p/${page.id}`, { cookie: o.cookie });
+      expect(gone.status).toBe(410);
+      expect(gone.text).toContain(`awiki restore ${page.id}`);
+      const other = await owner();
+      expect((await a.call("GET", `/p/${page.id}`, { cookie: other.cookie })).status).toBe(404);
+    });
+
+    it("unlocks password pages through the form", async () => {
+      const o = await owner();
+      const { page } = await publish(o.token, {
+        content: "<p>x</p>",
+        title: "Board deck",
+        visibility: "password",
+        password: "open sesame!",
+      });
+      const visitor = await owner();
+      const locked = await a.call("GET", `/p/${page.id}@1`, { cookie: visitor.cookie });
+      expect(locked.status).toBe(403);
+      expect(locked.text).toContain(`action="/p/${page.id}/unlock"`);
+      expect(locked.text).toContain(`value="${page.id}@1"`);
+      expect(locked.text).not.toContain("Board deck");
+
+      const form = (password: string, origin: string | null = ORIGIN, ref = `${page.id}@1`) =>
+        a.call("POST", `/p/${page.id}/unlock`, {
+          cookie: visitor.cookie,
+          origin,
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ password, ref }).toString(),
+        });
+      const crossSite = await form("open sesame!", "https://evil.example");
+      expect(crossSite.status).toBe(403);
+      expect(crossSite.headers.get("Set-Cookie")).toBeNull();
+      expect((await form("nope")).status).toBe(401);
+      // A ref for another page can't redirect elsewhere.
+      const ok = await form("open sesame!", ORIGIN, "pg_0000000000aa@1");
+      expect(ok.status).toBe(303);
+      expect(ok.headers.get("Location")).toBe(`/p/${page.id}`);
+      const okRef = await form("open sesame!");
+      expect(okRef.headers.get("Location")).toBe(`/p/${page.id}@1`);
+      const unlock = (okRef.headers.get("Set-Cookie") ?? "").split(";")[0] as string;
+      expect(unlock).toMatch(new RegExp(`^awiki_unlock_${page.id}=`));
+      const open = await a.call("GET", `/p/${page.id}@1`, {
+        cookie: `${visitor.cookie}; ${unlock}`,
+      });
+      expect(open.status).toBe(200);
+      expect(shellInput(open.text).page.title).toBe("Board deck");
+    });
+
+    it("shares the wrong-password limit with the API", async () => {
+      const o = await owner();
+      const { page } = await publish(o.token, {
+        content: "<p>x</p>",
+        visibility: "password",
+        password: "open sesame!",
+      });
+      const visitor = await owner();
+      for (let i = 0; i < 10; i++) {
+        await a.call("POST", `/api/v1/pages/${page.id}/unlock`, {
+          token: visitor.token,
+          body: { password: "nope" },
+        });
+      }
+      const res = await a.call("POST", `/p/${page.id}/unlock`, {
+        cookie: visitor.cookie,
+        origin: ORIGIN,
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ password: "open sesame!" }).toString(),
+      });
+      expect(res.status).toBe(429);
+    });
+
+    it("serves built shell assets, immutable, and nothing else", async () => {
+      const js = await a.call("GET", "/_shell/assets/main-abc123.js");
+      expect(js.status).toBe(200);
+      expect(js.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");
+      expect(js.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+      expect(
+        (await a.call("GET", "/_shell/assets/main-def456.css")).headers.get("Content-Type"),
+      ).toMatch(/^text\/css/);
+      expect((await a.call("GET", "/_shell/assets/missing.js")).status).toBe(404);
+      expect((await a.call("GET", "/_shell/assets/..%2F.vite%2Fmanifest.json")).status).toBe(404);
+      expect((await a.call("GET", "/_shell/assets/main-abc123.ts")).status).toBe(404);
+    });
+  });
+}
+
+describe("reader without a shell build", () => {
+  const a = useApp(ENGINES[0] as (typeof ENGINES)[number], {
+    publicUrl: ORIGIN,
+    contentUrl: CONTENT,
+    shellDir: join(SHELL, "missing"),
+  });
+  it("says the reader isn't built", async () => {
+    const u = await a.user();
+    const cookie = await a.signIn(u.handle);
+    const { secret } = await a.token(cookie, { name: "t" });
+    const { json } = await a.call("POST", "/api/v1/pages", {
+      token: secret,
+      body: { content: "<p>x</p>" },
+    });
+    const res = await a.call("GET", `/p/${json.page.id}`, { cookie });
+    expect(res.status).toBe(503);
+    expect(res.text).toContain("pnpm build");
+  });
+});

@@ -2,7 +2,7 @@
  * `POST /pages/:page_id/passes` (§8.3) and `POST /pages/:page_id/unlock`
  * (§12.2, §16.5).
  */
-import { API_PREFIX, AwikiError, isId, readDenial } from "@awiki/core";
+import { type Actor, API_PREFIX, AwikiError, isId, readDenial } from "@awiki/core";
 import type { Context, Hono } from "hono";
 import { setCookie } from "hono/cookie";
 import { verifyPassword } from "../auth/password.js";
@@ -14,14 +14,14 @@ import {
   signUnlock,
   UNLOCK_TTL_MS,
 } from "../content/pass.js";
-import type { PagesTable } from "../db/schema.js";
+import type { PagesTable, VersionsTable } from "../db/schema.js";
 import { jsonBody } from "../http/body.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
 import { denialError } from "../http/pages.js";
 import { FixedWindowLimiter } from "../http/rate-limit.js";
 import type { Ctx } from "../store/context.js";
 import { loadPageAccess } from "../store/pages.js";
-import { readCtx } from "../store/tx.js";
+import { type Clock, readCtx } from "../store/tx.js";
 import { getVersion, getVersionByNumber } from "../store/versions.js";
 
 /** Cookie holding the unlock token for one password page. */
@@ -58,13 +58,83 @@ function clientKey(c: Context): string {
   return c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() || "local";
 }
 
-export function contentAccessRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
+/** 10 wrong passwords per page and client per 15 minutes; one per app, shared by the API and the reader form. */
+export function unlockLimiter(clock?: Clock): FixedWindowLimiter {
+  return new FixedWindowLimiter({ limit: 10, windowMs: 15 * 60 * 1000 }, clock);
+}
+
+/** A content pass for a version the actor was just allowed to read (§8.3). */
+export function mintPass(
+  deps: AppDeps,
+  ctx: Ctx,
+  actor: Actor,
+  page: PagesTable,
+  version: VersionsTable,
+): { url: string; expiresAt: number } {
+  const expiresAt = ctx.now() + PASS_TTL_MS;
+  const pass = signPass(passKey(deps.config), {
+    v: version.id,
+    p: page.id,
+    u: actor.kind === "user" ? actor.userId : null,
+    exp: expiresAt,
+  });
+  return { url: new URL(`/c/${pass}/index.html`, deps.config.contentUrl).toString(), expiresAt };
+}
+
+/**
+ * Checks a page password and sets the unlock cookie (§12.2, §16.5). Throws
+ * `not_found` for anything but a password page the actor could then read,
+ * `forbidden` for a wrong password, `rate_limited` after too many.
+ */
+export async function unlockPage(
+  c: Context<AppEnv>,
+  deps: AppDeps,
+  failures: FixedWindowLimiter,
+  id: string,
+  password: string,
+): Promise<{ token: string; expiresAt: number }> {
+  const { actor } = c.get("auth");
+  const ctx = readCtx(deps.db, deps.clock);
+  const loaded = isId("page", id) ? await loadPageAccess(ctx, actor, id) : null;
+  // Only password pages the caller could see once unlocked; anything else is 404,
+  // so this never confirms that other pages exist.
+  if (loaded?.page.visibility !== "password" || loaded.page.password_hash === null)
+    throw pageNotFound(id);
+  const asUnlocked = { ...actor, unlocked: [...actor.unlocked, id] };
+  const denial = readDenial(asUnlocked, loaded.access);
+  if (denial && (denial.code === "not_found" || denial.code === "gone")) throw pageNotFound(id);
+  const key = `${id}|${clientKey(c)}`;
+  failures.check(key);
+  if (!(await verifyPassword(password, loaded.page.password_hash))) {
+    failures.hit(key);
+    throw new AwikiError("forbidden", "Wrong password.", {
+      hint: "Check the password with the page owner.",
+      details: { need: "read", reason: "password_required" },
+    });
+  }
+  failures.reset(key);
+  const expiresAt = ctx.now() + UNLOCK_TTL_MS;
+  const token = signUnlock(passKey(deps.config), {
+    p: id,
+    f: passwordFingerprint(loaded.page.password_hash),
+    exp: expiresAt,
+  });
+  setCookie(c, unlockCookieName(id), token, {
+    path: "/",
+    httpOnly: true,
+    secure: secureCookies(deps.config),
+    sameSite: "Lax",
+    maxAge: Math.floor(UNLOCK_TTL_MS / 1000),
+  });
+  return { token, expiresAt };
+}
+
+export function contentAccessRoutes(
+  app: Hono<AppEnv>,
+  deps: AppDeps,
+  unlockFailures: FixedWindowLimiter,
+): void {
   const P = API_PREFIX;
-  /** 10 wrong passwords per page and client per 15 minutes. */
-  const unlockFailures = new FixedWindowLimiter(
-    { limit: 10, windowMs: 15 * 60 * 1000 },
-    deps.clock,
-  );
 
   app.post(`${P}/pages/:page_id/passes`, async (c) => {
     const id = c.req.param("page_id");
@@ -86,14 +156,7 @@ export function contentAccessRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         },
       );
     }
-    const expiresAt = ctx.now() + PASS_TTL_MS;
-    const pass = signPass(passKey(deps.config), {
-      v: version.id,
-      p: loaded.page.id,
-      u: actor.kind === "user" ? actor.userId : null,
-      exp: expiresAt,
-    });
-    const url = new URL(`/c/${pass}/index.html`, deps.config.contentUrl).toString();
+    const { url, expiresAt } = mintPass(deps, ctx, actor, loaded.page, version);
     return c.json(
       { url, version: { id: version.id, number: version.number }, expires_at: expiresAt },
       201,
@@ -113,39 +176,7 @@ export function contentAccessRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         },
       );
     }
-    const { actor } = c.get("auth");
-    const ctx = readCtx(deps.db, deps.clock);
-    const loaded = isId("page", id) ? await loadPageAccess(ctx, actor, id) : null;
-    // Only password pages the caller could see once unlocked; anything else is 404,
-    // so this route never confirms that other pages exist.
-    if (loaded?.page.visibility !== "password" || loaded.page.password_hash === null)
-      throw pageNotFound(id);
-    const asUnlocked = { ...actor, unlocked: [...actor.unlocked, id] };
-    const denial = readDenial(asUnlocked, loaded.access);
-    if (denial && (denial.code === "not_found" || denial.code === "gone")) throw pageNotFound(id);
-    const key = `${id}|${clientKey(c)}`;
-    unlockFailures.check(key);
-    if (!(await verifyPassword(password, loaded.page.password_hash))) {
-      unlockFailures.hit(key);
-      throw new AwikiError("forbidden", "Wrong password.", {
-        hint: "Check the password with the page owner.",
-        details: { need: "read", reason: "password_required" },
-      });
-    }
-    unlockFailures.reset(key);
-    const expiresAt = ctx.now() + UNLOCK_TTL_MS;
-    const token = signUnlock(passKey(deps.config), {
-      p: id,
-      f: passwordFingerprint(loaded.page.password_hash),
-      exp: expiresAt,
-    });
-    setCookie(c, unlockCookieName(id), token, {
-      path: "/",
-      httpOnly: true,
-      secure: secureCookies(deps.config),
-      sameSite: "Lax",
-      maxAge: Math.floor(UNLOCK_TTL_MS / 1000),
-    });
+    const { token, expiresAt } = await unlockPage(c, deps, unlockFailures, id, password);
     return c.json({ page_id: id, expires_at: expiresAt, unlock_token: token });
   });
 }

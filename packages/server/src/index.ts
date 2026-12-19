@@ -6,10 +6,11 @@ import { ANONYMOUS, authMiddleware } from "./http/auth.js";
 import type { AppDeps, AppEnv } from "./http/env.js";
 import { loginLimiter } from "./http/login-limiter.js";
 import { authRoutes } from "./routes/auth.js";
-import { contentAccessRoutes } from "./routes/content-access.js";
+import { contentAccessRoutes, unlockLimiter } from "./routes/content-access.js";
 import { grantRoutes } from "./routes/grants.js";
 import { loginPages } from "./routes/login-pages.js";
 import { pageRoutes } from "./routes/pages.js";
+import { readerRoutes } from "./routes/reader.js";
 import { tokenRoutes } from "./routes/tokens.js";
 import { versionRoutes } from "./routes/versions.js";
 
@@ -53,7 +54,9 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     versionRoutes(app, deps);
     grantRoutes(app, deps);
     loginPages(app, deps, failures);
-    contentAccessRoutes(app, deps);
+    const unlockFailures = unlockLimiter(deps.clock);
+    contentAccessRoutes(app, deps, unlockFailures);
+    readerRoutes(app, deps, unlockFailures);
   }
   app.notFound((c) =>
     c.json(new AwikiError("not_found", "No such route.").toBody(c.get("requestId") ?? null), 404),

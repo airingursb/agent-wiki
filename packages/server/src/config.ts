@@ -20,6 +20,8 @@ export interface ServerConfig {
   contentExternal?: "https" | "none";
   /** Built bridge script served at `/bridge.js` on the content origin. Default: the reader package's build. */
   bridgePath?: string;
+  /** Built reader shell (`dist/shell` with `.vite/manifest.json`). Default: the reader package's build. */
+  shellDir?: string;
 }
 
 export function appOrigin(config: ServerConfig): string {

@@ -16,6 +16,7 @@ import { verifyPassword } from "../auth/password.js";
 import { appOrigin } from "../config.js";
 import { setSessionCookie } from "../http/auth.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
+import { escapeHtml, htmlPage } from "../http/html.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { decideCliLogin, findPendingLogin } from "../store/cli-logins.js";
 import { createSession, deleteSession } from "../store/sessions.js";
@@ -31,30 +32,16 @@ const EXPIRY_CHOICES: Record<string, number | null> = {
   never: null,
 };
 
-export function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-}
-
 function page(c: Context, title: string, body: string, status: 200 | 400 | 401 | 404 | 429 = 200) {
-  c.header(
-    "Content-Security-Policy",
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-  );
-  c.header("X-Frame-Options", "DENY");
-  c.header("Referrer-Policy", "no-referrer");
-  c.header("Cache-Control", "no-store");
-  return c.html(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · agent-wiki</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;color:#222}code,.code{font:600 1.4rem ui-monospace,monospace;letter-spacing:.1em}fieldset{border:1px solid #ccc;border-radius:6px;margin:1rem 0}label{display:block;margin:.25rem 0}input[type=text],input[type=password],select{width:100%;padding:.4rem;box-sizing:border-box}button{padding:.5rem 1rem;margin-right:.5rem}.muted{color:#666;font-size:.9rem}.err{color:#a00}</style></head><body>${body}</body></html>`,
-    status,
-  );
+  return htmlPage(c, title, body, status);
 }
 
 /** Same-site `next` paths only, so the login form can't redirect elsewhere. */
-function safeNext(next: string | undefined): string {
-  return next && /^\/(?!\/)[\w\-./?=&%]*$/.test(next) ? next : "/";
+export function safeNext(next: string | undefined): string {
+  return next && /^\/(?!\/)[\w\-./?=&%@]*$/.test(next) ? next : "/";
 }
 
-function sameOrigin(c: Context, deps: AppDeps): boolean {
+export function sameOrigin(c: Context, deps: AppDeps): boolean {
   return c.req.header("Origin") === appOrigin(deps.config);
 }
 
