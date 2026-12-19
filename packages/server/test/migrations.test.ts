@@ -137,6 +137,34 @@ describe.skipIf(!PG_URL)("migrations on Postgres", () => {
     await expect(client.query(sql)).rejects.toThrow();
   });
 
+  it("enables row level security on every table (D29)", async () => {
+    const { rows } = await client.query(
+      `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = $1 AND c.relkind = 'r' AND NOT c.relrowsecurity`,
+      [schema],
+    );
+    expect(rows.map((r) => r.relname)).toEqual([]);
+  });
+
+  it("denies rows to roles other than the owner, but not to the owner", async () => {
+    const role = `${schema}_api`;
+    await client.query(`CREATE ROLE ${role} NOLOGIN`);
+    try {
+      await client.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role}`);
+      await client.query(`GRANT SELECT ON ALL TABLES IN SCHEMA ${schema} TO ${role}`);
+      await client.query(`SET ROLE ${role}`);
+      const asApi = await client.query("SELECT count(*)::int AS n FROM users");
+      await client.query("RESET ROLE");
+      const asOwner = await client.query("SELECT count(*)::int AS n FROM users");
+      expect(asApi.rows[0].n).toBe(0);
+      expect(asOwner.rows[0].n).toBe(1);
+    } finally {
+      await client.query("RESET ROLE");
+      await client.query(`DROP OWNED BY ${role}`);
+      await client.query(`DROP ROLE ${role}`);
+    }
+  });
+
   it("has the same tables and columns as SQLite", async () => {
     const { rows } = await client.query(
       "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = $1",

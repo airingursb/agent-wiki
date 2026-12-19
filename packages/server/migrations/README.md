@@ -9,6 +9,11 @@ Schema changes for SQLite and Postgres (AGENTS.md hard rule 10, DECISIONS D6). C
 
 Migrations run in order of `NNNN`; within one number the portable file runs before the dialect file. A migration is never edited after it merges; fix forward with a new number.
 
+## Postgres and Supabase (D29)
+
+- Every table has row level security enabled with no policies (`0003_row_security.pg.sql`). A migration that adds a table also enables RLS on it; the test fails otherwise.
+- Deployments run the migrations in a dedicated schema (`awiki` by default), never in a schema exposed by Supabase's Data API. Migration files are unqualified; the runner sets `search_path` on a direct or session-mode connection.
+
 ## Portable subset
 
 - ids `TEXT`; timestamps and byte sizes `BIGINT` (ms since epoch, UTC; Postgres `INTEGER` is 32-bit); booleans `INTEGER` 0/1 with a `CHECK`; JSON as `TEXT`.
