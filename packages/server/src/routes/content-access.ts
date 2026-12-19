@@ -16,8 +16,8 @@ import {
 } from "../content/pass.js";
 import type { PagesTable } from "../db/schema.js";
 import { jsonBody } from "../http/body.js";
-import { denialError } from "../http/denial.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
+import { denialError } from "../http/pages.js";
 import { FixedWindowLimiter } from "../http/rate-limit.js";
 import type { Ctx } from "../store/context.js";
 import { loadPageAccess } from "../store/pages.js";
