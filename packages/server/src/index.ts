@@ -13,3 +13,5 @@ export function createApp(): Hono {
   });
   return app;
 }
+
+export * from "./blobs/index.js";
