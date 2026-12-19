@@ -18,6 +18,8 @@ export interface StartConfig {
   databaseDirectUrl: string | null;
   /** Postgres schema for the awiki tables (D29). */
   databaseSchema: string;
+  /** PEM of the database server's CA (`AWIKI_DATABASE_CA`, env only): TLS verified against it. */
+  databaseCa: string | null;
   /** `<dataDir>/blobs` unless `blobs = disk:<dir>`; unused when `s3` is set. */
   blobsDir: string;
   /** `blobs = s3://bucket/prefix?endpoint=…&region=…` (§6.2, D29), credentials from env. */
@@ -176,6 +178,7 @@ export function loadStartConfig(o: {
       databaseUrl,
       databaseDirectUrl: get("databaseDirectUrl") ?? null,
       databaseSchema: get("databaseSchema") ?? "awiki",
+      databaseCa: o.env.AWIKI_DATABASE_CA?.trim() ? o.env.AWIKI_DATABASE_CA : null,
       blobsDir,
       s3,
       contentExternal,

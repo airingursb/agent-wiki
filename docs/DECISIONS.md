@@ -219,5 +219,5 @@ All configurable (`limits.*`, §18.2).
   - **Nothing Supabase-specific in code.** Everything above is plain Postgres, so other managed Postgres services and self-run Postgres work the same. Supabase gets a deployment guide (§18), not a code path.
 - Why: a self-hoster following the Supabase quick start would otherwise expose password and token hashes through the Data API. Dedicated schema plus RLS costs one migration and one config key.
 - Also note: Supabase's table editor shows `BIGINT` ms timestamps (D27) as numbers. We accept that for portability.
-- Status: RLS part **decided** (#23). The rest is proposed until #17 and the server/config issue adopt it.
+- Status: **decided**. RLS in #23; own schema, `withSchema` and the direct URL for migrations in #17 and #37; the S3 adapter for Supabase Storage in #48; `AWIKI_DATABASE_CA` for Supabase's private CA and the step-by-step guide in `docs/deploy/supabase.md` (#47).
 

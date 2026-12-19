@@ -64,6 +64,7 @@ describe("loadStartConfig", () => {
       blobsDir: "/srv/awiki-data/blobs",
       s3: null,
       trustProxy: 0,
+      databaseCa: null,
       contentExternal: "https",
       port: 7420,
       contentPort: 7421,
@@ -135,6 +136,7 @@ describe("loadStartConfig", () => {
       blobsDir: "/var/blobs",
       s3: null,
       trustProxy: 0,
+      databaseCa: null,
       contentExternal: "none",
     });
   });
@@ -183,6 +185,7 @@ describe("loadStartConfig", () => {
     expect(load({ env, flags: { blobs: "disk:/x" } }).config).toMatchObject({
       s3: null,
       trustProxy: 0,
+      databaseCa: null,
       blobsDir: "/x",
     });
   });

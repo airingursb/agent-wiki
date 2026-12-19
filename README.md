@@ -55,7 +55,9 @@ Every page gets a permanent id, immutable versions, anchored comments, four visi
 
 ```bash
 # Run a server (SQLite + local disk, no other dependencies)
-npx awiki server --data ./awiki-data          # or: docker run -p 7420:7420 ghcr.io/airingursb/agent-wiki
+npx awiki server --data ./awiki-data          # or: docker run -p 7420:7420 -p 7421:7421 ghcr.io/airingursb/agent-wiki:main
+
+# Production on Supabase Postgres + Storage: see docs/deploy/supabase.md
 
 # Point the CLI at it and sign in
 npx awiki login http://localhost:7420
