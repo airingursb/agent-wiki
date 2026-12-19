@@ -7,7 +7,7 @@ npx awiki server --data ./awiki-data --bootstrap-admin alice     # SQLite + disk
 docker run -p 7420:7420 -p 7421:7421 -v awiki:/data ghcr.io/airingursb/agent-wiki
 ```
 
-The server is the `awiki` package itself (`awiki server`), so one install gives both CLI and server. The Docker image adds Chromium.
+The server is the `awiki` package itself (`awiki server`), so one install gives both CLI and server. The image (`Dockerfile`, published as `ghcr.io/airingursb/agent-wiki:main` by CI) runs `awiki server` as the `node` user with `AWIKI_DATA=/data` and `AWIKI_HOST=0.0.0.0`, and has a healthcheck on `/api/v1/ready`; every setting below is passed as an `AWIKI_*` variable. Chromium (for PDF and app extraction) joins the image when those features land. `scripts/docker-smoke.sh <image>` checks an image end to end.
 
 ## 18.2 Configuration
 

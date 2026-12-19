@@ -4,7 +4,7 @@
  * CLI never loads it (AGENTS.md dependency rule: only `cli` may import
  * `server`, and only for this command).
  */
-import { readFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { AwikiError } from "@awiki/core";
 import { type ParsedArgs, stringFlag } from "../args.js";
@@ -100,6 +100,10 @@ export async function server(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const { config, warnings } = loaded;
   const running = await s.startServer(config, io.env);
   const allWarnings = [...warnings, ...running.warnings];
+  // For probes that can't know the effective port (the image's HEALTHCHECK):
+  // the app origin's real listening address, removed again on shutdown.
+  const addressFile = io.env.AWIKI_ADDRESS_FILE;
+  if (addressFile) await writeFile(resolve(io.cwd, addressFile), `${running.appAddress}\n`);
   const bootstrap =
     running.bootstrapPassword && config.bootstrapAdmin
       ? { handle: config.bootstrapAdmin, password: running.bootstrapPassword }
@@ -133,6 +137,7 @@ export async function server(ctx: Ctx, args: ParsedArgs): Promise<Output> {
 
   const signal = await io.waitForShutdown();
   await running.close();
+  if (addressFile) await rm(resolve(io.cwd, addressFile), { force: true });
   if (ctx.json) io.print(`${JSON.stringify({ state: "stopped", signal })}\n`);
   else io.log(`awiki server stopped (${signal}).`);
   return { stdout: "" };
