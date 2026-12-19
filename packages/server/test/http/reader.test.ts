@@ -212,6 +212,22 @@ for (const engine of ENGINES) {
       expect(shellInput(open.text).page.title).toBe("Board deck");
     });
 
+    it("never echoes a malformed page id from the unlock form", async () => {
+      const visitor = await owner();
+      const res = await a.call(
+        "POST",
+        `/p/${encodeURIComponent('"><a href="https://evil.example">x</a>')}/unlock`,
+        {
+          cookie: visitor.cookie,
+          origin: ORIGIN,
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: "password=",
+        },
+      );
+      expect(res.status).toBe(404);
+      expect(res.text).not.toContain("evil.example");
+    });
+
     it("shares the wrong-password limit with the API", async () => {
       const o = await owner();
       const { page } = await publish(o.token, {
@@ -249,6 +265,33 @@ for (const engine of ENGINES) {
     });
   });
 }
+
+describe("reader once the shell is built", () => {
+  const dir = mkdtempSync(join(tmpdir(), "awiki-shell-late-"));
+  const a = useApp(ENGINES[0] as (typeof ENGINES)[number], {
+    publicUrl: ORIGIN,
+    contentUrl: CONTENT,
+    shellDir: dir,
+  });
+  it("picks up a build made after the first request", async () => {
+    const u = await a.user();
+    const cookie = await a.signIn(u.handle);
+    const { secret } = await a.token(cookie, { name: "t" });
+    const { json } = await a.call("POST", "/api/v1/pages", {
+      token: secret,
+      body: { content: "<p>x</p>" },
+    });
+    expect((await a.call("GET", `/p/${json.page.id}`, { cookie })).status).toBe(503);
+    mkdirSync(join(dir, ".vite"));
+    writeFileSync(
+      join(dir, ".vite", "manifest.json"),
+      JSON.stringify({ "src/shell/main.tsx": { file: "assets/main-late.js", isEntry: true } }),
+    );
+    const res = await a.call("GET", `/p/${json.page.id}`, { cookie });
+    expect(res.status).toBe(200);
+    expect(res.text).toContain("/_shell/assets/main-late.js");
+  });
+});
 
 describe("reader without a shell build", () => {
   const a = useApp(ENGINES[0] as (typeof ENGINES)[number], {

@@ -68,7 +68,12 @@ export function readerRoutes(
         ];
         return entry?.file ? { js: entry.file, css: entry.css ?? [] } : null;
       })
-      .catch(() => null);
+      .catch(() => null)
+      .then((found) => {
+        // Don't remember a missing build: after `pnpm build` the next request finds it.
+        if (!found) assets = undefined;
+        return found;
+      });
     return assets;
   };
 
@@ -113,7 +118,7 @@ export function readerRoutes(
     htmlPage(
       c,
       "Password required",
-      `<h1>This page is password-protected</h1>${error ? `<p class="err">${escapeHtml(error)}</p>` : ""}<form method="post" action="/p/${pageId}/unlock"><input type="hidden" name="ref" value="${escapeHtml(ref)}"><label>Password <input type="password" name="password" autocomplete="current-password" required></label><p><button type="submit">Open page</button></p></form><p class="muted">Agents: <code>awiki get ${pageId} --password &lt;password&gt;</code></p>`,
+      `<h1>This page is password-protected</h1>${error ? `<p class="err">${escapeHtml(error)}</p>` : ""}<form method="post" action="/p/${escapeHtml(pageId)}/unlock"><input type="hidden" name="ref" value="${escapeHtml(ref)}"><label>Password <input type="password" name="password" autocomplete="current-password" required></label><p><button type="submit">Open page</button></p></form><p class="muted">Agents: <code>awiki get ${escapeHtml(pageId)} --password &lt;password&gt;</code></p>`,
       status,
     );
 
@@ -174,6 +179,8 @@ export function readerRoutes(
 
   app.post("/p/:page_id/unlock", async (c) => {
     const pageId = c.req.param("page_id");
+    // Checked before anything echoes it back into HTML.
+    if (!isId("page", pageId)) return cannotRead(c, pageId, c.get("auth").actor);
     const form = await c.req.parseBody();
     const rawRef = typeof form.ref === "string" ? form.ref : pageId;
     const ref = PAGE_REF.exec(rawRef)?.[1] === pageId ? rawRef : pageId;
