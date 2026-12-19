@@ -99,6 +99,19 @@ describe("App", () => {
     ).toBeNull();
   });
 
+  it("asks the bridge for a fresh report when the iframe loads", () => {
+    const el = mount(input);
+    const sent: unknown[][] = [];
+    const iframe = el.querySelector("iframe") as HTMLIFrameElement;
+    Object.defineProperty(iframe, "contentWindow", {
+      value: { postMessage: (...args: unknown[]) => sent.push(args) },
+    });
+    act(() => {
+      iframe.dispatchEvent(new Event("load"));
+    });
+    expect(sent).toEqual([[{ awiki: 1, type: "report" }, "*"]]);
+  });
+
   it("builds the TOC only from messages sent by its own iframe", () => {
     const el = mount(input);
     // happy-dom doesn't load iframes; stand in a window object for the frame.

@@ -69,6 +69,7 @@ Messages in v0.1 (`packages/reader/src/protocol.ts` is the source of truth; late
 | bridge → shell | `height` | `px` | finite, 0–10⁷ |
 | bridge → shell | `scroll` | `y` | finite, 0–10⁷ |
 | shell → bridge | `scroll-to` | `id` (a heading `id` from `headings`) | none |
+| shell → bridge | `report` | none: the bridge resends `headings` and `height` even if unchanged; the shell sends it on the iframe's `load` | none |
 
 A message that breaks any rule is dropped whole; unknown fields are dropped. Heading ids: the bridge keeps a valid author `id`, gives headings without one `id` = slug of their text, and marks headings whose `id` is invalid or duplicated with `data-awiki-heading` instead of renaming them, so author CSS and links keep working. The bridge posts to the app origin given in its `data-parent-origin` attribute; the shell must post to `*`, because the sandboxed page has an opaque origin. Neither side sends anything the page couldn't already see.
 

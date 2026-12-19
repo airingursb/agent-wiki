@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { activeHeading, showToc, tocItems } from "../display.js";
 import type { ShellInput } from "../input.js";
 import { acceptMessage, type Heading, shellMessage } from "../protocol.js";
@@ -33,7 +33,8 @@ export function App({ input }: { input: ShellInput }) {
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [scrollY, setScrollY] = useState(0);
 
-  useEffect(() => {
+  // Layout effect: listen before the browser paints and the frame can load.
+  useLayoutEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const msg = acceptMessage(event, frame.current?.contentWindow ?? null);
       if (!msg) return;
@@ -49,11 +50,11 @@ export function App({ input }: { input: ShellInput }) {
   const active = activeHeading(headings, scrollY);
   const tocVisible = showToc(display, items.length);
 
-  const scrollTo = (id: string) => {
-    // The page's origin is opaque (no allow-same-origin), so "*" is the only
-    // target origin that reaches it. The message carries only a heading id.
-    frame.current?.contentWindow?.postMessage(shellMessage({ type: "scroll-to", id }), "*");
-  };
+  // The page's origin is opaque (no allow-same-origin), so "*" is the only
+  // target origin that reaches it. Messages carry only a heading id or a request.
+  const send = (msg: Parameters<typeof shellMessage>[0]) =>
+    frame.current?.contentWindow?.postMessage(shellMessage(msg), "*");
+  const scrollTo = (id: string) => send({ type: "scroll-to", id });
 
   return (
     <div class={`awiki-shell header-${display.header}${tocVisible ? " with-toc" : ""}`}>
@@ -99,6 +100,8 @@ export function App({ input }: { input: ShellInput }) {
           src={input.content_url}
           sandbox={SANDBOX}
           referrerpolicy="no-referrer"
+          // Ask again once loaded, in case the first report raced our listener.
+          onLoad={() => send({ type: "report" })}
         />
       </main>
     </div>

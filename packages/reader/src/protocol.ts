@@ -36,7 +36,10 @@ export type BridgeMessage =
   | { type: "scroll"; y: number };
 
 /** Messages from the shell to the bridge. */
-export type ShellMessage = { type: "scroll-to"; id: string };
+export type ShellMessage =
+  | { type: "scroll-to"; id: string }
+  /** Ask the bridge to send `headings` and `height` again, even if unchanged. */
+  | { type: "report" };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);

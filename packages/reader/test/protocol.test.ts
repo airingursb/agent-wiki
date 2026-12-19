@@ -105,6 +105,10 @@ describe("acceptMessage", () => {
 });
 
 describe("shellMessage", () => {
+  it("builds a report request", () => {
+    expect(shellMessage({ type: "report" })).toEqual({ awiki: 1, type: "report" });
+  });
+
   it("tags messages with the protocol version", () => {
     expect(shellMessage({ type: "scroll-to", id: "numbers" })).toEqual({
       awiki: 1,

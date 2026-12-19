@@ -146,6 +146,10 @@ body,
     grid-template-columns: 1fr;
     grid-template-areas: "bar" "frame";
   }
+  .awiki-shell.with-toc.header-none,
+  .awiki-shell.with-toc.header-float {
+    grid-template-areas: "frame";
+  }
   .awiki-toc {
     display: none;
   }

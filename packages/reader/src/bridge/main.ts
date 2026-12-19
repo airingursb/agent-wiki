@@ -53,10 +53,15 @@ export function startBridge(win: Window, parentOrigin: string): void {
   win.addEventListener("message", (event: MessageEvent) => {
     if (event.source !== parent) return;
     const d = event.data as Record<string, unknown> | null;
-    if (!d || d.awiki !== PROTOCOL_VERSION || d.type !== "scroll-to" || typeof d.id !== "string") {
-      return;
+    if (!d || d.awiki !== PROTOCOL_VERSION) return;
+    if (d.type === "scroll-to" && typeof d.id === "string") {
+      findHeading(doc, d.id)?.scrollIntoView({ block: "start" });
+    } else if (d.type === "report") {
+      // The shell may have started listening after our first report.
+      lastHeadings = "";
+      lastHeight = -1;
+      report();
     }
-    findHeading(doc, d.id)?.scrollIntoView({ block: "start" });
   });
   win.addEventListener("scroll", () => schedule(() => post({ type: "scroll", y: win.scrollY })), {
     passive: true,
