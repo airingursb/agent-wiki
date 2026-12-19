@@ -11,6 +11,14 @@ export const ID_PREFIXES = {
   folder: "fd",
   handoff: "ho",
   token: "tk",
+  user: "usr",
+  session: "ses",
+  share_link: "sl",
+  access_request: "ar",
+  event: "ev",
+  webhook: "wh",
+  job: "job",
+  request: "req",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

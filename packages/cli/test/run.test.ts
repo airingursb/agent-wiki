@@ -17,6 +17,9 @@ describe("awiki", () => {
     const r = run(["frobnicate", "--json"]);
     expect(r.code).toBe(2);
     expect(r.stdout).toBe("");
-    expect(JSON.parse(r.stderr).error.code).toBe("invalid_argument");
+    const { error } = JSON.parse(r.stderr);
+    expect(error.code).toBe("invalid_argument");
+    expect(error.request_id).toBeNull();
+    expect(error.next).toEqual(["awiki --help"]);
   });
 });
