@@ -7,11 +7,15 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./start": {
+      "types": "./dist/start/index.d.ts",
+      "default": "./dist/start/index.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "dev": "tsc -p tsconfig.json && node dist/main.js"
+    "dev": "tsc -p tsconfig.json && node dist/main.js --dev"
   },
   "dependencies": {
     "@awiki/core": "workspace:*",

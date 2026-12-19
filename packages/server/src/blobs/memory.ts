@@ -16,6 +16,8 @@ export class MemoryBlobStore implements BlobStore {
     return bytes ? verifyBlob(sha256, Uint8Array.from(bytes)) : null;
   }
 
+  async ready(): Promise<void> {}
+
   async has(sha256: string): Promise<boolean> {
     assertSha256(sha256);
     return this.blobs.has(sha256);

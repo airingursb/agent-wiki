@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import { ConfigError, loadStartConfig } from "../../src/start/config.js";
+import { parseToml } from "../../src/start/toml.js";
+
+const cwd = "/srv";
+const load = (o: { flags?: Record<string, string>; env?: Record<string, string>; file?: string }) =>
+  loadStartConfig({
+    flags: o.flags ?? {},
+    env: o.env ?? {},
+    ...(o.file !== undefined ? { file: o.file } : {}),
+    cwd,
+  });
+
+describe("parseToml", () => {
+  it("reads the subset awiki.toml uses", () => {
+    expect(
+      parseToml(`# comment
+data_dir = "./data"   # trailing
+port = 8_080
+signup = 'open'
+[content]
+external = "none"
+[limits]
+body = 1048576
+enabled = true
+quoted = "a \\"b\\" \\\\ c"
+`),
+    ).toEqual({
+      data_dir: "./data",
+      port: 8080,
+      signup: "open",
+      "content.external": "none",
+      "limits.body": 1048576,
+      "limits.enabled": true,
+      "limits.quoted": 'a "b" \\ c',
+    });
+  });
+
+  it.each([
+    ["arrays", "a = [1, 2]"],
+    ["inline tables", "a = { b = 1 }"],
+    ["floats", "a = 1.5"],
+    ["unterminated strings", 'a = "x'],
+    ["junk after a string", 'a = "x" y'],
+    ["duplicate keys", "a = 1\na = 2"],
+    ["missing =", "a"],
+    ["quoted keys", '"a b" = 1'],
+    ["bad escapes", 'a = "\\q"'],
+  ])("rejects %s with a line number", (_, text) => {
+    expect(() => parseToml(text)).toThrow(/line \d+/);
+  });
+});
+
+describe("loadStartConfig", () => {
+  it("has the §18.2 defaults", () => {
+    const { config, warnings } = load({});
+    expect(config).toEqual({
+      dataDir: "/srv/awiki-data",
+      publicUrl: "http://localhost:7420",
+      contentUrl: "http://127.0.0.1:7421",
+      databaseUrl: null,
+      databaseDirectUrl: null,
+      databaseSchema: "awiki",
+      blobsDir: "/srv/awiki-data/blobs",
+      contentExternal: "https",
+      port: 7420,
+      contentPort: 7421,
+      host: "127.0.0.1",
+      bootstrapAdmin: null,
+    });
+    expect(warnings).toEqual([]);
+  });
+
+  it("takes flags over env over file over defaults", () => {
+    const file =
+      'data_dir = "file"\npublic_url = "http://file:1"\ncontent_url = "http://cfile:2"\nbootstrap_admin = "fileadmin"';
+    const env = { AWIKI_DATA: "env", AWIKI_PUBLIC_URL: "http://env:3" };
+    const flags = { data: "flag" };
+    const { config } = load({ flags, env, file });
+    expect(config.dataDir).toBe("/srv/flag");
+    expect(config.publicUrl).toBe("http://env:3");
+    expect(config.contentUrl).toBe("http://cfile:2");
+    expect(config.bootstrapAdmin).toBe("fileadmin");
+    expect(load({ env, file }).config.dataDir).toBe("/srv/env");
+    expect(load({ file }).config.dataDir).toBe("/srv/file");
+    // An empty env var doesn't override the file.
+    expect(load({ env: { AWIKI_DATA: "" }, file }).config.dataDir).toBe("/srv/file");
+  });
+
+  it("derives ports from URLs, and defaults behind a proxy", () => {
+    expect(load({ flags: { port: "9000" } }).config).toMatchObject({
+      publicUrl: "http://localhost:9000",
+      contentUrl: "http://127.0.0.1:9001",
+      port: 9000,
+      contentPort: 9001,
+    });
+    expect(
+      load({
+        env: {
+          AWIKI_PUBLIC_URL: "https://wiki.example.com",
+          AWIKI_CONTENT_URL: "https://pages.example.net/x",
+        },
+      }).config,
+    ).toMatchObject({
+      publicUrl: "https://wiki.example.com",
+      contentUrl: "https://pages.example.net",
+      port: 7420,
+      contentPort: 7421,
+    });
+    expect(
+      load({ flags: { publicUrl: "http://localhost:8000", contentPort: "8100" } }).config,
+    ).toMatchObject({
+      port: 8000,
+      contentPort: 8100,
+      contentUrl: "http://127.0.0.1:8100",
+    });
+  });
+
+  it("reads Postgres, blobs and content settings", () => {
+    const { config } = load({
+      env: {
+        AWIKI_DATABASE_URL: "postgres://u@db:6543/postgres",
+        AWIKI_DATABASE_DIRECT_URL: "postgres://u@db:5432/postgres",
+        AWIKI_DATABASE_SCHEMA: "wiki",
+        AWIKI_BLOBS: "disk:/var/blobs",
+      },
+      file: '[content]\nexternal = "none"',
+    });
+    expect(config).toMatchObject({
+      databaseUrl: "postgres://u@db:6543/postgres",
+      databaseDirectUrl: "postgres://u@db:5432/postgres",
+      databaseSchema: "wiki",
+      blobsDir: "/var/blobs",
+      contentExternal: "none",
+    });
+  });
+
+  it.each([
+    [{ flags: { port: "70000" } }, /port/],
+    [{ flags: { publicUrl: "ftp://x" } }, /public_url/],
+    [{ flags: { contentUrl: "not a url" } }, /content_url/],
+    [{ flags: { databaseUrl: "mysql://x" } }, /postgres/],
+    [{ env: { AWIKI_BLOBS: "s3://bucket" } }, /disk/],
+    [{ env: { AWIKI_CONTENT_EXTERNAL: "all" } }, /content.external/],
+  ])("rejects bad settings: %j", (input, message) => {
+    expect(() => load(input)).toThrow(ConfigError);
+    expect(() => load(input)).toThrow(message);
+  });
+
+  it("warns about unknown file keys but accepts later ones", () => {
+    const { warnings } = load({ file: 'dta_dir = "x"\nsignup = "open"\n[limits]\nbody = 1' });
+    expect(warnings).toEqual(["awiki.toml: unknown key dta_dir (ignored)"]);
+  });
+});

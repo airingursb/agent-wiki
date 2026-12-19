@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertSha256, type BlobRef, type BlobStore, sha256Hex, verifyBlob } from "./store.js";
 
@@ -43,6 +44,13 @@ export class DiskBlobStore implements BlobStore {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw e;
     }
+  }
+
+  /** The root must be a readable, writable directory; a missing root (unmounted volume) fails. */
+  async ready(): Promise<void> {
+    const s = await stat(this.root);
+    if (!s.isDirectory()) throw new Error(`${this.root} is not a directory`);
+    await access(this.root, constants.R_OK | constants.W_OK);
   }
 
   async has(sha256: string): Promise<boolean> {
