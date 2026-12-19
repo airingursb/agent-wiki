@@ -101,7 +101,7 @@ Bindings are keyed by real path, stored outside the file (the file stays clean) 
 | Both changed | Try a 3-way text merge (base copy, local, live). Clean → write merged file, set binding base to live, tell the user to review and publish. Conflicts → write `report.html` with conflict markers **only with `--merge`**; by default write `report.live.html` next to it and exit 6 with instructions |
 | `--force` | Overwrite local with live |
 
-The 3-way merge is line-based (`diff3`) and lives in `core` so the local review server and MCP can reuse it (D15).
+The 3-way merge is line-based (`diff3`) and lives in `core` so the local review server and MCP can reuse it (D15). API: `merge3(base, ours, theirs, { labels, style })` → `{ clean, text, conflicts }` in `core/src/diff/`, next to `diffLines` and `unifiedDiff` (also used by `GET /pages/:id/diff`). Conflicts use diff3-style markers (with the base section) by default; `pull` labels them with the file name, the base version and the live version.
 
 ## 10.6 Output
 
