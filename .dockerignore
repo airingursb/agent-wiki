@@ -1,0 +1,15 @@
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.git
+.github
+.claude
+awiki-data
+test-results
+playwright-report
+coverage
+e2e
+docs
+api
+.env
+.env.*

@@ -1,0 +1,51 @@
+# syntax=docker/dockerfile:1
+# agent-wiki server image (§18.1). Build: docker build -t agent-wiki .
+# Run:   docker run -p 7420:7420 -p 7421:7421 -v awiki:/data -e AWIKI_BOOTSTRAP_ADMIN=alice agent-wiki
+
+ARG NODE_VERSION=22
+
+FROM node:${NODE_VERSION}-bookworm-slim AS build
+WORKDIR /src
+RUN corepack enable
+# Manifests first so dependency installs are cached across source changes.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/core/package.json packages/core/
+COPY packages/server/package.json packages/server/
+COPY packages/reader/package.json packages/reader/
+COPY packages/cli/package.json packages/cli/
+RUN pnpm install --frozen-lockfile
+COPY tsconfig.base.json ./
+COPY packages packages
+RUN pnpm build
+
+# Production dependencies only, in the same workspace layout, so the server
+# finds its migrations and the reader build at their relative paths.
+FROM node:${NODE_VERSION}-bookworm-slim AS prod-deps
+WORKDIR /app
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/core/package.json packages/core/
+COPY packages/server/package.json packages/server/
+COPY packages/reader/package.json packages/reader/
+COPY packages/cli/package.json packages/cli/
+RUN pnpm install --frozen-lockfile --prod
+
+FROM node:${NODE_VERSION}-bookworm-slim
+ENV NODE_ENV=production \
+    AWIKI_DATA=/data \
+    AWIKI_HOST=0.0.0.0
+WORKDIR /app
+COPY --from=prod-deps /app ./
+COPY --from=build /src/packages/core/dist packages/core/dist
+COPY --from=build /src/packages/server/dist packages/server/dist
+COPY --from=build /src/packages/server/migrations packages/server/migrations
+COPY --from=build /src/packages/reader/dist packages/reader/dist
+COPY --from=build /src/packages/cli/dist packages/cli/dist
+RUN mkdir -p /data && chown node:node /data \
+ && ln -s /app/packages/cli/dist/bin.js /usr/local/bin/awiki && chmod +x /app/packages/cli/dist/bin.js
+USER node
+VOLUME /data
+EXPOSE 7420 7421
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.AWIKI_PORT||7420)+'/api/v1/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+ENTRYPOINT ["node", "/app/packages/cli/dist/bin.js", "server"]
