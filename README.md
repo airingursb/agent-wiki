@@ -17,7 +17,7 @@ agent ◄── awiki watch / awiki comments ◄───┘
 
 Every page gets a permanent id, immutable versions, anchored comments, four visibility levels and per-page grants, full-text and semantic search, and a Markdown rendition that other agents can read back as context. The CLI is the product: everything a human can do in the browser, an agent can do from the command line with `--json`.
 
-> **Status: design stage.** Nothing below is implemented yet. This README is the spec we are building toward; see [Roadmap](#roadmap).
+> **Status: design stage.** Most of what follows is not implemented yet. This README describes the product; the full design is in [docs/design/](./docs/design/) (start with the [overview](./docs/design/00-overview.md)), open choices in [docs/DECISIONS.md](./docs/DECISIONS.md). See [Roadmap](#roadmap).
 
 ---
 
