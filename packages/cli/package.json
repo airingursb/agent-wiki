@@ -1,0 +1,23 @@
+{
+  "name": "awiki",
+  "version": "0.0.0",
+  "description": "CLI for agent-wiki: a self-hostable wiki where agents publish and humans review",
+  "type": "module",
+  "bin": {
+    "awiki": "./dist/bin.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/airingursb/agent-wiki.git"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@awiki/core": "workspace:*"
+  }
+}
