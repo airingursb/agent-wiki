@@ -12,6 +12,8 @@ export interface BlobStore {
   /** Returns the bytes, or null when no such blob exists. Throws if stored bytes are corrupt. */
   get(sha256: string): Promise<Uint8Array | null>;
   has(sha256: string): Promise<boolean>;
+  /** Throws when the store can't be used (for `/ready`): the location is missing or unwritable. */
+  ready(): Promise<void>;
 }
 
 export interface BlobRef {

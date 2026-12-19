@@ -124,6 +124,25 @@ describe("startServer failures", () => {
     }).config;
     // The app origin listens first; the content port is taken, so start fails…
     await expect(startServer(clash, {})).rejects.toThrow(/EADDRINUSE/);
+    // …without creating an admin whose one-time password nobody saw…
+    const fresh = await tempDir();
+    dirs.push(fresh);
+    const clashFresh = loadStartConfig({
+      flags: { data: fresh, port: "0", contentPort: busy, bootstrapAdmin: "carol" },
+      env: {},
+      cwd: "/",
+    }).config;
+    await expect(startServer(clashFresh, {})).rejects.toThrow(/EADDRINUSE/);
+    const retry = await startServer(
+      loadStartConfig({
+        flags: { data: fresh, port: "0", contentPort: "0", bootstrapAdmin: "carol" },
+        env: {},
+        cwd: "/",
+      }).config,
+      {},
+    );
+    running.push(retry);
+    expect(retry.bootstrapPassword).toMatch(/^[a-z2-9]{20}$/);
     // …and the app port it had opened is free again.
     const again = createServer();
     await new Promise<void>((ok, fail) =>
@@ -131,6 +150,15 @@ describe("startServer failures", () => {
     );
     await new Promise<void>((ok) => again.close(() => ok()));
     expect((await fetch(`${s.appAddress}/api/v1/ready`)).status).toBe(200);
+  });
+
+  it("answers 503 on /ready when the blob directory is gone", async () => {
+    const dir = await tempDir();
+    dirs.push(dir);
+    const s = await start(dir);
+    expect((await fetch(`${s.appAddress}/api/v1/ready`)).status).toBe(200);
+    await rm(join(dir, "blobs"), { recursive: true, force: true });
+    expect((await fetch(`${s.appAddress}/api/v1/ready`)).status).toBe(503);
   });
 
   it("answers 503 on /ready when the database is gone", async () => {

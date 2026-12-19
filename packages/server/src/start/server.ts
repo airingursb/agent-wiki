@@ -109,6 +109,7 @@ export async function startServer(
   env: Record<string, string | undefined> = process.env,
 ): Promise<RunningServer> {
   await mkdir(start.dataDir, { recursive: true });
+  await mkdir(start.blobsDir, { recursive: true });
   const db = start.databaseUrl
     ? openPostgres({
         url: start.databaseUrl,
@@ -126,14 +127,16 @@ export async function startServer(
       contentExternal: start.contentExternal,
     };
     const warnings = checkOrigins(config);
-    const bootstrapPassword = start.bootstrapAdmin
-      ? await bootstrapAdmin(db, start.bootstrapAdmin)
-      : null;
     const deps = { db, blobs: new DiskBlobStore(start.blobsDir), config };
     const app = await listen(createApp(deps).fetch, start.port, start.host);
     opened.push(app);
     const content = await listen(createContentApp(deps).fetch, start.contentPort, start.host);
     opened.push(content);
+    // Only once both origins listen: a failed start must not create the admin
+    // and lose the one-time password it never printed.
+    const bootstrapPassword = start.bootstrapAdmin
+      ? await bootstrapAdmin(db, start.bootstrapAdmin)
+      : null;
     return {
       appAddress: addressOf(app),
       contentAddress: addressOf(content),

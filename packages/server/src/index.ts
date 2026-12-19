@@ -20,9 +20,6 @@ export type { AppDeps, AppEnv, Auth } from "./http/env.js";
  * `app.request`. Without `deps` only the health route exists, which is what
  * the process-level tests need before a database is configured.
  */
-/** sha256 of no bytes: a valid address that readiness can look up. */
-const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-
 export function createApp(deps?: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use(async (c, next) => {
@@ -38,7 +35,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     app.get(`${API_PREFIX}/ready`, async (c) => {
       try {
         await sql`select 1`.execute(deps.db.kysely);
-        await deps.blobs.has(EMPTY_SHA256);
+        await deps.blobs.ready();
       } catch {
         const err = new AwikiError("unavailable", "The database or blob store is not reachable.", {
           hint: "Check the server logs and the database and blob store settings.",
