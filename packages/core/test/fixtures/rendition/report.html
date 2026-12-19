@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>Q4 latency report</title>
+  <style>body { font: 16px sans-serif; }</style>
+</head>
+<body>
+  <header><nav><a href="#summary">Summary</a> · <a href="javascript:void(0)">Print</a></nav></header>
+  <main>
+    <h1>Q4 latency <em>report</em></h1>
+    <p>p99 latency dropped by <strong>18%</strong> after the cache change in
+       <code>edge/cache.ts</code>.<br>See details below.</p>
+    <h2 id="summary">Summary</h2>
+    <ul>
+      <li>Reads are faster
+        <ul><li>Cold reads: −30%</li><li>Warm reads: −5%</li></ul>
+      </li>
+      <li><p>Writes are unchanged.</p><p>We did not touch them.</p></li>
+    </ul>
+    <ol start="3"><li>Third</li><li>Fourth</li></ol>
+    <h2>Numbers</h2>
+    <table id="latency">
+      <caption>Latency by region (ms)</caption>
+      <thead><tr><th>Region</th><th>p50</th><th>p99</th></tr></thead>
+      <tbody>
+        <tr><td>us-east</td><td>12</td><td>80</td></tr>
+        <tr><td>eu | west</td><td>15</td></tr>
+      </tbody>
+    </table>
+    <h2>How</h2>
+    <pre><code class="language-ts">const hit = cache.get(key);
+if (hit) return hit;</code></pre>
+    <blockquote><p>Measure first.</p><p>Then optimise.</p></blockquote>
+    <figure><img src="/assets/ast_0123456789ab" alt="p99 over time"><figcaption>p99 over the quarter</figcaption></figure>
+    <img src="chart.png">
+    <svg width="10" height="10"><text>ignored</text></svg>
+    <details><summary>Raw data</summary><p>Available on request.</p></details>
+    <p>Fish &amp; chips &lt;3 <del>old</del> new <a href="https://example.com/docs">docs</a>.</p>
+    <hr>
+    <div>Loose text in a div <span>with a span</span></div>
+  </main>
+  <script type="application/json" id="series">{"p99": [80, 72, 66]}</script>
+  <script type="application/json">{broken</script>
+  <script>console.log("hi")</script>
+</body>
+</html>
