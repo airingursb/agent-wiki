@@ -1,0 +1,31 @@
+import type { Actor } from "@awiki/core";
+import type { BlobStore } from "../blobs/index.js";
+import type { ServerConfig } from "../config.js";
+import type { Db } from "../db/connect.js";
+import type { SessionsTable, TokensTable, UsersTable } from "../db/schema.js";
+import type { Clock } from "../store/tx.js";
+
+/** What the routes run against. Tests pass an in-memory SQLite DB and a temp blob dir. */
+export interface AppDeps {
+  db: Db;
+  blobs: BlobStore;
+  config: ServerConfig;
+  clock?: Clock;
+}
+
+/** Who is calling, as decided by the auth middleware (§4.4 step 1). */
+export interface Auth {
+  actor: Actor;
+  user: UsersTable | null;
+  token: TokensTable | null;
+  session: SessionsTable | null;
+  /**
+   * A session cookie came with a state-changing request whose `Origin` was
+   * not the app origin, so it was ignored (CSRF, §16.3). Used for the hint.
+   */
+  cookieIgnored: boolean;
+}
+
+export interface AppEnv {
+  Variables: { requestId: string; auth: Auth };
+}
