@@ -291,3 +291,25 @@ describe.skipIf(!PG_URL)("readableWhere matches canRead on Postgres", () => {
     }
   });
 });
+
+describe("readableWhere in a dedicated schema (D29)", () => {
+  it("qualifies every table, subqueries included", () => {
+    const actor: Actor = {
+      kind: "user",
+      userId: "usr_000000000000",
+      role: "member",
+      token: null,
+      unlocked: [],
+    };
+    const { sql } = pgQb
+      .withSchema("awiki")
+      .selectFrom("pages")
+      .select("pages.id")
+      .where((eb) => readableWhere(eb, actor))
+      .compile();
+    for (const table of ["pages", "space_members", "grants"]) {
+      expect(sql).toContain(`"awiki"."${table}"`);
+      expect(sql).not.toMatch(new RegExp(`(from|join) "${table}"`));
+    }
+  });
+});
