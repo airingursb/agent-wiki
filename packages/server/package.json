@@ -16,11 +16,17 @@
   "dependencies": {
     "@awiki/core": "workspace:*",
     "@hono/node-server": "^2.1.13",
-    "hono": "^5.0.3"
-  },
-  "devDependencies": {
-    "@types/pg": "^8.23.1",
+    "better-sqlite3": "^13.2.0",
+    "hono": "^5.0.3",
     "kysely": "^0.29.10",
     "pg": "^8.23.1"
-  }
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/pg": "^8.23.1"
+  },
+  "files": [
+    "dist",
+    "migrations"
+  ]
 }
