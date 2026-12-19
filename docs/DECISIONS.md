@@ -19,6 +19,8 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D2. Personal space name = user handle
 
+- Status: **decided** (#23), enforced by the app: a user and their personal space (named with the handle) are created in one transaction, so a handle that matches an existing space name fails on `spaces.name UNIQUE`. The schema guarantees unique space names and one personal space per user, not that the name equals the handle. Handle renames (and space aliases) wait until a rename command exists.
+
 - **Recommendation**: every user gets a personal space whose `name` is their handle; spaces and handles share one namespace (a team space can't be called `alice` if a user `alice` exists, and vice versa). Handles and space names use the slug rule (`[a-z0-9]` + inner hyphens, 1–64).
 - Why: `awiki://alice/q4-report` reads naturally; no `~` or `u/` prefix to explain; default publish target needs no flag.
 - Also decide: whether renaming a handle renames the personal space (recommended: yes, old name becomes a space alias).
@@ -61,7 +63,7 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D6. Kysely + plain-SQL migrations, portable subset
 
-- **Recommendation**: queries through Kysely (SQLite and Postgres dialects); migrations as `.sql` files run by a ~100-line runner; the portable subset of §6.1 (TEXT ids, INTEGER ms timestamps, INTEGER booleans, TEXT JSON, no enums/arrays); per-dialect files only for FTS/vector objects.
+- **Recommendation**: queries through Kysely (SQLite and Postgres dialects); migrations as `.sql` files run by a ~100-line runner; the portable subset of §6.1 (TEXT ids, BIGINT ms timestamps and sizes, INTEGER 0/1 booleans, TEXT JSON, CHECK instead of enums, no arrays); per-dialect file pairs only where no portable form exists (the outbox sequence, RLS, FTS/vector objects). Postgres connections install an int8 → number parser so both engines return integers.
 - Why: typed queries without an ORM's magic; migrations reviewable as SQL; one migration set (hard rule 10).
 - Alternatives considered: Drizzle (schema in TS, but dual-dialect support is weaker), raw SQL everywhere (no types).
 
@@ -72,10 +74,14 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D27. Timestamps are integer milliseconds
 
+- Status: **decided** (#23). Stored as `BIGINT` so they fit in Postgres.
+
 - **Recommendation**: every timestamp column and API field is an integer (ms since epoch, UTC). The CLI formats them for humans.
 - Why: identical in SQLite and Postgres, no timezone ambiguity, trivially sortable; JSON stays simple.
 
 ### D28. Title is part of a version
+
+- Status: **decided** (#23).
 
 - **Recommendation**: `versions.title` is stored per version; changing only the title creates a new version with the same body blob; `pages.title` mirrors the live version.
 - Why: history shows title changes; the "unchanged" check is "same body, kind and title" (§7.7). Cost: one row, no extra blob.
@@ -183,3 +189,21 @@ All configurable (`limits.*`, §18.2).
 
 - **Recommendation**: v0.4 apps are static (no data API). The `window.awiki` data API with declared capabilities and rule files is a separate milestone after v0.5, behind a deployment flag.
 - Why: it is a small backend-as-a-service with its own security model; it shouldn't block the rest of v0.4.
+
+## Deployment
+
+### D29. Postgres deployments, Supabase included
+
+- Context: agent-wiki is open source and will also be self-hosted on Supabase (managed Postgres plus Storage). On Supabase, tables in an exposed schema (by default `public`) get `SELECT`/`INSERT`/`UPDATE`/`DELETE` for `anon` and `authenticated`, so they are reachable through the Data API with the project's public anon key. The transaction-mode pooler supports neither prepared statements nor session state.
+- **Recommendation**:
+  - **Own schema.** Tables live in a dedicated schema (`awiki`, configurable), never `public` or any schema in Supabase's "Exposed schemas". The runner creates it and sets `search_path` for migrations; app queries use Kysely `withSchema(config.db.schema)`, which needs no session state.
+  - **RLS on every table, no policies** (`0003_row_security.pg.sql`, adopted in #23). If the schema is ever exposed by mistake, the Data API sees no rows. The server connects as the table owner, which RLS doesn't restrict, so `core/permissions.ts` stays the only access check (hard rule 6). RLS is not a second permission model; we never write policies.
+  - **Connections.** App queries may go through the transaction pooler with prepared statements off. Migrations and the outbox `LISTEN`/`NOTIFY` tailer (§15.1) use a direct or session-mode connection (`db.url` and optional `db.direct_url`).
+  - **Blobs** go through the S3-compatible adapter (§6.2), which Supabase Storage accepts. Keep the bucket private: the content origin serves bodies, not Storage URLs.
+  - **The server runs elsewhere.** Supabase supplies Postgres and Storage. The Node server (Hono, jobs, Chromium for PDF and app extraction) runs as a container on any host. Edge Functions are short-lived and don't fit it.
+  - **Accounts stay in awiki's own tables.** Supabase Auth, if wanted, plugs in through the OIDC sign-in planned for v0.5.
+  - **Nothing Supabase-specific in code.** Everything above is plain Postgres, so other managed Postgres services and self-run Postgres work the same. Supabase gets a deployment guide (§18), not a code path.
+- Why: a self-hoster following the Supabase quick start would otherwise expose password and token hashes through the Data API. Dedicated schema plus RLS costs one migration and one config key.
+- Also note: Supabase's table editor shows `BIGINT` ms timestamps (D27) as numbers. We accept that for portability.
+- Status: RLS part **decided** (#23). The rest is proposed until #17 and the server/config issue adopt it.
+

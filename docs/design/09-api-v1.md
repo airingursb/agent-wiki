@@ -41,6 +41,7 @@ Every write accepts `Idempotency-Key: <1–128 printable chars>`. The server sto
 - Same actor, key, method, route and body → the stored response is returned with `Idempotent-Replayed: true`.
 - Same key, different body → `422 idempotency_key_reused`.
 - The CLI sends a fresh key per logical operation and reuses it on retries (§10.7).
+- The key row is inserted **in the same transaction** as the write. A racing retry then blocks on the key, sees a unique violation once the first commits, rolls back and replays the stored response, so a write never runs twice.
 
 ## 9.5 Routes: v0.1
 

@@ -2,7 +2,7 @@
 
 ## 15.1 Outbox
 
-Every state change writes an event row **in the same transaction** as the change (`events` table, §6.4). Consumers read by `seq`, so nothing is lost if a consumer is down.
+Every state change writes an event row **in the same transaction** as the change (`events` table, §6.4). Consumers read by `seq`, so nothing is lost if a consumer is down. On Postgres, `seq` values are allocated in insert order but become visible in commit order, so a tailer could move past an event that commits late. Every transaction that writes events therefore takes `pg_advisory_xact_lock(hashtext('awiki.events'))` just before its first event insert, which makes commit order equal `seq` order (`0002_events.pg.sql`). SQLite serialises writers and needs nothing.
 
 | Event | Payload (abridged) |
 | --- | --- |

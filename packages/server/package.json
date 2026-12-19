@@ -17,5 +17,9 @@
     "@awiki/core": "workspace:*",
     "@hono/node-server": "^2.1.13",
     "hono": "^5.0.3"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1"
   }
 }
