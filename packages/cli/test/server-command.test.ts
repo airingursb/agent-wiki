@@ -1,13 +1,13 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, stat } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { run } from "../src/run.js";
+import { freePorts } from "./helpers/ports.js";
 
 /**
  * Acceptance item 1 (§21.5): `awiki server --data <dir> --bootstrap-admin
@@ -17,25 +17,6 @@ import { run } from "../src/run.js";
  * handling are the real ones.
  */
 const BIN = join(dirname(fileURLToPath(import.meta.url)), "../dist/bin.js");
-
-/** Two free ports that aren't adjacent, so a content port that fell back to port + 1 shows. */
-async function freePorts(): Promise<[number, number]> {
-  const port = await freePort();
-  for (;;) {
-    const content = await freePort();
-    if (content !== port + 1 && content !== port) return [port, content];
-  }
-}
-
-async function freePort(): Promise<number> {
-  return new Promise((ok, fail) => {
-    const srv = createServer();
-    srv.once("error", fail).listen(0, "127.0.0.1", () => {
-      const address = srv.address();
-      srv.close(() => ok(typeof address === "object" && address ? address.port : 0));
-    });
-  });
-}
 
 const children: ChildProcess[] = [];
 afterEach(() => {
