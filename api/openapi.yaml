@@ -1,0 +1,1720 @@
+openapi: 3.1.0
+info:
+  title: agent-wiki HTTP API
+  version: 1.0.0-draft
+  summary: Publish pages, read them back, and control who can see them.
+  description: |
+    Contract for `/api/v1` (issue #4). Written from design §9 and the decided
+    entries in `docs/DECISIONS.md`; where they disagree, this file wins for what
+    it covers.
+
+    Conventions (§9.1):
+
+    - JSON in and out, field names `snake_case`.
+    - Timestamps are integers: milliseconds since the Unix epoch, UTC (D27).
+    - Ids are prefixed and opaque (`pg_`, `v_`, `usr_`, `sp_`, `tk_`, `req_`, …; §5.2, D1).
+    - Lists take `limit` (default 50, max 200, D18) and an opaque `cursor`, and
+      return `{ items, next_cursor }`. Lists are filtered by permission before
+      pagination, so counts never reveal unreadable pages (hard rule 6).
+    - Every response carries `X-Request-Id`; error bodies repeat it.
+    - Every write accepts `Idempotency-Key` (kept 7 days per actor, D4).
+    - Reads of the live version return the concrete version they served.
+    - Version selectors are only a number (`3`), `v3`, or a version id
+      (`v_…`); no suffix means the live version. There are no symbolic names
+      such as `latest` (D12).
+    - Errors use one shape everywhere (`Error`), listed in `docs/errors.md`.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: /api/v1
+    description: "Relative to the deployment's `public_url` (`http://localhost:7420` under `pnpm dev`)."
+security:
+  - bearer: []
+  - session: []
+  - {}
+tags:
+  - name: system
+    description: Liveness and readiness.
+  - name: auth
+    description: Sign-in, CLI login, the current actor and API tokens (§12.6, §12.7).
+  - name: spaces
+    description: Personal and team spaces (§12.3, D2, D26).
+  - name: pages
+    description: Publishing, reading and managing pages (§7, §8).
+  - name: access
+    description: Visibility, password unlock and per-page grants (§12).
+
+paths:
+  # ───────────────────────────── system ─────────────────────────────
+  /health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Liveness and server version
+      security: [{}]
+      responses:
+        "200":
+          description: The process is up.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, version]
+                properties:
+                  ok: { type: boolean, const: true }
+                  version: { type: string, examples: ["0.1.0"] }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /ready:
+    get:
+      tags: [system]
+      operationId: getReady
+      summary: Database and blob store reachable
+      security: [{}]
+      responses:
+        "200":
+          description: Ready to serve.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean, const: true }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  # ────────────────────────────── auth ──────────────────────────────
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Local account login; sets the session cookie
+      description: |
+        Local accounts only in v0.1 (§12.7). Sets an `HttpOnly; Secure; SameSite=Lax`
+        session cookie with a 30-day sliding expiry.
+      security: [{}]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handle, password]
+              properties:
+                handle: { $ref: "#/components/schemas/Handle" }
+                password: { type: string, minLength: 1, maxLength: 1024 }
+      responses:
+        "200":
+          description: Signed in.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Set-Cookie:
+              description: The session cookie.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: End the current browser session
+      security: [{ session: [] }]
+      responses:
+        "204":
+          description: Signed out; the session cookie is cleared.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /auth/cli/start:
+    post:
+      tags: [auth]
+      operationId: startCliLogin
+      summary: Start a CLI login
+      description: |
+        The CLI opens `verify_url`, which shows `code`; the user approves in the browser,
+        choosing scopes and expiry. The CLI then polls `/auth/cli/poll` with `poll_token`.
+        No password passes through the CLI (§12.6).
+      security: [{}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                client:
+                  {
+                    type: string,
+                    maxLength: 200,
+                    description: "e.g. `awiki/0.1.0 node/22 darwin-arm64`",
+                  }
+                scopes:
+                  type: array
+                  description: Scopes the CLI asks for; the user may narrow them. Default `read write comment share`.
+                  items: { $ref: "#/components/schemas/Scope" }
+      responses:
+        "201":
+          description: Login started.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, verify_url, poll_token, interval_ms, expires_at]
+                properties:
+                  code:
+                    {
+                      type: string,
+                      description: "Short code shown on both sides",
+                      examples: ["KQ7M-4TRD"],
+                    }
+                  verify_url: { type: string, format: uri }
+                  poll_token: { type: string, description: Secret; only the CLI holds it. }
+                  interval_ms: { type: integer, minimum: 1000, description: How often to poll. }
+                  expires_at: { $ref: "#/components/schemas/Timestamp" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /auth/cli/poll:
+    post:
+      tags: [auth]
+      operationId: pollCliLogin
+      summary: Poll a CLI login until the user approves it
+      security: [{}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [poll_token]
+              properties:
+                poll_token: { type: string }
+      responses:
+        "200":
+          description: |
+            `pending`: keep polling after `interval_ms`. `approved`: `token` is the plaintext
+            API token, returned exactly once. `denied` / `expired`: stop.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state: { type: string, enum: [pending, approved, denied, expired] }
+                  token: { $ref: "#/components/schemas/TokenSecret" }
+                  token_info: { $ref: "#/components/schemas/Token" }
+                  user: { $ref: "#/components/schemas/UserRef" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      summary: The current actor
+      description: 'Anonymous requests get `{ kind: "anonymous" }`.'
+      responses:
+        "200":
+          description: The actor making this request.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /tokens:
+    get:
+      tags: [auth]
+      operationId: listTokens
+      summary: List my API tokens
+      description: Needs a session, or a token with the `tokens` scope. Secrets are never returned.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: My tokens, newest first, revoked ones included.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/Token" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+    post:
+      tags: [auth]
+      operationId: createToken
+      summary: Create an API token
+      description: |
+        Scopes may not exceed the caller's own (a token cannot mint a wider token).
+        The plaintext secret is in the response and is never shown again. CLI: `awiki token create`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                scopes:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: { $ref: "#/components/schemas/Scope" }
+                  description: Default `read write comment share`.
+                space: { $ref: "#/components/schemas/SpaceName" }
+                expires_at: { $ref: "#/components/schemas/TimestampOrNull" }
+      responses:
+        "201":
+          description: Created.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, secret]
+                properties:
+                  token: { $ref: "#/components/schemas/Token" }
+                  secret: { $ref: "#/components/schemas/TokenSecret" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /tokens/{token_id}:
+    delete:
+      tags: [auth]
+      operationId: revokeToken
+      summary: Revoke one of my API tokens
+      description: CLI `awiki token revoke <tk_>`. Revoking an already revoked token succeeds.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - name: token_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/TokenId" }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Revoked.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ───────────────────────────── spaces ─────────────────────────────
+  /spaces:
+    get:
+      tags: [spaces]
+      operationId: listSpaces
+      summary: Spaces visible to me
+      description: My personal space, team spaces I am a member of, and (for admins) all spaces.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Spaces.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/Space" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "500": { $ref: "#/components/responses/Internal" }
+    post:
+      tags: [spaces]
+      operationId: createSpace
+      summary: Create a team space
+      description: |
+        Members and admins only. The creator becomes the space's `admin`. Space names
+        share one namespace with user handles (D2): a name taken by either →
+        `409 conflict` with `details.reason = "slug_taken"`. CLI: `awiki space create`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: "#/components/schemas/SpaceName" }
+                title:
+                  { type: string, minLength: 1, maxLength: 200, description: Defaults to `name`. }
+                default_visibility: { $ref: "#/components/schemas/Visibility" }
+      responses:
+        "201":
+          description: Created.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /spaces/{space}:
+    get:
+      tags: [spaces]
+      operationId: getSpace
+      summary: One space
+      description: Spaces I cannot see are `404`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SpacePath"
+      responses:
+        "200":
+          description: The space.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /spaces/{space}/members:
+    get:
+      tags: [spaces]
+      operationId: listSpaceMembers
+      summary: Members of a team space
+      description: Any member of the space may list. CLI `awiki space members <name>`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SpacePath"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Members.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/SpaceMember" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /spaces/{space}/members/{user}:
+    put:
+      tags: [spaces]
+      operationId: putSpaceMember
+      summary: Add a member or change their role
+      description: |
+        Space `admin` (or deployment admin) only. Personal spaces have no other members
+        (`400 invalid_argument`). CLI `awiki space members <name> --add <user> --role <r>` (D26).
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SpacePath"
+        - $ref: "#/components/parameters/UserPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { $ref: "#/components/schemas/SpaceRole" }
+      responses:
+        "200":
+          description: The membership as stored.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpaceMember" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [spaces]
+      operationId: deleteSpaceMember
+      summary: Remove a member
+      description: |
+        Space `admin` only. The last admin cannot be removed (`409 conflict`,
+        `details.reason = "last_admin"`). CLI `awiki space members <name> --remove <user>`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SpacePath"
+        - $ref: "#/components/parameters/UserPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Removed (or was not a member).
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ────────────────────────────── pages ─────────────────────────────
+  /pages:
+    get:
+      tags: [pages]
+      operationId: listPages
+      summary: List pages I can read
+      description: |
+        Filtered by `canRead` (`readableWhere`) before pagination; deleted pages are left out.
+        Sorted by `updated_at` descending. CLI `awiki list`.
+      parameters:
+        - name: space
+          in: query
+          schema: { $ref: "#/components/schemas/SpaceName" }
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/PageKind" }
+        - name: owner
+          in: query
+          description: "`me`, or a user handle."
+          schema: { type: string, maxLength: 64 }
+        - name: q
+          in: query
+          description: Case-insensitive substring of title or slug (full-text search is `/search`, v0.3).
+          schema: { type: string, maxLength: 200 }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Pages.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/Page" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+    post:
+      tags: [pages]
+      operationId: createPage
+      summary: Publish a new page (version 1)
+      description: |
+        Needs `canCreateIn(space)` and the `write` scope (§7.3).
+
+        - `(space, slug)` is a live page → `409 conflict`, `reason: "slug_taken"`.
+        - `(space, slug)` is an alias of another page (after a rename) → `409 conflict`,
+          `reason: "slug_aliased"`, unless `slug` was given explicitly, in which case the
+          alias is removed and the new page takes the slug (D13).
+        - Without `slug`, one is derived from the title, then the file name, de-duplicated
+          with `-2`, `-3`; derived slugs never take over an alias.
+
+        CLI `awiki publish <file>` (first publish of a file).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreatePageRequest" }
+      responses:
+        "201":
+          description: Published.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Idempotent-Replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublishResult" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /pages/{page_id}:
+    get:
+      tags: [pages]
+      operationId: getPage
+      summary: Page metadata
+      description: |
+        `canRead`. Without `version` the response is `no-store` and `live` names the version
+        served; with `version` it is immutable (§8.6). Unreadable → `404`; `password` page not
+        unlocked → `403` (`reason: "password_required"`); deleted → `410` for managers, `404`
+        for everyone else (§12.9). CLI `awiki get`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/VersionQuery"
+      responses:
+        "200":
+          description: The page, with the requested version.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [page, version]
+                properties:
+                  page: { $ref: "#/components/schemas/Page" }
+                  version: { $ref: "#/components/schemas/Version" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+    patch:
+      tags: [pages]
+      operationId: updatePage
+      summary: Rename, move, change access or display
+      description: |
+        Only the fields present change. `display` alone needs `canEdit`; everything else
+        needs `canManage` (and the `share` scope for `visibility`, `password`, `link_edit`).
+
+        - `slug` / `space`: the old address becomes an alias (§7.8); moving needs
+          `canCreateIn` the target. Target taken → `409 conflict` (`slug_taken`); an alias at
+          the target is taken over, since the slug is explicit (D13).
+        - `visibility: "password"` needs `password` (unless already set); leaving `password`
+          clears it (invariant I4).
+
+        CLI `awiki mv`, `awiki share`, `awiki display`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                slug: { $ref: "#/components/schemas/Slug" }
+                space: { $ref: "#/components/schemas/SpaceName" }
+                visibility: { $ref: "#/components/schemas/Visibility" }
+                password: { type: string, minLength: 8, maxLength: 1024, writeOnly: true }
+                link_edit: { type: boolean }
+                display: { $ref: "#/components/schemas/DisplayPatch" }
+      responses:
+        "200":
+          description: The page after the change.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [pages]
+      operationId: deletePage
+      summary: Soft-delete a page
+      description: |
+        `canManage`. The page leaves lists and search; managers get `410 gone` with a restore
+        hint, others `404`; purged after 30 days (§7.8). CLI `awiki delete --yes`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Deleted.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/restore:
+    post:
+      tags: [pages]
+      operationId: restorePage
+      summary: Restore a soft-deleted page
+      description: "`canManage`. Aliases and grants are intact. Restoring a live page succeeds. CLI `awiki restore`."
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Restored.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/versions:
+    get:
+      tags: [pages]
+      operationId: listVersions
+      summary: Version history
+      description: "`canRead`. Newest first. `provenance` only for managers and each version's author. CLI `awiki versions`."
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Versions.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/Version" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+    post:
+      tags: [pages]
+      operationId: publishVersion
+      summary: Publish a new version
+      description: |
+        `canEdit` and the `write` scope (§7.3). Never overwrites silently (hard rule 4):
+
+        - Same body sha256, kind and title as the live version → `200` with
+          `unchanged: true` and the live version; no version is created (§7.7).
+        - `base_version` is not the live version and `force` is not set → `409 conflict`,
+          `reason: "stale_base"`, with `base`, `live` and `next` (`awiki pull …`, `awiki diff …`).
+        - `force: true` publishes anyway; the version is marked `forced` and the provenance
+          records it.
+        - Version numbers are gap-free; concurrent publishes on the same base produce one
+          success and conflicts for the rest (invariant I1).
+
+        CLI `awiki publish <file>` (bound file).
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublishVersionRequest" }
+      responses:
+        "200":
+          description: Unchanged; `unchanged` is `true` and `version` is the live version.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Idempotent-Replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublishResult" }
+        "201":
+          description: A new version was published.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Idempotent-Replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublishResult" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /resolve:
+    get:
+      tags: [pages]
+      operationId: resolve
+      summary: Resolve any page selector
+      description: |
+        Accepts every selector form of §5.3 (`pg_…`, `awiki://space/slug`, `/p/…` URLs, with
+        optional `@N`, `@vN`, `@v_…`), following aliases. Local file selectors are resolved
+        by the CLI through its bindings before calling this. Unreadable → `404`. CLI `awiki resolve`.
+      parameters:
+        - name: ref
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 2048 }
+          examples:
+            id: { value: "pg_7f3k2m9qx0ab@3" }
+            address: { value: "awiki://alice/q4-latency-report" }
+      responses:
+        "200":
+          description: The page and the version the selector names (live when none).
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [page, version, via_alias]
+                properties:
+                  page: { $ref: "#/components/schemas/Page" }
+                  version: { $ref: "#/components/schemas/VersionRef" }
+                  via_alias: { type: boolean, description: The address was an old alias. }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/content:
+    get:
+      tags: [pages]
+      operationId: getContent
+      summary: Raw body of a version
+      description: |
+        `canRead`. Served as data, never rendered on the platform origin (hard rule 7):
+        `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+        CLI `awiki content`, and `awiki pull`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/VersionQuery"
+      responses:
+        "200":
+          description: The body bytes.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            X-Awiki-Version:
+              description: Id of the version served, e.g. `v_…`.
+              schema: { $ref: "#/components/schemas/VersionId" }
+            X-Awiki-Version-Number:
+              description: Number of the version served.
+              schema: { type: integer, minimum: 1 }
+            ETag:
+              description: The body's sha256, quoted.
+              schema: { type: string }
+          content:
+            text/html: { schema: { type: string } }
+            text/markdown: { schema: { type: string } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/rendition:
+    get:
+      tags: [pages]
+      operationId: getRendition
+      summary: Markdown rendition of a version
+      description: |
+        `canRead` (§13.1). `section` returns only that heading's section; `format=data` /
+        `format=checks` return only those parts. The text is the author's, not the server's:
+        clients that hand it to an agent wrap it as untrusted (hard rule 8). CLI `awiki read`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/VersionQuery"
+        - name: section
+          in: query
+          description: Heading text (case-insensitive); `404` when no such section.
+          schema: { type: string, maxLength: 500 }
+        - name: format
+          in: query
+          schema: { type: string, enum: [full, data, checks], default: full }
+      responses:
+        "200":
+          description: The rendition. With `format=data` or `checks`, `markdown` is `""`.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rendition" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /pages/{page_id}/diff:
+    get:
+      tags: [pages]
+      operationId: getDiff
+      summary: Diff two versions
+      description: |
+        `canRead`. `mode=text` diffs the bodies; `mode=markdown` diffs the renditions.
+        `to` defaults to the live version. CLI `awiki diff --from --to [--rendered]`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - name: from
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/VersionSelector" }
+        - name: to
+          in: query
+          schema: { $ref: "#/components/schemas/VersionSelector" }
+        - name: mode
+          in: query
+          schema: { type: string, enum: [text, markdown], default: text }
+      responses:
+        "200":
+          description: A unified diff.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to, mode, unified, identical]
+                properties:
+                  from: { $ref: "#/components/schemas/VersionRef" }
+                  to: { $ref: "#/components/schemas/VersionRef" }
+                  mode: { type: string, enum: [text, markdown] }
+                  identical: { type: boolean }
+                  unified: { type: string, description: Unified diff with 3 lines of context. }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/passes:
+    post:
+      tags: [pages]
+      operationId: createPass
+      summary: Issue a content-origin pass
+      description: |
+        `canRead`. Returns a URL on the content origin that serves this version for 10 minutes
+        (D10). The content origin does not re-check permissions; issuing the pass is the check
+        (§8.3). Not a state change for idempotency purposes; no CLI command needed.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                version: { $ref: "#/components/schemas/VersionSelector" }
+      responses:
+        "201":
+          description: Pass issued.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, version, expires_at]
+                properties:
+                  url:
+                    {
+                      type: string,
+                      format: uri,
+                      examples: ["https://content.example.net/c/eyJ2IjoidiJ9.c2ln/index.html"],
+                    }
+                  version: { $ref: "#/components/schemas/VersionRef" }
+                  expires_at: { $ref: "#/components/schemas/Timestamp" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ───────────────────────────── access ─────────────────────────────
+  /pages/{page_id}/unlock:
+    post:
+      tags: [access]
+      operationId: unlockPage
+      summary: Unlock a password page
+      description: |
+        For `password` pages only; anyone may try. Success sets an unlock cookie for this page
+        lasting 24 hours (§12.2). Wrong password → `403 forbidden`
+        (`reason: "password_required"`). Pages that are not `password` (or that the caller
+        cannot otherwise see) → `404`. Rate limited per page and client.
+        CLI: `awiki get <page> --password …` (any read command).
+      security: [{}]
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+      responses:
+        "200":
+          description: Unlocked.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Set-Cookie:
+              description: Unlock cookie scoped to this page.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [page_id, expires_at]
+                properties:
+                  page_id: { $ref: "#/components/schemas/PageId" }
+                  expires_at: { $ref: "#/components/schemas/Timestamp" }
+                  unlock_token:
+                    type: string
+                    description: For non-browser clients; send as `X-Awiki-Unlock` on later reads.
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/grants:
+    get:
+      tags: [access]
+      operationId: listGrants
+      summary: Per-page user grants
+      description: "`canManage`. CLI `awiki share <page>` shows them."
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Grants.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/Grant" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/grants/{user}:
+    put:
+      tags: [access]
+      operationId: putGrant
+      summary: Grant a user read or edit
+      description: |
+        `canManage` and the `share` scope. Replaces any existing grant for that user.
+        Unknown users → `404` (invites are v0.3). CLI `awiki grant <page> <user> --scope read|edit`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/UserPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope]
+              properties:
+                scope: { $ref: "#/components/schemas/GrantScope" }
+      responses:
+        "200":
+          description: The grant as stored.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Grant" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [access]
+      operationId: deleteGrant
+      summary: Remove a user's grant
+      description: "`canManage` and the `share` scope. Removing a missing grant succeeds. CLI `awiki ungrant`."
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/UserPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Removed.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: "API token: `awiki_` + 43 base64url characters (§12.6). Scopes narrow, never widen."
+    session:
+      type: apiKey
+      in: cookie
+      name: awiki_session
+      description: |
+        Browser session. State-changing requests also need a same-origin `Origin` header (CSRF, §16.3).
+
+  parameters:
+    PageIdPath:
+      name: page_id
+      in: path
+      required: true
+      description: A page id. Other selector forms go through `/resolve` first.
+      schema: { $ref: "#/components/schemas/PageId" }
+    SpacePath:
+      name: space
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/SpaceName" }
+    UserPath:
+      name: user
+      in: path
+      required: true
+      description: A user id (`usr_…`) or handle.
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    VersionQuery:
+      name: version
+      in: query
+      description: Omit for the live version (D12).
+      schema: { $ref: "#/components/schemas/VersionSelector" }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque; pass `next_cursor` from the previous page.
+      schema: { type: string, maxLength: 1024 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: |
+        Kept 7 days per actor (D4). Same key and same request → the stored response with
+        `Idempotent-Replayed: true`; same key, different request → `422 idempotency_key_reused`.
+      schema: { type: string, minLength: 1, maxLength: 128, pattern: "^[\\x21-\\x7E]+$" }
+
+  headers:
+    XRequestId:
+      description: Id of this request (`req_…`); error bodies repeat it as `request_id`.
+      schema: { type: string, pattern: "^req_[0-9a-z]{12}$" }
+    IdempotentReplayed:
+      description: "`true` when this is a stored response replayed for a repeated `Idempotency-Key`."
+      schema: { type: string, enum: ["true"] }
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema: { type: integer, minimum: 0 }
+
+  responses:
+    InvalidArgument:
+      description: "`invalid_argument`: bad selector, field or combination."
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Unauthenticated:
+      description: "`unauthenticated`: no, invalid, expired or revoked credentials."
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Forbidden:
+      description: "`forbidden`: signed in but not allowed; password page locked; token scope missing."
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotFound:
+      description: "`not_found`: no such resource, or it exists and the caller cannot read it (§12.9)."
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Gone:
+      description: "`gone`: soft-deleted; only shown to those who can manage the page."
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Conflict:
+      description: "`conflict`: stale base, slug taken or aliased, still referenced, owned by another session."
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    PayloadTooLarge:
+      description: "`payload_too_large`: over a size limit (D18)."
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    IdempotencyKeyReused:
+      description: "`idempotency_key_reused`: same key, different request."
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    RateLimited:
+      description: "`rate_limited`: retry after `Retry-After` seconds."
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Unavailable:
+      description: "`unavailable`: a dependency is down; retryable."
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Internal:
+      description: "`internal`: anything else. Never carries internals."
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  schemas:
+    # ── errors (docs/errors.md; core/errors.ts) ──
+    ErrorCode:
+      type: string
+      description: Must equal `ERROR_STATUS` in `packages/core/src/errors.ts` and the table in `docs/errors.md` (checked by a test).
+      enum:
+        - invalid_argument
+        - unauthenticated
+        - forbidden
+        - not_found
+        - gone
+        - conflict
+        - payload_too_large
+        - idempotency_key_reused
+        - rate_limited
+        - unavailable
+        - internal
+      x-status:
+        invalid_argument: 400
+        unauthenticated: 401
+        forbidden: 403
+        not_found: 404
+        gone: 410
+        conflict: 409
+        payload_too_large: 413
+        idempotency_key_reused: 422
+        rate_limited: 429
+        unavailable: 503
+        internal: 500
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, hint, next, request_id, retryable]
+          properties:
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message: { type: string, description: "For people; may change, don't parse it." }
+            hint: { type: [string, "null"], description: One sentence on what to do next. }
+            next:
+              type: array
+              items: { type: string }
+              description: Commands to copy, placeholders filled in. Agents read this first.
+            details:
+              description: Per-code structured data (docs/errors.md §2).
+              anyOf:
+                - $ref: "#/components/schemas/ConflictDetails"
+                - $ref: "#/components/schemas/ForbiddenDetails"
+                - $ref: "#/components/schemas/UnauthenticatedDetails"
+                - $ref: "#/components/schemas/GoneDetails"
+                - type: object
+            request_id: { type: [string, "null"], pattern: "^req_[0-9a-z]{12}$" }
+            retryable: { type: boolean }
+      examples:
+        - error:
+            code: conflict
+            message: "pg_7f3k2m9qx0ab changed since v3: the live version is v4."
+            hint: Pull the live version, merge your changes, then publish again.
+            next: ["awiki pull pg_7f3k2m9qx0ab", "awiki diff pg_7f3k2m9qx0ab --from 3 --to 4"]
+            details:
+              reason: stale_base
+              base: { id: v_aaaaaaaaaaaa, number: 3 }
+              live:
+                {
+                  id: v_bbbbbbbbbbbb,
+                  number: 4,
+                  author: usr_cccccccccccc,
+                  created_at: 1766140000000,
+                }
+            request_id: req_dddddddddddd
+            retryable: false
+    ConflictDetails:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          {
+            type: string,
+            enum: [stale_base, slug_taken, slug_aliased, referenced, owned, last_admin],
+          }
+        base: { $ref: "#/components/schemas/VersionRef" }
+        live:
+          allOf:
+            - $ref: "#/components/schemas/VersionRef"
+            - type: object
+              properties:
+                author: { $ref: "#/components/schemas/UserId" }
+                created_at: { $ref: "#/components/schemas/Timestamp" }
+        page: { $ref: "#/components/schemas/PageLocator" }
+        alias_of: { $ref: "#/components/schemas/PageLocator" }
+    ForbiddenDetails:
+      type: object
+      required: [need]
+      properties:
+        need: { type: string, description: "`read`, `edit`, `manage`, or a token scope." }
+        reason: { type: string, enum: [password_required, scope, space_restricted] }
+    UnauthenticatedDetails:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, enum: [missing, invalid, expired, revoked] }
+    GoneDetails:
+      type: object
+      required: [deleted_at, purge_at]
+      properties:
+        deleted_at: { $ref: "#/components/schemas/Timestamp" }
+        purge_at: { $ref: "#/components/schemas/Timestamp" }
+
+    # ── scalars ──
+    Timestamp:
+      type: integer
+      minimum: 0
+      description: Milliseconds since the Unix epoch, UTC (D27).
+      examples: [1766140000000]
+    TimestampOrNull:
+      type: [integer, "null"]
+      minimum: 0
+      description: Milliseconds since the Unix epoch, UTC, or null.
+    PageId: { type: string, pattern: "^pg_[0-9a-hjkmnp-tv-z]{12}$", examples: [pg_7f3k2m9qx0ab] }
+    VersionId: { type: string, pattern: "^v_[0-9a-hjkmnp-tv-z]{12}$" }
+    UserId: { type: string, pattern: "^usr_[0-9a-hjkmnp-tv-z]{12}$" }
+    SpaceId: { type: string, pattern: "^sp_[0-9a-hjkmnp-tv-z]{12}$" }
+    TokenId: { type: string, pattern: "^tk_[0-9a-hjkmnp-tv-z]{12}$" }
+    Handle:
+      type: string
+      description: User handle; same rule and namespace as space names (D2).
+      pattern: "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+    SpaceName:
+      type: string
+      description: "`[a-z0-9]` with inner hyphens, 1–64; a personal space's name is its owner's handle (D2)."
+      pattern: "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+    Slug:
+      type: string
+      pattern: "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+    VersionSelector:
+      type: string
+      description: "`3`, `v3`, or `v_…`. No symbolic names (D12)."
+      pattern: "^(?:v?[1-9][0-9]{0,8}|v_[0-9a-hjkmnp-tv-z]{12})$"
+    PageKind: { type: string, enum: [html, md, slides, app] }
+    Visibility: { type: string, enum: [private, password, internal, public] }
+    Role: { type: string, enum: [admin, member, visitor] }
+    SpaceRole: { type: string, enum: [viewer, editor, admin] }
+    GrantScope: { type: string, enum: [read, edit] }
+    Scope: { type: string, enum: [read, write, comment, share, tokens, admin] }
+    TokenSecret:
+      type: string
+      pattern: "^awiki_[A-Za-z0-9_-]{43}$"
+      description: Plaintext API token; shown once.
+
+    # ── list envelope ──
+    ListEnvelope:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array }
+        next_cursor: { type: [string, "null"] }
+
+    # ── refs ──
+    UserRef:
+      type: object
+      required: [id, handle, display_name]
+      properties:
+        id: { $ref: "#/components/schemas/UserId" }
+        handle: { $ref: "#/components/schemas/Handle" }
+        display_name: { type: string }
+    VersionRef:
+      type: object
+      required: [id, number]
+      properties:
+        id: { $ref: "#/components/schemas/VersionId" }
+        number: { type: integer, minimum: 1 }
+    SpaceRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { $ref: "#/components/schemas/SpaceId" }
+        name: { $ref: "#/components/schemas/SpaceName" }
+    PageLocator:
+      type: object
+      required: [id, address]
+      properties:
+        id: { $ref: "#/components/schemas/PageId" }
+        address: { type: string, examples: ["awiki://alice/q4-latency-report"] }
+
+    # ── identity ──
+    Me:
+      oneOf:
+        - $ref: "#/components/schemas/MeAnonymous"
+        - $ref: "#/components/schemas/MeUser"
+      discriminator:
+        propertyName: kind
+        mapping:
+          anonymous: "#/components/schemas/MeAnonymous"
+          user: "#/components/schemas/MeUser"
+    MeAnonymous:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, const: anonymous }
+    MeUser:
+      type: object
+      required: [kind, user, role, via, scopes, personal_space]
+      properties:
+        kind: { type: string, const: user }
+        user: { $ref: "#/components/schemas/UserRef" }
+        role: { $ref: "#/components/schemas/Role" }
+        via: { type: string, enum: [session, token] }
+        scopes:
+          type: array
+          description: All scopes for sessions; the token's scopes otherwise.
+          items: { $ref: "#/components/schemas/Scope" }
+        token: { $ref: "#/components/schemas/Token" }
+        personal_space: { $ref: "#/components/schemas/SpaceRef" }
+    Token:
+      type: object
+      required: [id, name, scopes, space, created_at, expires_at, last_used_at, revoked_at]
+      properties:
+        id: { $ref: "#/components/schemas/TokenId" }
+        name: { type: string }
+        scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+        space: { oneOf: [{ $ref: "#/components/schemas/SpaceRef" }, { type: "null" }] }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        expires_at: { $ref: "#/components/schemas/TimestampOrNull" }
+        last_used_at: { $ref: "#/components/schemas/TimestampOrNull" }
+        revoked_at: { $ref: "#/components/schemas/TimestampOrNull" }
+
+    # ── spaces ──
+    Space:
+      type: object
+      required: [id, name, title, kind, owner, default_visibility, my_role, created_at]
+      properties:
+        id: { $ref: "#/components/schemas/SpaceId" }
+        name: { $ref: "#/components/schemas/SpaceName" }
+        title: { type: string }
+        kind: { type: string, enum: [personal, team] }
+        owner: { $ref: "#/components/schemas/UserRef" }
+        default_visibility: { $ref: "#/components/schemas/Visibility" }
+        my_role: { oneOf: [{ $ref: "#/components/schemas/SpaceRole" }, { type: "null" }] }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+    SpaceMember:
+      type: object
+      required: [user, role, added_by, added_at]
+      properties:
+        user: { $ref: "#/components/schemas/UserRef" }
+        role: { $ref: "#/components/schemas/SpaceRole" }
+        added_by: { $ref: "#/components/schemas/UserRef" }
+        added_at: { $ref: "#/components/schemas/Timestamp" }
+
+    # ── pages ──
+    Display:
+      type: object
+      description: Reader chrome settings (§8.5).
+      required: [header, toc, comments, present, meta]
+      properties:
+        header: { type: string, enum: [full, float, none], default: full }
+        toc: { type: string, enum: [auto, "on", "off"], default: auto }
+        comments: { type: string, enum: ["on", readonly, "off"], default: "on" }
+        present: { type: string, enum: [auto, "on", "off"], default: auto }
+        meta: { type: string, enum: ["on", "off"], default: "on" }
+    DisplayPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        header: { type: string, enum: [full, float, none] }
+        toc: { type: string, enum: [auto, "on", "off"] }
+        comments: { type: string, enum: ["on", readonly, "off"] }
+        present: { type: string, enum: [auto, "on", "off"] }
+        meta: { type: string, enum: ["on", "off"] }
+    Page:
+      type: object
+      required:
+        [
+          id,
+          space,
+          slug,
+          address,
+          url,
+          title,
+          kind,
+          owner,
+          visibility,
+          link_edit,
+          display,
+          live,
+          created_at,
+          updated_at,
+          deleted_at,
+          permissions,
+        ]
+      properties:
+        id: { $ref: "#/components/schemas/PageId" }
+        space: { $ref: "#/components/schemas/SpaceRef" }
+        slug: { $ref: "#/components/schemas/Slug" }
+        address: { type: string, examples: ["awiki://alice/q4-latency-report"] }
+        url: { type: string, format: uri, examples: ["https://wiki.example.com/p/pg_7f3k2m9qx0ab"] }
+        title: { type: string }
+        kind: { $ref: "#/components/schemas/PageKind" }
+        owner: { $ref: "#/components/schemas/UserRef" }
+        visibility: { $ref: "#/components/schemas/Visibility" }
+        link_edit: { type: boolean }
+        display: { $ref: "#/components/schemas/Display" }
+        live: { $ref: "#/components/schemas/VersionRef" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        updated_at: { $ref: "#/components/schemas/Timestamp" }
+        deleted_at: { $ref: "#/components/schemas/TimestampOrNull" }
+        permissions:
+          type: object
+          description: What the caller may do, from `canRead` / `canEdit` / `canManage`.
+          required: [read, edit, manage]
+          properties:
+            read: { type: boolean }
+            edit: { type: boolean }
+            manage: { type: boolean }
+    Provenance:
+      type: object
+      description: |
+        Where a version came from (§7.6). The client sends `client`, `host`, `cwd`, `source`,
+        `git`, `agent`; the server adds `actor`, `token`, `via`, `forced`. Defaults are
+        privacy-reduced (D19).
+      properties:
+        client: { type: string, maxLength: 200 }
+        host: { type: string, maxLength: 200 }
+        cwd: { type: string, maxLength: 1024 }
+        source: { type: string, maxLength: 1024 }
+        git:
+          type: object
+          properties:
+            remote: { type: string, maxLength: 1024 }
+            commit: { type: string, pattern: "^[0-9a-f]{7,64}$" }
+            dirty: { type: boolean }
+        agent:
+          type: object
+          properties:
+            name: { type: string, maxLength: 100 }
+            session: { type: string, maxLength: 200 }
+        actor: { $ref: "#/components/schemas/UserId", readOnly: true }
+        token: { $ref: "#/components/schemas/TokenId", readOnly: true }
+        via: { type: string, enum: [cli, mcp, web, api], readOnly: true }
+        forced: { type: boolean, readOnly: true }
+    Version:
+      type: object
+      required: [id, number, kind, title, note, size, sha256, author, base, forced, created_at]
+      properties:
+        id: { $ref: "#/components/schemas/VersionId" }
+        number: { type: integer, minimum: 1 }
+        kind: { $ref: "#/components/schemas/PageKind" }
+        title: { type: string, description: Titles are part of a version (D28). }
+        note: { type: [string, "null"], maxLength: 200 }
+        size: { type: integer, minimum: 0, description: Body size in bytes. }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        author: { $ref: "#/components/schemas/UserRef" }
+        base: { oneOf: [{ $ref: "#/components/schemas/VersionRef" }, { type: "null" }] }
+        forced: { type: boolean }
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+          description: Present only for page managers and the version's author.
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+    PublishFields:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          description: UTF-8 body (`html`, `md`, `slides`). At most 10 MiB (D18) → `413` otherwise.
+        kind: { $ref: "#/components/schemas/PageKind" }
+        title:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 500,
+            description: "Default from the rendition, then the file name.",
+          }
+        note: { type: string, maxLength: 200, description: "One line: what changed." }
+        provenance: { $ref: "#/components/schemas/Provenance" }
+    CreatePageRequest:
+      allOf:
+        - $ref: "#/components/schemas/PublishFields"
+        - type: object
+          properties:
+            space:
+              {
+                $ref: "#/components/schemas/SpaceName",
+                description: Default the caller's personal space.,
+              }
+            slug:
+              $ref: "#/components/schemas/Slug"
+              description: Explicit slug; takes over an alias at that address (D13).
+            visibility:
+              $ref: "#/components/schemas/Visibility"
+              description: Default the space's `default_visibility`.
+            password:
+              {
+                type: string,
+                minLength: 8,
+                maxLength: 1024,
+                writeOnly: true,
+                description: Required with `visibility = password`.,
+              }
+    PublishVersionRequest:
+      allOf:
+        - $ref: "#/components/schemas/PublishFields"
+        - type: object
+          properties:
+            base_version:
+              $ref: "#/components/schemas/VersionId"
+              description: The version the writer last saw. Required unless `force`.
+            force:
+              type: boolean
+              default: false
+              description: Publish even if `base_version` is stale; marked `forced` (§7.4).
+            visibility:
+              $ref: "#/components/schemas/Visibility"
+              description: Unchanged unless given; needs `canManage`.
+    PublishResult:
+      type: object
+      required: [page, version, unchanged]
+      properties:
+        page: { $ref: "#/components/schemas/Page" }
+        version: { $ref: "#/components/schemas/Version" }
+        unchanged:
+          {
+            type: boolean,
+            description: "`true`: identical to the live version; nothing created (§7.7).",
+          }
+
+    # ── renditions ──
+    Rendition:
+      type: object
+      required: [version, title, markdown, data, checks, renderer]
+      properties:
+        version: { $ref: "#/components/schemas/VersionRef" }
+        title: { type: [string, "null"] }
+        markdown: { type: string }
+        data: { type: array, items: { $ref: "#/components/schemas/RenditionData" } }
+        checks: { type: array, items: { $ref: "#/components/schemas/RenditionCheck" } }
+        renderer: { type: string, examples: ["core@0.1.0"] }
+    RenditionData:
+      oneOf:
+        - $ref: "#/components/schemas/RenditionTable"
+        - $ref: "#/components/schemas/RenditionJson"
+      discriminator:
+        propertyName: kind
+        mapping:
+          table: "#/components/schemas/RenditionTable"
+          json: "#/components/schemas/RenditionJson"
+    RenditionTable:
+      type: object
+      required: [kind, id, caption, columns, rows]
+      properties:
+        kind: { type: string, const: table }
+        id: { type: string }
+        caption: { type: [string, "null"] }
+        columns: { type: array, items: { type: string } }
+        rows: { type: array, items: { type: array, items: { type: string } } }
+    RenditionJson:
+      type: object
+      required: [kind, id, value]
+      properties:
+        kind: { type: string, const: json }
+        id: { type: string }
+        value: {}
+    RenditionCheck:
+      type: object
+      required: [code, level, message]
+      properties:
+        code:
+          type: string
+          enum:
+            [
+              empty,
+              no_title,
+              image_missing_alt,
+              script_generated,
+              invalid_json_data,
+              unrendered_graphics,
+              unsupported_kind,
+            ]
+        level: { type: string, enum: [info, warn] }
+        message: { type: string }
+
+    # ── access ──
+    Grant:
+      type: object
+      required: [page_id, user, scope, granted_by, created_at]
+      properties:
+        page_id: { $ref: "#/components/schemas/PageId" }
+        user: { $ref: "#/components/schemas/UserRef" }
+        scope: { $ref: "#/components/schemas/GrantScope" }
+        granted_by: { $ref: "#/components/schemas/UserRef" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
