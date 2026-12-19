@@ -2,6 +2,20 @@ import { homedir, hostname } from "node:os";
 import { AwikiError, VERSION } from "@awiki/core";
 import { type FlagSpec, parseArgs } from "./args.js";
 import { LOGIN_FLAGS, LOGOUT_FLAGS, login, logout, WHOAMI_FLAGS, whoami } from "./commands/auth.js";
+import {
+  DELETE_FLAGS,
+  deleteCommand,
+  GRANT_FLAGS,
+  grant,
+  MV_FLAGS,
+  mv,
+  RESTORE_FLAGS,
+  restore,
+  SHARE_FLAGS,
+  share,
+  UNGRANT_FLAGS,
+  ungrant,
+} from "./commands/manage.js";
 import { PUBLISH_FLAGS, publish } from "./commands/publish.js";
 import { PULL_FLAGS, pull } from "./commands/pull.js";
 import {
@@ -48,6 +62,12 @@ const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   content: { flags: CONTENT_FLAGS, run: content },
   diff: { flags: DIFF_FLAGS, run: diff },
   list: { flags: LIST_FLAGS, run: list },
+  share: { flags: SHARE_FLAGS, run: share },
+  grant: { flags: GRANT_FLAGS, run: grant },
+  ungrant: { flags: UNGRANT_FLAGS, run: ungrant },
+  mv: { flags: MV_FLAGS, run: mv },
+  delete: { flags: DELETE_FLAGS, run: deleteCommand },
+  restore: { flags: RESTORE_FLAGS, run: restore },
 };
 
 export function defaultIo(): Io {

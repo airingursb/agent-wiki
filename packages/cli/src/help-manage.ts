@@ -1,0 +1,74 @@
+/** `--help` for the page management commands (#35). */
+const PAGE = `<page> is a page id (pg_…), an awiki://space/slug address, a /p/<id> URL, or a
+local file you published or pulled before.`;
+
+export const MANAGE_HELP: Record<string, string> = {
+  share: `Usage: awiki share <page> [--visibility private|password|internal|public] [--password <pw>] [--link read|edit]
+
+Changes who can open a page. Needs manage access (owner, space admin or an
+admin).
+
+  --visibility <v>  private: you, grants and space members; internal: everyone
+                    signed in; public: anyone with the link; password: anyone
+                    with the password
+  --password <pw>   Set or change the page password (8+ characters). Implies
+                    --visibility password. Leaving password visibility clears it.
+  --link read|edit  Whether people who can read the page may also edit it
+
+${PAGE}
+
+Examples:
+  awiki share ./report.html --visibility internal --json
+  awiki share pg_7f3k2m9qx0ab --password "$PAGE_PASSWORD"
+  awiki share awiki://team/plan --link edit
+`,
+  grant: `Usage: awiki grant <page> <user> --scope read|edit
+
+Gives one person read or edit access to a page (replacing any grant they had).
+<user> is a handle (alice or @alice). Needs manage access.
+
+${PAGE}
+
+Examples:
+  awiki grant ./report.html @bob --scope edit --json
+`,
+  ungrant: `Usage: awiki ungrant <page> <user>
+
+Removes a person's grant. Succeeds if they had none, so it is safe to retry.
+
+${PAGE}
+
+Examples:
+  awiki ungrant pg_7f3k2m9qx0ab bob
+`,
+  mv: `Usage: awiki mv <page> [--slug <slug>] [--space <space>]
+
+Renames a page or moves it to another space. The id and its URLs never change,
+and the old awiki:// address keeps resolving as an alias. Needs manage access,
+and write access to the target space.
+
+${PAGE}
+
+Examples:
+  awiki mv ./report.html --slug q4-report
+  awiki mv pg_7f3k2m9qx0ab --space team --json
+`,
+  delete: `Usage: awiki delete <page> --yes
+
+Moves a page to the trash. It can be restored for 30 days, then it is purged.
+--yes is required; there is no prompt. Needs manage access.
+
+${PAGE}
+
+Examples:
+  awiki delete pg_7f3k2m9qx0ab --yes --json
+`,
+  restore: `Usage: awiki restore <page>
+
+Brings back a deleted page within 30 days. Pass the page id, a /p/ URL or the
+published file; an address of a deleted page answers "gone" with the id to use.
+
+Examples:
+  awiki restore pg_7f3k2m9qx0ab
+`,
+};
