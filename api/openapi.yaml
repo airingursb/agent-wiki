@@ -552,8 +552,10 @@ paths:
         - `(space, slug)` is an alias of another page (after a rename) → `409 conflict`,
           `reason: "slug_aliased"`, unless `slug` was given explicitly, in which case the
           alias is removed and the new page takes the slug (D13).
-        - Without `slug`, one is derived from the title, then the file name, de-duplicated
-          with `-2`, `-3`; derived slugs never take over an alias.
+        - Without `title`, it is the rendition title (`<title>`, first `<h1>`, first `#`),
+          then the base name of `provenance.source` without its extension, then `Untitled`.
+        - Without `slug`, one is derived from the resulting title (`untitled` when nothing
+          is left), de-duplicated with `-2`, `-3`; derived slugs never take over an alias.
 
         CLI `awiki publish <file>` (first publish of a file).
       parameters:
@@ -748,6 +750,12 @@ paths:
           `reason: "stale_base"`, with `base`, `live` and `next` (`awiki pull …`, `awiki diff …`).
         - `force: true` publishes anyway; the version is marked `forced` and the provenance
           records it.
+        - Neither `base_version` nor `force: true` → `400 invalid_argument`
+          (`details.field = "base_version"`), with `next` such as
+          `awiki publish <file> --base <version>`. The schema requires one of them.
+        - Without `title`, the live version's title is kept. The rendition and file-name
+          defaults apply only to `createPage`, so republishing the same bytes without a
+          title stays `unchanged` (§7.7) and never resets a title set earlier.
         - Version numbers are gap-free; concurrent publishes on the same base produce one
           success and conflicts for the rest (invariant I1).
 
@@ -1598,7 +1606,7 @@ components:
             type: string,
             minLength: 1,
             maxLength: 500,
-            description: "Default from the rendition, then the file name.",
+            description: "On create: default the rendition title, then the base name of `provenance.source`, then `Untitled`. On update: default the live version's title.",
           }
         note: { type: string, maxLength: 200, description: "One line: what changed." }
         provenance: { $ref: "#/components/schemas/Provenance" }
@@ -1627,13 +1635,14 @@ components:
                 description: Required with `visibility = password`.,
               }
     PublishVersionRequest:
+      description: "Either `base_version` or `force: true` is required (hard rule 4)."
       allOf:
         - $ref: "#/components/schemas/PublishFields"
         - type: object
           properties:
             base_version:
               $ref: "#/components/schemas/VersionId"
-              description: The version the writer last saw. Required unless `force`.
+              description: The version the writer last saw. Required unless `force` is `true`.
             force:
               type: boolean
               default: false
@@ -1641,6 +1650,11 @@ components:
             visibility:
               $ref: "#/components/schemas/Visibility"
               description: Unchanged unless given; needs `canManage`.
+      anyOf:
+        - required: [base_version]
+        - required: [force]
+          properties:
+            force: { const: true }
     PublishResult:
       type: object
       required: [page, version, unchanged]

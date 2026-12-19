@@ -11,10 +11,10 @@ A publish turns some bytes into a new version of a page, or into a new page with
 | `content` | yes | UTF-8 text for `html` / `md`; for `app`, a manifest (§14.4) |
 | `kind` | no | Inferred: `.md` → `md`; HTML with ≥ 2 top-level `section.slide` → `slides`; otherwise `html` (§7.5) |
 | `page` | for updates | Page id; omitted when creating |
-| `space`, `slug` | for creates | Default space: the actor's personal space; default slug: from the title, then the file name, de-duplicated with `-2`, `-3` |
-| `title` | no | Default: rendition title (`<title>`, first `<h1>`, first `#`), then the file name |
+| `space`, `slug` | for creates | Default space: the actor's personal space; default slug: from the resulting title (`untitled` if nothing is left), de-duplicated with `-2`, `-3` |
+| `title` | no | On create: rendition title (`<title>`, first `<h1>`, first `#`), then the base name of `provenance.source` without extension, then `Untitled`. On update: the live version's title, so an omitted title never resets one set earlier and the unchanged check (§7.7) stays stable |
 | `note` | no | One line, ≤ 200 chars: what changed |
-| `base_version` | for updates | The version the writer last saw. Required unless `force` |
+| `base_version` | for updates | The version the writer last saw. Required unless `force: true`; missing → `400 invalid_argument` with `next: ["awiki publish <file> --base <version>"]` |
 | `force` | no | Publish even if `base_version` is stale. Recorded (§7.4) |
 | `visibility` | no | On create: space default. On update: unchanged unless given (needs `canManage`) |
 | `provenance` | no | §7.6 |

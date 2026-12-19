@@ -117,3 +117,30 @@ describe("route contract", () => {
     }
   });
 });
+
+describe("publish contract", () => {
+  type Branch = { required?: string[]; properties?: Record<string, { const?: unknown }> };
+  /** Evaluates just the `required` / `const` keywords the publish branches use. */
+  const matches = (body: Record<string, unknown>, b: Branch) =>
+    (b.required ?? []).every((k) => k in body) &&
+    Object.entries(b.properties ?? {}).every(
+      ([k, p]) => !("const" in p) || !(k in body) || body[k] === p.const,
+    );
+
+  it("requires base_version unless force is true (hard rule 4)", () => {
+    const schema = spec.components.schemas.PublishVersionRequest;
+    const branches = schema.anyOf as Branch[];
+    expect(branches).toHaveLength(2);
+    const valid = (body: Record<string, unknown>) => branches.some((b) => matches(body, b));
+    expect(valid({ content: "x", base_version: "v_aaaaaaaaaaaa" })).toBe(true);
+    expect(valid({ content: "x", force: true })).toBe(true);
+    expect(valid({ content: "x", base_version: "v_aaaaaaaaaaaa", force: false })).toBe(true);
+    expect(valid({ content: "x" })).toBe(false);
+    expect(valid({ content: "x", force: false })).toBe(false);
+  });
+
+  it("keeps the live title on update", () => {
+    const op = spec.paths["/pages/{page_id}/versions"].post;
+    expect(op.description).toContain("live version's title is kept");
+  });
+});
