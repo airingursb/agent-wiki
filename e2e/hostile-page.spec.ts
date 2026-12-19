@@ -30,8 +30,7 @@ function hostileHtml(app: string): string {
 <h2>Results</h2>
 <h2>Notes</h2>
 <p id="cookie">pending</p><p id="storage">pending</p><p id="api">pending</p><p id="top">pending</p><p id="form">pending</p>
-<iframe name="sink" hidden></iframe>
-<form id="f" target="sink" method="post" action="${app}/api/v1/tokens" enctype="text/plain"><input name='{"name":"pwned","x":"' value='"}'></form>
+<form id="f" target="_blank" method="post" action="${app}/api/v1/tokens" enctype="text/plain"><input name='{"name":"pwned","x":"' value='"}'></form>
 <script>
 const out = (id, v) => { document.getElementById(id).textContent = v; };
 try { out("cookie", "LEAK: " + JSON.stringify(document.cookie)); } catch (e) { out("cookie", "blocked: " + e.name); }
@@ -107,6 +106,12 @@ test("a hostile page stays contained (acceptance 11)", async ({ page, context })
     }
   ).items.length;
 
+  // Any request the browser sends to the app API while the fixture runs.
+  const toApi: string[] = [];
+  // On the context, so requests from popups the page opens count too.
+  context.on("request", (r) => {
+    if (r.url().startsWith(`${app}/api/`)) toApi.push(`${r.method()} ${new URL(r.url()).pathname}`);
+  });
   await page.goto(`${app}/p/${pageId}`);
   const frame = page.frameLocator("iframe");
   for (const id of ["cookie", "storage", "api", "top", "form"]) {
@@ -128,6 +133,9 @@ test("a hostile page stays contained (acceptance 11)", async ({ page, context })
   ).json()) as {
     items: { name: string }[];
   };
+  // The form post and the fetch never leave the browser (form-action 'none', CSP),
+  // not merely fail at the server.
+  expect(toApi).toEqual([]);
   expect(tokens.items.length).toBe(tokensBefore);
   expect(tokens.items.map((t) => t.name)).not.toContain("pwned");
   // Still signed in: nothing logged the viewer out or replaced the session.
