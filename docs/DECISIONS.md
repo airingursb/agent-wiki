@@ -57,6 +57,8 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D5. `readableWhere` next to `canRead`, proven equal by a property test
 
+- Status: **decided** (#24).
+
 - **Recommendation**: `core/permissions.ts` exports both the predicate and a Kysely expression; a property test (random actors, pages, grants, memberships in SQLite) asserts they agree. List/search code must use `readableWhere`; reviewers reject ad-hoc permission SQL.
 - Why: hard rule 6 says "one permission check" but lists need SQL; this keeps one source and makes drift a failing test.
 - Consequence: `core` depends on Kysely's types (type-only import in the predicate file, so `core` still has no runtime DB code).
@@ -94,6 +96,8 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 - Why: the shell loads on every page view; small and fast beats ecosystem size here. React-compatible API keeps contributors productive.
 
 ### D8. Visitors are not "internal"
+
+- Status: **decided** (#24).
 
 - **Recommendation**: `internal` = signed-in `member` or `admin`. Visitors see only pages granted to them, pages in spaces they belong to, and `public` pages.
 - Why: deployments invite outsiders; "internal" should mean what it says. See Q1 for a possible setting later.

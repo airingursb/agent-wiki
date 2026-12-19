@@ -35,7 +35,7 @@ type Actor =
 | editor | yes | yes | yes; create pages | own pages | — |
 | admin | yes | yes | yes | all pages | members, settings |
 
-A personal space has exactly one admin, its owner, and no other members. A page's **owner** can always manage it. Space roles apply to every page in the space regardless of visibility; visibility only widens access beyond members.
+A personal space has exactly one admin, its owner, and no other members. The owner's role comes from `spaces.owner_id`, not from a `space_members` row; personal spaces have no member rows. A page's **owner** can always manage it. Space roles apply to every page in the space regardless of visibility; visibility only widens access beyond members.
 
 ## 12.4 The three predicates
 
@@ -71,9 +71,25 @@ Decision table (first matching row wins; a deleted page is readable only by thos
 | anonymous, `public` | — | — | ✓ |
 | otherwise | — | — | — |
 
-**Token scopes narrow, never widen**: a token without `write` cannot edit even if its user could (§12.6).
+**Token scopes narrow, never widen** (§12.6):
 
-**One function, two forms.** Lists and search must filter before pagination (hard rule 6), which needs a SQL condition. `core/permissions.ts` therefore also exports `readableWhere(actor)`, a Kysely expression equivalent to `canRead`. A property test generates random actors and pages, inserts them into SQLite, and asserts that `SELECT … WHERE readableWhere(actor)` returns exactly the pages for which `canRead` is true (D5).
+- Every action needs `read`. `canEdit` also needs `write`. `canManage(actor, page, "settings")` (rename, move, delete, restore) also needs `write`; `canManage(actor, page, "share")` (visibility, password, `link_edit`, grants) also needs `share`. A token that can't read a page can't change it either.
+- A token whose space restriction is malformed (anything but null or a non-empty id) sees nothing.
+- A deployment `admin` acting through a token gets moderator rights only if the token has the `admin` scope; otherwise they are treated like any other user.
+- A token restricted to a space sees nothing outside it, not even `public` pages.
+- Browser sessions carry every scope.
+
+`canCreateIn(actor, space)`: one's own personal space (visitors included), or a team space where one is `editor` or `admin`; deployment admins get no create rights in other people's spaces. `canComment` arrives with comments in v0.2.
+
+**Deleted pages**: nobody reads or edits them. `manageDenial`/`canManage` refuse them with `gone` unless called with `{ allowDeleted: true }` (restore). A list with `includeDeleted` adds the actor's trash (`canSeeInTrash`).
+
+**Denials.** `readDenial`, `editDenial` and `manageDenial` return why an action is refused, shaped like the §12.9 response (`not_found`, `gone`, or `forbidden` with `need` and an optional `reason`), or null; `canRead`/`canEdit`/`canManage` are "no denial". Routes map a denial straight to an error; they never re-derive the order of checks.
+
+**Loading.** `selectPageAccess(db, actor)` in `permissions-sql.ts` is the one query that builds `PageAccess` (the actor's space role and grant); the property test runs through it.
+
+The contract is `packages/core/src/permissions.ts` and `permissions-sql.ts` (#6); where they are more precise than this section, they win.
+
+**One function, two forms.** Lists and search must filter before pagination (hard rule 6), which needs a SQL condition. `core/permissions.ts` therefore also exports `readableWhere(eb, actor, { includeDeleted })`, a Kysely expression equivalent to `canRead` (live pages only unless `includeDeleted`). A property test generates random actors and pages, inserts them into SQLite and Postgres, and asserts that `SELECT … WHERE readableWhere(actor)` returns exactly the pages for which `canRead` is true (D5).
 
 ## 12.5 Grants
 
@@ -105,6 +121,8 @@ Sessions: random 32-byte secret in an `HttpOnly; Secure; SameSite=Lax` cookie; s
 Folders organise pages without changing who can see them. A folder belongs to a space; a page can be in folders of any space the adder can write to, as long as the adder can read the page. Personal folders (in one's personal space) work like private labels. Listing a folder shows only pages the viewer can read. Max depth 3, names ≤ 24 chars.
 
 ## 12.9 What not-allowed looks like
+
+Each row is a `Denial` from `core/permissions.ts`.
 
 | Situation | Response |
 | --- | --- |

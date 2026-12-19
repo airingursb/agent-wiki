@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
+    "kysely": "^0.29.10",
     "pg": "^8.23.1"
   }
 }

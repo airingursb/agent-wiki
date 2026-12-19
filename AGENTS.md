@@ -9,7 +9,7 @@ This file is about how we build it. What we build is in the design.
 1. [README.md](./README.md): what the product does, from a user's point of view.
 2. [docs/design/](./docs/design/): the design, one section per file with fixed numbers (cite as "§7.4"). Read the section for the area you are changing.
 3. [docs/DECISIONS.md](./docs/DECISIONS.md): choices to confirm or already decided (cite as "D13"). A **decided** entry wins over a design section it contradicts.
-4. Contract files, once they exist: `api/openapi.yaml`, `packages/server/migrations/`, `docs/errors.md`, `packages/core/src/permissions.ts`. They win over the design for what they cover.
+4. Contract files, once they exist: `api/openapi.yaml`, `packages/server/migrations/`, `docs/errors.md`, `packages/core/src/permissions.ts` (with `permissions-sql.ts`). They win over the design for what they cover.
 
 ## What this project is
 
