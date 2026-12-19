@@ -59,6 +59,9 @@ for (const engine of ENGINES) {
       expect(res.headers.get("Content-Type")).toMatch(/^text\/html/);
       expect(res.headers.get("Cache-Control")).toBe("no-store");
       expect(res.headers.get("X-Frame-Options")).toBe("DENY");
+      // Browsers send `Origin: null` on form posts from no-referrer pages; forms need the real origin.
+      expect(res.headers.get("Referrer-Policy")).toBe("same-origin");
+      expect((await a.call("GET", "/login")).headers.get("Referrer-Policy")).toBe("same-origin");
       const csp = res.headers.get("Content-Security-Policy") ?? "";
       expect(csp).toContain(`frame-src ${CONTENT}`);
       expect(csp).toContain("script-src 'self'");

@@ -261,7 +261,9 @@ async function shellPage(
     ].join("; "),
   );
   c.header("X-Frame-Options", "DENY");
-  c.header("Referrer-Policy", "no-referrer");
+  // Not no-referrer: under it browsers send `Origin: null` on same-origin form
+  // posts, and the forms' origin check would refuse every real submission.
+  c.header("Referrer-Policy", "same-origin");
   c.header("X-Content-Type-Options", "nosniff");
   // The pass inside expires; never cache the page.
   c.header("Cache-Control", "no-store");

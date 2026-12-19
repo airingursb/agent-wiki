@@ -21,7 +21,9 @@ export function htmlPage(
     "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   );
   c.header("X-Frame-Options", "DENY");
-  c.header("Referrer-Policy", "no-referrer");
+  // Not no-referrer: under it browsers send `Origin: null` on same-origin form
+  // posts, and the forms' origin check would refuse every real submission.
+  c.header("Referrer-Policy", "same-origin");
   c.header("Cache-Control", "no-store");
   return c.html(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)} · agent-wiki</title><style>${STYLE}</style></head><body>${body}</body></html>`,
