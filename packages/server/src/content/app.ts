@@ -17,7 +17,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { appOrigin, passKey } from "../config.js";
 import type { AppDeps } from "../http/env.js";
-import { escapeHtml } from "../routes/login-pages.js";
+import { escapeHtml } from "../http/html.js";
 import { readCtx } from "../store/tx.js";
 import { getVersion } from "../store/versions.js";
 import { verifyPass } from "./pass.js";

@@ -18,3 +18,4 @@ PUT /api/v1/pages/:page_id/grants/:user -> awiki grant <page> <user> --scope rea
 DELETE /api/v1/pages/:page_id/grants/:user -> awiki ungrant <page> <user>
 POST /login -> awiki login <url> (browser form behind the device flow)
 POST /login/cli -> awiki login <url> (approval form for the device flow)
+POST /p/:page_id/unlock -> awiki get <page> --password <password> (password form in the reader)
