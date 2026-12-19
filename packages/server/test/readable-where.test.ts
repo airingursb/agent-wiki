@@ -4,12 +4,15 @@ import { DatabaseSync } from "node:sqlite";
 import {
   type Actor,
   canRead,
+  canSeeInTrash,
   type GrantScope,
   type PageAccess,
   type PermissionTables,
   readableWhere,
   type SpaceRole,
+  selectPageAccess,
   type TokenScope,
+  toPageAccess,
   type UserRole,
   type Visibility,
 } from "@awiki/core";
@@ -135,7 +138,13 @@ function randomActors(world: World, seed: number): Actor[] {
       ? {
           id: "tk_000000000000",
           scopes: r.pick(scopeSets),
-          spaceId: r.chance(0.3) ? r.pick(world.spaces).id : null,
+          // Mostly unrestricted; sometimes a real space; rarely a malformed value,
+          // which must fail closed in both forms.
+          spaceId: r.chance(0.3)
+            ? r.pick(world.spaces).id
+            : r.chance(0.1)
+              ? (r.pick(["", undefined] as const) as unknown as null)
+              : null,
         }
       : null;
     out.push({ kind: "user", userId: u.id, role: u.role, token, unlocked });
@@ -196,7 +205,12 @@ function accessFor(w: World, actor: Actor, p: World["pages"][number]): PageAcces
     visibility: p.visibility,
     linkEdit: p.linkEdit,
     deleted: p.deleted,
-    spaceRole: w.members.find((m) => m.spaceId === p.spaceId && m.userId === uid)?.role ?? null,
+    // §12.3: the owner of a personal space is its admin, without a member row.
+    spaceRole:
+      uid !== null &&
+      w.spaces.some((s) => s.id === p.spaceId && s.kind === "personal" && s.ownerId === uid)
+        ? "admin"
+        : (w.members.find((m) => m.spaceId === p.spaceId && m.userId === uid)?.role ?? null),
     grant: w.grants.find((g) => g.pageId === p.id && g.userId === uid)?.scope ?? null,
   };
 }
@@ -228,17 +242,38 @@ function query(qb: Kysely<PermissionTables>, actor: Actor, includeDeleted: boole
     .compile();
 }
 
-function expected(w: World, actor: Actor, includeDeleted: boolean): string[] {
-  return w.pages
-    .filter((p) => canRead(actor, accessFor(w, actor, p)) && (includeDeleted || !p.deleted))
-    .map((p) => p.id)
-    .sort();
+function loaderQuery(qb: Kysely<PermissionTables>, actor: Actor) {
+  return selectPageAccess(qb, actor).orderBy("pages.id").compile();
+}
+
+type Run = (q: {
+  sql: string;
+  parameters: readonly unknown[];
+}) => Promise<Record<string, unknown>[]>;
+
+/**
+ * For one actor: the loader's rows must match the spec's derivation of
+ * PageAccess, and readableWhere must select exactly the pages the predicates
+ * allow over those rows.
+ */
+async function check(run: Run, qb: Kysely<PermissionTables>, w: World, actor: Actor, ctx: string) {
+  const loaded = (await run(loaderQuery(qb, actor))).map((r) => toPageAccess(r as never));
+  expect(loaded, ctx).toEqual(
+    w.pages.map((p) => accessFor(w, actor, p)).sort((a, b) => a.id.localeCompare(b.id)),
+  );
+  for (const includeDeleted of [false, true]) {
+    const want = loaded
+      .filter((p) => canRead(actor, p) || (includeDeleted && canSeeInTrash(actor, p)))
+      .map((p) => p.id);
+    const got = (await run(query(qb, actor, includeDeleted))).map((r) => r.id);
+    expect(got, `${ctx} includeDeleted=${includeDeleted}`).toEqual(want);
+  }
 }
 
 const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
 
-describe("readableWhere matches canRead on SQLite", () => {
-  it.each(SEEDS)("seed %i", (seed) => {
+describe("loader and readableWhere match the predicates on SQLite", () => {
+  it.each(SEEDS)("seed %i", async (seed) => {
     const db = new DatabaseSync(":memory:");
     db.exec("PRAGMA foreign_keys = ON");
     for (const sql of migrationSql("sqlite")) db.exec(sql);
@@ -246,15 +281,10 @@ describe("readableWhere matches canRead on SQLite", () => {
     for (const [sql, params] of insertStatements(w)) {
       db.prepare(sql.replace(/\$\d+/g, (m) => `?${m.slice(1)}`)).run(...(params as never[]));
     }
+    const run: Run = async (q) =>
+      db.prepare(q.sql).all(...(q.parameters as never[])) as Record<string, unknown>[];
     for (const actor of randomActors(w, seed)) {
-      for (const includeDeleted of [false, true]) {
-        const q = query(sqliteQb, actor, includeDeleted);
-        const rows = db.prepare(q.sql).all(...(q.parameters as never[])) as { id: string }[];
-        expect(
-          rows.map((r) => r.id),
-          JSON.stringify({ seed, actor, includeDeleted }),
-        ).toEqual(expected(w, actor, includeDeleted));
-      }
+      await check(run, sqliteQb, w, actor, JSON.stringify({ seed, actor }));
     }
     db.close();
   });
@@ -262,7 +292,7 @@ describe("readableWhere matches canRead on SQLite", () => {
 
 const PG_URL = process.env.AWIKI_TEST_PG_URL;
 
-describe.skipIf(!PG_URL)("readableWhere matches canRead on Postgres", () => {
+describe.skipIf(!PG_URL)("loader and readableWhere match the predicates on Postgres", () => {
   const client = new pg.Client({ connectionString: PG_URL });
   const base = `awiki_rw_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   beforeAll(() => client.connect());
@@ -276,15 +306,9 @@ describe.skipIf(!PG_URL)("readableWhere matches canRead on Postgres", () => {
       for (const sql of migrationSql("pg")) await client.query(sql);
       const w = randomWorld(seed);
       for (const [sql, params] of insertStatements(w)) await client.query(sql, params);
+      const run: Run = async (q) => (await client.query(q.sql, q.parameters as unknown[])).rows;
       for (const actor of randomActors(w, seed)) {
-        for (const includeDeleted of [false, true]) {
-          const q = query(pgQb, actor, includeDeleted);
-          const { rows } = await client.query(q.sql, q.parameters as unknown[]);
-          expect(
-            rows.map((r) => r.id),
-            JSON.stringify({ seed, actor, includeDeleted }),
-          ).toEqual(expected(w, actor, includeDeleted));
-        }
+        await check(run, pgQb, w, actor, JSON.stringify({ seed, actor }));
       }
     } finally {
       await client.query(`DROP SCHEMA ${schema} CASCADE`);

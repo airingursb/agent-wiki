@@ -5,8 +5,12 @@ import {
   canEdit,
   canManage,
   canRead,
+  canSeeInTrash,
+  editDenial,
   GRANT_SCOPES,
+  manageDenial,
   type PageAccess,
+  readDenial,
   SPACE_ROLES,
   type TokenScope,
   USER_ROLES,
@@ -161,7 +165,8 @@ const TABLE: Row[] = [
     false,
   ],
   // Deleted pages: managers only (§12.9).
-  ["owner, deleted", user(), page({ ownerId: ME, deleted: true }), true, true, true],
+  // Deleted pages: nobody reads or edits; managing needs allowDeleted (restore).
+  ["owner, deleted", user(), page({ ownerId: ME, deleted: true }), false, false, false],
   [
     "space editor, deleted",
     user(),
@@ -188,11 +193,11 @@ const TABLE: Row[] = [
     true,
   ],
   [
-    "owner via write token without read",
+    "owner via write token without read (write needs read)",
     viaToken("member", ["write"]),
     page({ ownerId: ME }),
-    true,
-    true,
+    false,
+    false,
     false,
   ],
   [
@@ -247,6 +252,123 @@ describe("design §12.4 decision table", () => {
   });
 });
 
+describe("denials map to §12.9 responses", () => {
+  const nf = { code: "not_found" };
+  it.each([
+    ["can't read a private page", user(), page(), "read", nf],
+    [
+      "locked password page",
+      user(),
+      page({ visibility: "password" }),
+      "read",
+      { code: "forbidden", need: "read", reason: "password_required" },
+    ],
+    [
+      "locked password page, token without read",
+      viaToken("member", ["write"]),
+      page({ visibility: "password" }),
+      "read",
+      { code: "forbidden", need: "read", reason: "scope" },
+    ],
+    [
+      "password page, token for another space",
+      viaToken("member", ["read"], "sp_elsewhere0000"),
+      page({ visibility: "password" }),
+      "read",
+      nf,
+    ],
+    ["deleted, owner", user(), page({ ownerId: ME, deleted: true }), "read", { code: "gone" }],
+    [
+      "deleted, owner, publish",
+      user(),
+      page({ ownerId: ME, deleted: true }),
+      "edit",
+      { code: "gone" },
+    ],
+    [
+      "deleted password page, outsider",
+      user(),
+      page({ visibility: "password", deleted: true }),
+      "read",
+      nf,
+    ],
+    ["deleted, space editor", user(), page({ spaceRole: "editor", deleted: true }), "read", nf],
+    [
+      "reader can't edit",
+      user(),
+      page({ grant: "read" }),
+      "edit",
+      { code: "forbidden", need: "edit" },
+    ],
+    [
+      "editor via read-only token",
+      viaToken("member", ["read"]),
+      page({ grant: "edit" }),
+      "edit",
+      { code: "forbidden", need: "write", reason: "scope" },
+    ],
+    [
+      "editor can't manage",
+      user(),
+      page({ spaceRole: "editor" }),
+      "manage",
+      { code: "forbidden", need: "manage" },
+    ],
+    [
+      "owner, share without share scope",
+      viaToken("member", ["read", "write"]),
+      page({ ownerId: ME }),
+      "share",
+      { code: "forbidden", need: "share", reason: "scope" },
+    ],
+    [
+      "owner renames a deleted page",
+      user(),
+      page({ ownerId: ME, deleted: true }),
+      "manage",
+      { code: "gone" },
+    ],
+  ] as const)("%s", (_name, actor, p, what, expected) => {
+    const d =
+      what === "read"
+        ? readDenial(actor, p)
+        : what === "edit"
+          ? editDenial(actor, p)
+          : what === "share"
+            ? manageDenial(actor, p, "share")
+            : manageDenial(actor, p);
+    expect(d).toEqual(expected);
+  });
+
+  it("restore is allowed on a deleted page with allowDeleted", () => {
+    const p = page({ ownerId: ME, deleted: true });
+    expect(manageDenial(user(), p, "settings", { allowDeleted: true })).toBeNull();
+    expect(
+      manageDenial(user("member", { userId: OTHER } as Partial<Actor>), p, "settings", {
+        allowDeleted: true,
+      }),
+    ).toEqual(nf);
+  });
+});
+
+describe("malformed token space restrictions fail closed", () => {
+  it.each([[""], [undefined]])("spaceId %j sees nothing", (spaceId) => {
+    const actor = {
+      kind: "user",
+      userId: ME,
+      role: "member",
+      token: { id: "tk_t00000000000", scopes: ["read", "write"], spaceId },
+      unlocked: [],
+    } as unknown as Actor;
+    const p = page({ ownerId: ME, visibility: "public" });
+    expect([canRead(actor, p), canEdit(actor, p), canManage(actor, p)]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+});
+
 describe("manage actions and the share scope", () => {
   const owner = page({ ownerId: ME });
   it("a session can do both", () => {
@@ -255,7 +377,8 @@ describe("manage actions and the share scope", () => {
   });
   it("settings need write, share needs share", () => {
     expect(canManage(viaToken("member", ["write"]), owner, "share")).toBe(false);
-    expect(canManage(viaToken("member", ["share"]), owner, "share")).toBe(true);
+    expect(canManage(viaToken("member", ["read", "share"]), owner, "share")).toBe(true);
+    expect(canManage(viaToken("member", ["share"]), owner, "share")).toBe(false);
     expect(canManage(viaToken("member", ["share"]), owner, "settings")).toBe(false);
   });
 });
@@ -365,15 +488,32 @@ describe("properties over every combination", () => {
       if (m) expect(canManage(s, p), ctx).toBe(true);
       expect(canManage(a, p, "share") ? canManage(s, p, "share") : true, ctx).toBe(true);
 
-      // Without token narrowing, manage ⇒ edit ⇒ read.
+      // manage ⇒ edit ⇒ read, with or without a token.
       if (canManage(s, p)) expect(canEdit(s, p), ctx).toBe(true);
-      if (canEdit(s, p)) expect(canRead(s, p), ctx).toBe(true);
+      if (m || e) expect(r, ctx).toBe(true);
+
+      // The booleans are exactly "no denial".
+      expect(readDenial(a, p) === null, ctx).toBe(r);
+      expect(editDenial(a, p) === null, ctx).toBe(e);
+      expect(manageDenial(a, p) === null, ctx).toBe(m);
 
       // Anonymous actors never edit or manage.
       if (a.kind === "anonymous") expect(e || m, ctx).toBe(false);
 
-      // Deleted pages are visible only to those who can manage them.
-      if (p.deleted && r) expect(canManage(s, p), ctx).toBe(true);
+      // Deleted pages: never read or edited; `gone` only for those who could manage them,
+      // `not_found` for everyone else (§12.9).
+      if (p.deleted) {
+        expect(r || e || m, ctx).toBe(false);
+        const d = readDenial(a, p);
+        if (d?.code === "gone")
+          expect(canManage(s, p, "settings", { allowDeleted: true }), ctx).toBe(true);
+        if (canSeeInTrash(a, p)) expect(d, ctx).toEqual({ code: "gone" });
+      }
+
+      // password_required only when unlocking would actually grant read.
+      if (readDenial(a, p)?.reason === "password_required") {
+        expect(canRead({ ...a, unlocked: [PAGE] } as Actor, p), ctx).toBe(true);
+      }
 
       // Private pages: only owner, admins, space members and grantees.
       if (p.visibility === "private" && r && a.kind === "user") {

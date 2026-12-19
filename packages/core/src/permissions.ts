@@ -1,16 +1,15 @@
 /**
- * The one place access is decided (AGENTS.md hard rule 6, design §12.4).
+ * The one place access is decided (AGENTS.md hard rule 6, design §12.4, §12.9).
  *
- * Two forms of the same rule:
- * - `canRead` / `canEdit` / `canManage` / `canCreateIn`: pure predicates over
- *   plain data, for single-page decisions.
- * - `readableWhere`: a Kysely condition on `pages` equal to `canRead`, for lists
- *   and search, which must filter before pagination. A property test proves the
- *   two agree (D5). Never write permission SQL anywhere else.
- *
- * Kysely is imported for types only, so `core` has no runtime database code.
+ * - `readDenial` / `editDenial` / `manageDenial`: why an actor may not do
+ *   something, as the response §12.9 prescribes (404, 410, 403 with `need`),
+ *   or null when allowed. Routes map a denial straight to an error.
+ * - `canRead` / `canEdit` / `canManage`: the same decisions as booleans.
+ * - `canCreateIn`: creating pages in a space.
+ * - The SQL form for lists and search, and the loader that builds `PageAccess`
+ *   rows, live in `permissions-sql.ts`; a property test proves they agree with
+ *   these functions (D5). Never write permission logic anywhere else.
  */
-import type { Expression, ExpressionBuilder, SqlBool } from "kysely";
 
 export const VISIBILITIES = ["private", "password", "internal", "public"] as const;
 export type Visibility = (typeof VISIBILITIES)[number];
@@ -31,11 +30,21 @@ export type TokenScope = (typeof TOKEN_SCOPES)[number];
 export interface ActorToken {
   id: string;
   scopes: readonly TokenScope[];
-  /** When set, the token acts only on pages in this space (`sp_…`). */
+  /**
+   * When set, the token acts only on pages in this space (`sp_…`). Any value
+   * other than null or a non-empty string fails closed: the token sees nothing.
+   */
   spaceId: string | null;
 }
 
-/** Who is asking (§12.1). `unlocked` lists page ids whose password the actor entered. */
+/**
+ * Who is asking (§12.1).
+ *
+ * `unlocked` lists page ids whose password the actor entered. The server
+ * builds it from unlock cookies/records that carry a fingerprint of the
+ * page's `password_hash`, and drops any whose fingerprint no longer matches,
+ * so changing a page's password (or its visibility) revokes earlier unlocks.
+ */
 export type Actor =
   | { kind: "anonymous"; unlocked: readonly string[] }
   | {
@@ -55,7 +64,11 @@ export interface PageAccess {
   visibility: Visibility;
   linkEdit: boolean;
   deleted: boolean;
-  /** The actor's role in the page's space, or null. Always null for anonymous actors. */
+  /**
+   * The actor's role in the page's space, or null; always null for anonymous
+   * actors. The owner of a personal space is its `admin` (§12.3) without a
+   * `space_members` row. Build this with `selectPageAccess` (permissions-sql.ts).
+   */
   spaceRole: SpaceRole | null;
   /** The actor's grant on this page, or null. Always null for anonymous actors. */
   grant: GrantScope | null;
@@ -64,9 +77,23 @@ export interface PageAccess {
 /**
  * What a manager is about to do. `settings` (rename, move, delete, restore,
  * display) needs the `write` token scope; `share` (visibility, password,
- * link_edit, grants) needs the `share` scope.
+ * link_edit, grants) needs the `share` scope. Both also need `read`.
  */
 export type ManageAction = "settings" | "share";
+
+/** Why access was refused, shaped like the error it becomes (§12.9, docs/errors.md). */
+export type Denial =
+  | { code: "not_found" }
+  | { code: "gone" }
+  | {
+      code: "forbidden";
+      /** What is missing: a permission, or (with reason "scope") the token scope to add. */
+      need: "read" | "edit" | "manage" | TokenScope;
+      reason?: "password_required" | "scope";
+    };
+
+const NOT_FOUND: Denial = { code: "not_found" };
+const GONE: Denial = { code: "gone" };
 
 const SIGNED_IN_READS_INTERNAL: Record<UserRole, boolean> = {
   admin: true,
@@ -74,19 +101,31 @@ const SIGNED_IN_READS_INTERNAL: Record<UserRole, boolean> = {
   visitor: false, // D8: visitors are not "internal"
 };
 
-function hasScope(actor: Actor, scope: TokenScope): boolean {
+/** Exported for permissions-sql.ts only. */
+export function hasScope(actor: Actor, scope: TokenScope): boolean {
   if (actor.kind === "anonymous") return true; // anonymous actors have no token to narrow
   return actor.token === null || actor.token.scopes.includes(scope);
 }
 
-/** A space-restricted token sees nothing outside its space, not even public pages. */
+/**
+ * The space a token is restricted to: null when unrestricted, a space id, or
+ * false when the restriction is malformed (fail closed: sees nothing).
+ * Exported for permissions-sql.ts only.
+ */
+export function tokenSpace(actor: Actor): string | null | false {
+  if (actor.kind === "anonymous" || actor.token === null) return null;
+  const s: unknown = actor.token.spaceId;
+  if (s === null) return null;
+  return typeof s === "string" && s !== "" ? s : false;
+}
+
 function inTokenSpace(actor: Actor, spaceId: string): boolean {
-  if (actor.kind === "anonymous" || actor.token === null) return true;
-  return actor.token.spaceId === null || actor.token.spaceId === spaceId;
+  const s = tokenSpace(actor);
+  return s === null || s === spaceId;
 }
 
 /** Deployment admins moderate every page; through a token only with the `admin` scope. */
-function isModerator(actor: Actor): boolean {
+export function isModerator(actor: Actor): boolean {
   return actor.kind === "user" && actor.role === "admin" && hasScope(actor, "admin");
 }
 
@@ -120,31 +159,101 @@ function baseEdit(actor: Actor, page: PageAccess): boolean {
   );
 }
 
-// Public predicates. -----------------------------------------------------------
+function missingScope(scope: TokenScope): Denial {
+  return { code: "forbidden", need: scope, reason: "scope" };
+}
 
-/** Manage: settings, sharing, delete and restore (§12.4). */
+// Denials. ------------------------------------------------------------------------
+
+/**
+ * Why `actor` may not read `page`, or null. Order (§12.9): a token for another
+ * space sees nothing; a deleted page is `gone` to those who could manage it and
+ * `not_found` to everyone else; a readable page may still lack the token scope;
+ * a locked password page asks for the password; anything else is `not_found`,
+ * which never confirms that the page exists.
+ */
+export function readDenial(actor: Actor, page: PageAccess): Denial | null {
+  if (!inTokenSpace(actor, page.spaceId)) return NOT_FOUND;
+  if (page.deleted) return baseManage(actor, page) ? GONE : NOT_FOUND;
+  if (baseRead(actor, page)) return hasScope(actor, "read") ? null : missingScope("read");
+  if (page.visibility === "password") {
+    // Unlocking can only help if the token may read at all.
+    return hasScope(actor, "read")
+      ? { code: "forbidden", need: "read", reason: "password_required" }
+      : missingScope("read");
+  }
+  return NOT_FOUND;
+}
+
+/** Why `actor` may not edit `page` (publish a version, change display), or null. */
+export function editDenial(actor: Actor, page: PageAccess): Denial | null {
+  const read = readDenial(actor, page);
+  if (read) return read;
+  if (!baseEdit(actor, page)) return { code: "forbidden", need: "edit" };
+  if (!hasScope(actor, "write")) return missingScope("write");
+  return null;
+}
+
+export interface ManageOptions {
+  /** Allow the action on a deleted page (restore, purge). Otherwise deleted pages are `gone`. */
+  allowDeleted?: boolean;
+}
+
+/** Why `actor` may not manage `page`, or null. */
+export function manageDenial(
+  actor: Actor,
+  page: PageAccess,
+  action: ManageAction = "settings",
+  options: ManageOptions = {},
+): Denial | null {
+  if (!inTokenSpace(actor, page.spaceId)) return NOT_FOUND;
+  if (page.deleted) {
+    if (!baseManage(actor, page)) return NOT_FOUND;
+    if (!options.allowDeleted) return GONE;
+  } else {
+    const read = readDenial(actor, page);
+    if (read) return read;
+    if (!baseManage(actor, page)) return { code: "forbidden", need: "manage" };
+  }
+  if (!hasScope(actor, "read")) return missingScope("read");
+  const scope = action === "share" ? "share" : "write";
+  if (!hasScope(actor, scope)) return missingScope(scope);
+  return null;
+}
+
+// Predicates. ---------------------------------------------------------------------
+
+/** Read: metadata, content, renditions, versions. Never true for deleted pages. */
+export function canRead(actor: Actor, page: PageAccess): boolean {
+  return readDenial(actor, page) === null;
+}
+
+/** Edit: publish new versions, change display settings. Never true for deleted pages. */
+export function canEdit(actor: Actor, page: PageAccess): boolean {
+  return editDenial(actor, page) === null;
+}
+
+/** Manage: settings, sharing, delete; with `allowDeleted`, restore. */
 export function canManage(
   actor: Actor,
   page: PageAccess,
   action: ManageAction = "settings",
+  options: ManageOptions = {},
 ): boolean {
-  if (!inTokenSpace(actor, page.spaceId)) return false;
-  if (!hasScope(actor, action === "share" ? "share" : "write")) return false;
-  return baseManage(actor, page);
+  return manageDenial(actor, page, action, options) === null;
 }
 
-/** Edit: publish new versions, change display settings. Deleted pages: managers only. */
-export function canEdit(actor: Actor, page: PageAccess): boolean {
-  if (!inTokenSpace(actor, page.spaceId) || !hasScope(actor, "write")) return false;
-  if (page.deleted) return baseManage(actor, page);
-  return baseEdit(actor, page);
-}
-
-/** Read: metadata, content, renditions, versions. Deleted pages: managers only (§12.9). */
-export function canRead(actor: Actor, page: PageAccess): boolean {
-  if (!inTokenSpace(actor, page.spaceId) || !hasScope(actor, "read")) return false;
-  if (page.deleted) return baseManage(actor, page);
-  return baseRead(actor, page);
+/**
+ * A deleted page shown in the actor's trash (`readableWhere` with
+ * `includeDeleted`): the actor could manage it, and the token may read.
+ */
+export function canSeeInTrash(actor: Actor, page: PageAccess): boolean {
+  return (
+    page.deleted &&
+    inTokenSpace(actor, page.spaceId) &&
+    hasScope(actor, "read") &&
+    baseManage(actor, page)
+  );
 }
 
 export interface SpaceAccess {
@@ -158,98 +267,8 @@ export interface SpaceAccess {
 /** Create pages in a space: one's own personal space, or a space where one is editor or admin. */
 export function canCreateIn(actor: Actor, space: SpaceAccess): boolean {
   if (actor.kind === "anonymous") return false;
-  if (!inTokenSpace(actor, space.id) || !hasScope(actor, "write")) return false;
+  if (!inTokenSpace(actor, space.id)) return false;
+  if (!hasScope(actor, "read") || !hasScope(actor, "write")) return false;
   if (space.kind === "personal") return space.ownerId === actor.userId;
   return space.role === "editor" || space.role === "admin";
-}
-
-// SQL form. --------------------------------------------------------------------
-
-/** The columns `readableWhere` reads. Matches `packages/server/migrations/0001_init.sql`. */
-export interface PermissionTables {
-  pages: {
-    id: string;
-    space_id: string;
-    owner_id: string;
-    visibility: string;
-    deleted_at: number | null;
-  };
-  space_members: { space_id: string; user_id: string; role: string };
-  grants: { page_id: string; user_id: string; scope: string };
-}
-
-export interface ReadableWhereOptions {
-  /**
-   * Include soft-deleted pages the actor can manage (a trash view). Default
-   * false: lists show live pages only, i.e. `canRead(actor, page) && !page.deleted`.
-   */
-  includeDeleted?: boolean;
-}
-
-/**
- * A condition on `pages` that holds exactly for the pages `canRead` allows
- * (minus deleted pages unless `includeDeleted`). Use as
- * `db.selectFrom("pages").where((eb) => readableWhere(eb, actor))`.
- */
-export function readableWhere(
-  eb: ExpressionBuilder<PermissionTables, "pages">,
-  actor: Actor,
-  options: ReadableWhereOptions = {},
-): Expression<SqlBool> {
-  const never = eb.lit(false);
-  if (!hasScope(actor, "read")) return never;
-
-  const scope: Expression<SqlBool>[] = [];
-  if (actor.kind === "user" && actor.token?.spaceId) {
-    scope.push(eb("pages.space_id", "=", actor.token.spaceId));
-  }
-
-  const live: Expression<SqlBool>[] = [eb("pages.visibility", "=", "public")];
-  if (actor.unlocked.length > 0) {
-    live.push(
-      eb.and([eb("pages.visibility", "=", "password"), eb("pages.id", "in", [...actor.unlocked])]),
-    );
-  }
-
-  let managed: Expression<SqlBool> = never;
-  if (actor.kind === "user") {
-    const uid = actor.userId;
-    managed = isModerator(actor)
-      ? eb.lit(true)
-      : eb.or([
-          eb("pages.owner_id", "=", uid),
-          eb.exists(
-            eb
-              .selectFrom("space_members")
-              .select("space_members.user_id")
-              .whereRef("space_members.space_id", "=", "pages.space_id")
-              .where("space_members.user_id", "=", uid)
-              .where("space_members.role", "=", "admin"),
-          ),
-        ]);
-    live.push(
-      managed,
-      eb.exists(
-        eb
-          .selectFrom("space_members")
-          .select("space_members.user_id")
-          .whereRef("space_members.space_id", "=", "pages.space_id")
-          .where("space_members.user_id", "=", uid),
-      ),
-      eb.exists(
-        eb
-          .selectFrom("grants")
-          .select("grants.user_id")
-          .whereRef("grants.page_id", "=", "pages.id")
-          .where("grants.user_id", "=", uid),
-      ),
-    );
-    if (SIGNED_IN_READS_INTERNAL[actor.role]) live.push(eb("pages.visibility", "=", "internal"));
-  }
-
-  const liveReadable = eb.and([eb("pages.deleted_at", "is", null), eb.or(live)]);
-  const readable = options.includeDeleted
-    ? eb.or([liveReadable, eb.and([eb("pages.deleted_at", "is not", null), managed])])
-    : liveReadable;
-  return scope.length > 0 ? eb.and([...scope, readable]) : readable;
 }
