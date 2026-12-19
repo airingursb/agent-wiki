@@ -12,10 +12,12 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "dev": "pnpm --filter @awiki/core build && pnpm --filter @awiki/server dev",
-    "lint:api": "redocly lint api/openapi.yaml"
+    "lint:api": "redocly lint api/openapi.yaml",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@playwright/test": "^1.66.1",
     "@redocly/cli": "^2.97.0",
     "@types/node": "^22.20.8",
     "typescript": "^5.9.3",

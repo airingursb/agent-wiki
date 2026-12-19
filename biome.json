@@ -7,7 +7,10 @@
       "!**/node_modules",
       "!**/coverage",
       "!**/*.md",
-      "!**/test/fixtures"
+      "!**/test/fixtures",
+      "!test-results",
+      "!playwright-report",
+      "!.claude"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
