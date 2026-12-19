@@ -32,6 +32,10 @@ importers:
       '@awiki/core':
         specifier: workspace:*
         version: link:../core
+    devDependencies:
+      '@awiki/server':
+        specifier: workspace:*
+        version: link:../server
 
   packages/core:
     dependencies:

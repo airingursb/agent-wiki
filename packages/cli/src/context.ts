@@ -1,0 +1,63 @@
+import { ApiClient, type Fetch } from "./client.js";
+import { type Config, loadConfig, resolveServer } from "./config.js";
+import { tokenFor } from "./credentials.js";
+import type { Env, Paths } from "./paths.js";
+import { clientString } from "./provenance.js";
+
+/** Everything a command touches outside its arguments, injected so tests need no real process. */
+export interface Io {
+  env: Env;
+  cwd: string;
+  home: string;
+  hostname: string;
+  platform: NodeJS.Platform;
+  fetch: Fetch;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+  readStdin: () => Promise<string>;
+  /** Human progress and instructions; never mixed into `--json` stdout. */
+  log: (line: string) => void;
+  /** Opens a URL in the user's browser, best effort. */
+  openUrl: (url: string) => void;
+  stdoutIsTTY: boolean;
+}
+
+export interface Ctx {
+  io: Io;
+  paths: Paths;
+  json: boolean;
+}
+
+export interface Output {
+  stdout: string;
+  /** Defaults to 0. */
+  code?: number;
+}
+
+export async function serverFor(
+  ctx: Ctx,
+  flag: string | undefined,
+  selectorOrigin: string | null = null,
+): Promise<{ server: string; config: Config }> {
+  const config = await loadConfig(ctx.paths);
+  return { server: resolveServer({ selectorOrigin, flag, env: ctx.io.env }, config), config };
+}
+
+export async function clientFor(
+  ctx: Ctx,
+  server: string,
+  token?: string | null,
+): Promise<ApiClient> {
+  const resolved = token === undefined ? await tokenFor(ctx.paths, server, ctx.io.env) : token;
+  return new ApiClient({
+    server,
+    token: resolved,
+    fetch: ctx.io.fetch,
+    sleep: ctx.io.sleep,
+    userAgent: clientString(),
+  });
+}
+
+export function emit(ctx: Ctx, json: unknown, human: string): Output {
+  return { stdout: ctx.json ? `${JSON.stringify(json)}\n` : `${human}\n` };
+}
