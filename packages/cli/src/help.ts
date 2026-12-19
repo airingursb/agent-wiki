@@ -1,4 +1,5 @@
 import { VERSION } from "@awiki/core";
+import { READ_HELP } from "./help-read.js";
 
 export const MAIN_HELP = `awiki ${VERSION}: publish pages for humans to review
 
@@ -10,6 +11,14 @@ Commands:
   whoami             Show who you are signed in as
   token              Create, list and revoke API tokens
   publish <file>     Publish a page, or a new version of a bound file
+  pull <page>        Bring a local file up to the live version (merges local edits)
+  get <page>         Show a page and one of its versions
+  read <page>        Print a page as Markdown (--section, --data, --check)
+  content <page>     Print or save the exact stored body of a version
+  versions <page>    List a page's versions
+  diff <page>        Diff two versions
+  list               List pages you can read
+  resolve <page>     Turn any page reference into its id, address and URL
 
 More commands land milestone by milestone; see the README roadmap.
 
@@ -23,6 +32,7 @@ Environment: AWIKI_URL, AWIKI_TOKEN, AWIKI_AGENT_SESSION, XDG_CONFIG_HOME, XDG_S
 `;
 
 export const COMMAND_HELP: Record<string, string> = {
+  ...READ_HELP,
   login: `Usage: awiki login <url> [--token <token>] [--scopes <list>] [--no-browser]
 
 Signs in and makes <url> the default server.
