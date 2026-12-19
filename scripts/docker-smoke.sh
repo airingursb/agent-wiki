@@ -49,13 +49,21 @@ docker rm -f awiki-smoke >/dev/null
 
 echo "== one port, routed by Host"
 names+=(awiki-smoke-1p)
-docker run -d --name awiki-smoke-1p -p 8080:8080 -e AWIKI_PORT=8080 -e AWIKI_CONTENT_PORT=8080 \
+docker run -d --name awiki-smoke-1p -p 8080:8080 --health-interval=2s --health-start-period=2s \
+  -e AWIKI_PORT=8080 -e AWIKI_CONTENT_PORT=8080 \
   -e AWIKI_PUBLIC_URL=https://wiki.example.com -e AWIKI_CONTENT_URL=https://content.example.net \
   -e AWIKI_TRUST_PROXY=1 "$IMAGE" >/dev/null
 wait_ready http://127.0.0.1:8080 wiki.example.com || fail "one-port app"
 code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: content.example.net' http://127.0.0.1:8080/api/v1/ready)
 [ "$code" = 404 ] || fail "content host served the API ($code)"
 curl -fsS -H 'Host: content.example.net' http://127.0.0.1:8080/bridge.js >/dev/null || fail "one-port content"
+# The healthcheck finds the real port (8080, not 7420) through AWIKI_ADDRESS_FILE.
+for _ in $(seq 1 30); do
+  health=$(docker inspect --format '{{.State.Health.Status}}' awiki-smoke-1p)
+  [ "$health" = healthy ] && break
+  sleep 1
+done
+[ "$health" = healthy ] || fail "healthcheck says $health"
 
 if [ -n "$PG_URL" ]; then
   echo "== Postgres"

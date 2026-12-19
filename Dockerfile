@@ -39,7 +39,8 @@ RUN pnpm install --frozen-lockfile --prod
 FROM node:${NODE_VERSION}-bookworm-slim
 ENV NODE_ENV=production \
     AWIKI_DATA=/data \
-    AWIKI_HOST=0.0.0.0
+    AWIKI_HOST=0.0.0.0 \
+    AWIKI_ADDRESS_FILE=/tmp/awiki-address
 WORKDIR /app
 COPY --from=prod-deps /app ./
 COPY --from=build /src/packages/core/dist packages/core/dist
@@ -52,6 +53,8 @@ RUN mkdir -p /data && chown node:node /data \
 USER node
 VOLUME /data
 EXPOSE 7420 7421
+# The server writes where it actually listens (flags, config file or env may
+# have moved it) to AWIKI_ADDRESS_FILE; probe /ready there.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.AWIKI_PORT||7420)+'/api/v1/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+  CMD node -e "const a=require('fs').readFileSync(process.env.AWIKI_ADDRESS_FILE,'utf8').trim().replace('0.0.0.0','127.0.0.1').replace('[::]','[::1]');fetch(a+'/api/v1/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 ENTRYPOINT ["node", "/app/packages/cli/dist/bin.js", "server"]

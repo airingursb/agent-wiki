@@ -49,17 +49,21 @@ async function startCli(args: string[], env: Record<string, string> = {}) {
 describe.skipIf(!existsSync(BIN))("awiki server (built binary)", () => {
   it("starts on a clean data dir, is ready, and the bootstrap admin can sign in", async () => {
     const data = join(await mkdtemp(join(tmpdir(), "awiki-server-")), "d");
+    const addressFile = join(dirname(data), "address");
     const [port, contentPort] = await freePorts();
-    const { child, started, lines } = await startCli([
-      "--data",
-      data,
-      "--bootstrap-admin",
-      "alice",
-      "--port",
-      String(port),
-      "--content-port",
-      String(contentPort),
-    ]);
+    const { child, started, lines } = await startCli(
+      [
+        "--data",
+        data,
+        "--bootstrap-admin",
+        "alice",
+        "--port",
+        String(port),
+        "--content-port",
+        String(contentPort),
+      ],
+      { AWIKI_ADDRESS_FILE: addressFile },
+    );
     expect(started).toMatchObject({
       state: "listening",
       app_url: `http://localhost:${port}`,
@@ -69,6 +73,7 @@ describe.skipIf(!existsSync(BIN))("awiki server (built binary)", () => {
       bootstrap_admin: { handle: "alice", password: expect.any(String) },
     });
 
+    expect((await readFile(addressFile, "utf8")).trim()).toBe(started.app_address);
     const ready = await fetch(`http://127.0.0.1:${port}/api/v1/ready`);
     expect(ready.status).toBe(200);
 
@@ -89,6 +94,7 @@ describe.skipIf(!existsSync(BIN))("awiki server (built binary)", () => {
     const stopped = await lines.next();
     expect(JSON.parse(String(stopped.value))).toEqual({ state: "stopped", signal: "SIGINT" });
     expect(await exited).toBe(0);
+    expect(existsSync(addressFile)).toBe(false);
     await expect(fetch(`http://127.0.0.1:${port}/api/v1/ready`)).rejects.toThrow();
 
     // A second start reuses the data: no new admin, no password printed.
