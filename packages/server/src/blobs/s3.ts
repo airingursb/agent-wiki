@@ -83,11 +83,13 @@ export class S3BlobStore implements BlobStore {
   }
 
   async put(bytes: Uint8Array): Promise<BlobRef> {
-    const sha256 = sha256Hex(bytes);
-    const ref = { sha256, size: bytes.byteLength };
+    // Snapshot before any await: the caller may reuse its buffer meanwhile, and
+    // the hash and the upload must be of the same bytes.
+    const copy = Uint8Array.from(bytes);
+    const sha256 = sha256Hex(copy);
+    const ref = { sha256, size: copy.byteLength };
     if (await this.has(sha256)) return ref;
-    // Copy first: the caller may reuse its buffer while the upload is in flight.
-    const res = await this.send("PUT", this.urlOf(this.keyOf(sha256)), Uint8Array.from(bytes));
+    const res = await this.send("PUT", this.urlOf(this.keyOf(sha256)), copy);
     if (!res.ok) await this.fail(res, `put ${sha256}`);
     await res.arrayBuffer().catch(() => null);
     return ref;

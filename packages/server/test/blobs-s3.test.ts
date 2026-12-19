@@ -96,6 +96,17 @@ describe("S3BlobStore specifics", () => {
     expect(fake.seen.filter((r) => r.method === "PUT")).toHaveLength(1);
   });
 
+  it("uploads the bytes it hashed even if the caller changes its buffer meanwhile", async () => {
+    const fake = fakeS3();
+    const store = s3Store(fake);
+    const bytes = new TextEncoder().encode("hello");
+    const pending = store.put(bytes);
+    bytes[0] = "j".charCodeAt(0);
+    const ref = await pending;
+    expect(ref.sha256).toBe(SHA);
+    expect(new TextDecoder().decode((await store.get(SHA)) ?? undefined)).toBe("hello");
+  });
+
   it("retries 5xx responses", async () => {
     const fake = fakeS3({ failFirst: 2 });
     expect(await s3Store(fake).has(SHA)).toBe(false);
