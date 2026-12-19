@@ -4,7 +4,7 @@
 -- Keep in step with 0002_events.pg.sql.
 
 CREATE TABLE events (
-  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+  seq         INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
   id          TEXT NOT NULL UNIQUE,                   -- ev_…
   type        TEXT NOT NULL,                          -- page.published, …
   page_id     TEXT,

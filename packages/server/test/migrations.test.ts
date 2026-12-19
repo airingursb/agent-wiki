@@ -45,8 +45,17 @@ const SEED = [
   `INSERT INTO users (id, handle, display_name, role, created_at) VALUES ('usr_alice0000000', 'alice', 'Alice', 'member', ${T})`,
   `INSERT INTO spaces (id, name, title, kind, owner_id, created_at) VALUES ('sp_alice00000000', 'alice', 'Alice', 'personal', 'usr_alice0000000', ${T})`,
   `INSERT INTO blobs (sha256, size, created_at) VALUES ('${"a".repeat(64)}', 5, ${T})`,
-  `INSERT INTO pages (id, space_id, slug, title, kind, owner_id, visibility, live_number, created_at, updated_at) VALUES ('pg_page00000000', 'sp_alice00000000', 'q4', 'Q4', 'html', 'usr_alice0000000', 'private', 1, ${T}, ${T})`,
+  // The §7.3 create transaction: page at live_number 0, then v1, then the live pointer.
+  `INSERT INTO pages (id, space_id, slug, title, kind, owner_id, visibility, created_at, updated_at) VALUES ('pg_page00000000', 'sp_alice00000000', 'q4', 'Q4', 'html', 'usr_alice0000000', 'private', ${T}, ${T})`,
   `INSERT INTO versions (id, page_id, number, kind, title, body_sha256, body_size, author_id, created_at) VALUES ('v_v1v1v1v1v1v1', 'pg_page00000000', 1, 'html', 'Q4', '${"a".repeat(64)}', 5, 'usr_alice0000000', ${T})`,
+  `UPDATE pages SET live_version_id = 'v_v1v1v1v1v1v1', live_number = 1 WHERE id = 'pg_page00000000'`,
+  // A second page with its own v1, for cross-page checks.
+  `INSERT INTO pages (id, space_id, slug, title, kind, owner_id, visibility, created_at, updated_at) VALUES ('pg_other0000000', 'sp_alice00000000', 'other', 'Other', 'html', 'usr_alice0000000', 'private', ${T}, ${T})`,
+  `INSERT INTO versions (id, page_id, number, kind, title, body_sha256, body_size, author_id, created_at) VALUES ('v_o1o1o1o1o1o1', 'pg_other0000000', 1, 'html', 'Other', '${"a".repeat(64)}', 5, 'usr_alice0000000', ${T})`,
+  // v2 based on v1 of the same page: accepted.
+  `INSERT INTO versions (id, page_id, number, kind, title, body_sha256, body_size, author_id, base_version_id, created_at) VALUES ('v_v2v2v2v2v2v2', 'pg_page00000000', 2, 'html', 'Q4', '${"a".repeat(64)}', 5, 'usr_alice0000000', 'v_v1v1v1v1v1v1', ${T})`,
+  // An approved, unconsumed CLI login.
+  `INSERT INTO cli_logins (poll_hash, code, requested_scopes, user_id, scopes, created_at, expires_at, approved_at) VALUES ('${"c".repeat(64)}', 'ABCD-EFGH', '["read","write"]', 'usr_alice0000000', '["read"]', ${T}, ${T + 600_000}, ${T})`,
 ];
 
 /** Statements that must each be rejected by a constraint. */
@@ -60,9 +69,19 @@ const REJECTED: Record<string, string> = {
   "unknown visibility": `INSERT INTO pages (id, space_id, slug, title, kind, owner_id, visibility, created_at, updated_at) VALUES ('pg_vis0000000000', 'sp_alice00000000', 'v', 'V', 'html', 'usr_alice0000000', 'secret', ${T}, ${T})`,
   "unknown grant scope": `INSERT INTO grants (page_id, user_id, scope, granted_by, created_at) VALUES ('pg_page00000000', 'usr_alice0000000', 'manage', 'usr_alice0000000', ${T})`,
   "grant for a missing user": `INSERT INTO grants (page_id, user_id, scope, granted_by, created_at) VALUES ('pg_page00000000', 'usr_nobody000000', 'read', 'usr_alice0000000', ${T})`,
+  "NULL user id": `INSERT INTO users (id, handle, display_name, created_at) VALUES (NULL, 'nobody', 'Nobody', ${T})`,
+  "NULL blob sha256": `INSERT INTO blobs (sha256, size, created_at) VALUES (NULL, 1, ${T})`,
+  "NULL poll hash": `INSERT INTO cli_logins (poll_hash, code, requested_scopes, created_at, expires_at) VALUES (NULL, 'ZZZZ-ZZZZ', '[]', ${T}, ${T})`,
+  "base version from another page": `INSERT INTO versions (id, page_id, number, kind, title, body_sha256, body_size, author_id, base_version_id, created_at) VALUES ('v_xpagexpagexp', 'pg_page00000000', 3, 'html', 'Q4', '${"a".repeat(64)}', 5, 'usr_alice0000000', 'v_o1o1o1o1o1o1', ${T})`,
+  "live number without a live version": `UPDATE pages SET live_number = 1 WHERE id = 'pg_other0000000'`,
+  "live version with live number 0": `UPDATE pages SET live_version_id = 'v_o1o1o1o1o1o1' WHERE id = 'pg_other0000000'`,
+  "CLI login both approved and denied": `UPDATE cli_logins SET denied_at = ${T}`,
+  "CLI login approved without scopes": `UPDATE cli_logins SET scopes = NULL`,
+  "CLI login consumed without a token": `UPDATE cli_logins SET consumed_at = ${T}`,
   "handle reused": `INSERT INTO users (id, handle, display_name, created_at) VALUES ('usr_alice0000001', 'alice', 'Alice 2', ${T})`,
 };
 
+/** table → sorted "column" or "column NOT NULL" entries. */
 type Columns = Record<string, string[]>;
 
 describe("migrations on SQLite", () => {
@@ -77,6 +96,7 @@ describe("migrations on SQLite", () => {
 
   it("keeps ms timestamps exact", () => {
     const row = db.prepare("SELECT created_at FROM users").get() as { created_at: number };
+    expect(typeof row.created_at).toBe("number");
     expect(row.created_at).toBe(T);
   });
 
@@ -103,8 +123,13 @@ function sqliteColumns(): Columns {
     .all() as { name: string }[];
   const out: Columns = {};
   for (const { name } of tables) {
-    const cols = db.prepare(`PRAGMA table_info(${name})`).all() as { name: string }[];
-    out[name] = cols.map((c) => c.name).sort();
+    const cols = db.prepare(`PRAGMA table_info(${name})`).all() as {
+      name: string;
+      notnull: number;
+      pk: number;
+    }[];
+    // An INTEGER PRIMARY KEY is the rowid and can never be NULL, whatever notnull says.
+    out[name] = cols.map((c) => `${c.name}${c.notnull ? " NOT NULL" : ""}`).sort();
   }
   db.close();
   return out;
@@ -112,8 +137,25 @@ function sqliteColumns(): Columns {
 
 const PG_URL = process.env.AWIKI_TEST_PG_URL;
 
+/**
+ * node-postgres returns int8 (BIGINT) as a string by default; SQLite returns a
+ * number. The server's Postgres connection must install this parser so both
+ * engines give the API integers (README "Portable subset").
+ */
+const INT8_OID = 20;
+function getTypeParser(oid: number, format?: "text" | "binary") {
+  if (oid === INT8_OID) {
+    return (v: string) => {
+      const n = Number(v);
+      if (!Number.isSafeInteger(n)) throw new Error(`int8 ${v} is not a safe integer`);
+      return n;
+    };
+  }
+  return pg.types.getTypeParser(oid, format);
+}
+
 describe.skipIf(!PG_URL)("migrations on Postgres", () => {
-  const client = new pg.Client({ connectionString: PG_URL });
+  const client = new pg.Client({ connectionString: PG_URL, types: { getTypeParser } });
   const schema = `awiki_test_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
 
   beforeAll(async () => {
@@ -128,9 +170,9 @@ describe.skipIf(!PG_URL)("migrations on Postgres", () => {
     await client.end();
   });
 
-  it("keeps ms timestamps exact", async () => {
-    const { rows } = await client.query("SELECT created_at::text AS t FROM users");
-    expect(rows[0].t).toBe(String(T));
+  it("reads BIGINT back as exact numbers with the int8 parser", async () => {
+    const { rows } = await client.query("SELECT users.created_at, blobs.size FROM users, blobs");
+    expect(rows[0]).toEqual({ created_at: T, size: 5 });
   });
 
   it.each(Object.entries(REJECTED))("rejects %s", async (_name, sql) => {
@@ -165,13 +207,16 @@ describe.skipIf(!PG_URL)("migrations on Postgres", () => {
     }
   });
 
-  it("has the same tables and columns as SQLite", async () => {
+  it("has the same tables, columns and nullability as SQLite", async () => {
     const { rows } = await client.query(
-      "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = $1",
+      "SELECT table_name, column_name, is_nullable FROM information_schema.columns WHERE table_schema = $1",
       [schema],
     );
     const cols: Columns = {};
-    for (const r of rows) cols[r.table_name] = [...(cols[r.table_name] ?? []), r.column_name];
+    for (const r of rows) {
+      const col = `${r.column_name}${r.is_nullable === "NO" ? " NOT NULL" : ""}`;
+      cols[r.table_name] = [...(cols[r.table_name] ?? []), col];
+    }
     for (const k of Object.keys(cols)) cols[k]?.sort();
     expect(cols).toEqual(sqliteColumns());
   });

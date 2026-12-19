@@ -375,7 +375,7 @@ CREATE INDEX search_chunks_page ON search_chunks (page_id);
 
 Per-dialect files add the text and vector indexes:
 
-| | SQLite (`0001_search.sqlite.sql`) | Postgres (`0001_search.pg.sql`) |
+| | SQLite (`NNNN_search.sqlite.sql`) | Postgres (`NNNN_search.pg.sql`) |
 | --- | --- | --- |
 | Full text | `CREATE VIRTUAL TABLE search_fts USING fts5(title, heading, text, content='search_chunks', content_rowid='id', tokenize='unicode61 remove_diacritics 2')` + triggers | `ALTER TABLE search_chunks ADD COLUMN tsv tsvector GENERATED ALWAYS AS (…) STORED` + GIN index |
 | Vectors | `sqlite-vec` virtual table `search_vec(chunk_id, embedding float[N])` | `pgvector` column + HNSW index |
@@ -387,9 +387,9 @@ CJK text needs a tokenizer that splits ideographs (FTS5 `trigram`, or `pg_bigm`/
 | # | Invariant | Enforced by |
 | --- | --- | --- |
 | I1 | `versions.number` is 1..N without gaps per page | Insert in the publish transaction with `number = pages.live_number + 1` and a CAS on `pages.live_number` (§7.3) |
-| I2 | `pages.live_version_id` points to a version of the same page | Same transaction |
+| I2 | `pages.live_version_id` points to a version of the same page | Same transaction; `CHECK` that `live_version_id` is set iff `live_number > 0` |
 | I3 | Every `versions.body_sha256` exists in the blob store | Blob written before the transaction |
 | I4 | `password_hash IS NOT NULL` iff `visibility = 'password'` | App check + test |
 | I5 | A thread's `state` lives on its root only | App check |
 | I6 | An alias never shadows a live page address | Rename/move transaction deletes conflicting alias; publish to an aliased address takes over the slug only with `--slug` explicitly (D13) |
-| I7 | Personal space name = user handle; one personal space per user | Created with the user |
+| I7 | Personal space name = user handle; one personal space per user | Created with the user in one transaction; partial unique index for one per user |

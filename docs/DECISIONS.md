@@ -19,7 +19,7 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D2. Personal space name = user handle
 
-- Status: **decided** (#23) for the shared namespace: the schema enforces it, since every user's personal space carries their handle and `spaces.name` is unique. Handle renames (and space aliases) wait until a rename command exists.
+- Status: **decided** (#23), enforced by the app: a user and their personal space (named with the handle) are created in one transaction, so a handle that matches an existing space name fails on `spaces.name UNIQUE`. The schema guarantees unique space names and one personal space per user, not that the name equals the handle. Handle renames (and space aliases) wait until a rename command exists.
 
 - **Recommendation**: every user gets a personal space whose `name` is their handle; spaces and handles share one namespace (a team space can't be called `alice` if a user `alice` exists, and vice versa). Handles and space names use the slug rule (`[a-z0-9]` + inner hyphens, 1–64).
 - Why: `awiki://alice/q4-report` reads naturally; no `~` or `u/` prefix to explain; default publish target needs no flag.
@@ -63,7 +63,7 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D6. Kysely + plain-SQL migrations, portable subset
 
-- **Recommendation**: queries through Kysely (SQLite and Postgres dialects); migrations as `.sql` files run by a ~100-line runner; the portable subset of §6.1 (TEXT ids, INTEGER ms timestamps, INTEGER booleans, TEXT JSON, no enums/arrays); per-dialect files only for FTS/vector objects.
+- **Recommendation**: queries through Kysely (SQLite and Postgres dialects); migrations as `.sql` files run by a ~100-line runner; the portable subset of §6.1 (TEXT ids, BIGINT ms timestamps and sizes, INTEGER 0/1 booleans, TEXT JSON, CHECK instead of enums, no arrays); per-dialect file pairs only where no portable form exists (the outbox sequence, RLS, FTS/vector objects). Postgres connections install an int8 → number parser so both engines return integers.
 - Why: typed queries without an ORM's magic; migrations reviewable as SQL; one migration set (hard rule 10).
 - Alternatives considered: Drizzle (schema in TS, but dual-dialect support is weaker), raw SQL everywhere (no types).
 

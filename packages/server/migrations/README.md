@@ -18,6 +18,8 @@ Migrations run in order of `NNNN`; within one number the portable file runs befo
 
 - ids `TEXT`; timestamps and byte sizes `BIGINT` (ms since epoch, UTC; Postgres `INTEGER` is 32-bit); booleans `INTEGER` 0/1 with a `CHECK`; JSON as `TEXT`.
 - Closed value sets as `CHECK (col IN (…))`, no enums; no arrays; no dialect-specific defaults or functions.
+- Every primary-key column is declared `NOT NULL` (SQLite otherwise allows NULL in a non-`INTEGER` primary key).
 - Partial indexes (`CREATE … INDEX … WHERE …`) and `ON CONFLICT … DO NOTHING` are fine on both.
+- Postgres returns `BIGINT` as a string through node-postgres. The server's Postgres connection installs an int8 parser that returns a number (and throws above 2^53), so API integers are the same on both engines. The migration test does the same.
 
-`packages/server/test/migrations.test.ts` applies every migration to SQLite, and to Postgres when `AWIKI_TEST_PG_URL` is set (CI does), and checks both engines end with the same tables and columns.
+`packages/server/test/migrations.test.ts` applies every migration to SQLite, and to Postgres when `AWIKI_TEST_PG_URL` is set (CI does), and checks both engines end with the same tables, columns and nullability.
