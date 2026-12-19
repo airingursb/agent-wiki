@@ -24,6 +24,16 @@ export interface WriteResult {
   body: unknown;
 }
 
+/** The token or session a request came with. */
+function credential(c: Context<AppEnv>): string {
+  const auth = c.get("auth");
+  return auth.token
+    ? `token:${auth.token.id}`
+    : auth.session
+      ? `session:${auth.session.id}`
+      : "none";
+}
+
 export async function idempotentWrite(
   c: Context<AppEnv>,
   deps: AppDeps,
@@ -49,7 +59,13 @@ export async function idempotentWrite(
     key,
     method: c.req.method,
     route: o.route,
-    requestSha256: createHash("sha256").update(o.rawBody, "utf8").digest("hex"),
+    // Bound to the credential as well as the body: another token of the same user
+    // (say, one limited to another space) never replays this response; it gets
+    // `idempotency_key_reused` instead.
+    requestSha256: createHash("sha256")
+      .update(`${credential(c)}\n`, "utf8")
+      .update(o.rawBody, "utf8")
+      .digest("hex"),
   };
   const replay = async () => {
     const stored = await findReplay(readCtx(deps.db, deps.clock), req);
@@ -71,8 +87,10 @@ export async function idempotentWrite(
     );
     return c.json(r.body as object, r.status);
   } catch (err) {
-    // Lost a race with a retry of the same request: the winner's row exists now.
-    const raced = err instanceof AwikiError ? null : await replay();
+    // Lost a race with a retry of the same request: the winner committed first,
+    // so this attempt failed (a unique key, or a domain error such as slug_taken
+    // caused by the winner's own write). Replay the winner when its row exists.
+    const raced = await replay().catch(() => null);
     if (raced) return raced;
     throw err;
   }

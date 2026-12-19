@@ -648,6 +648,20 @@ for (const engine of ENGINES) {
       );
       expect(cross.status).toBe(422);
       expect((await create(o.token, { content: "x" }, { "Idempotency-Key": "" })).status).toBe(400);
+      // Another token of the same user never replays this response.
+      const other = await a.token(o.cookie, { name: "other" });
+      const elsewhere = await create(other.secret, { content: "<p>once</p>", title: "Once" }, key);
+      expect(elsewhere.status).toBe(422);
+      expect(elsewhere.headers.get("Idempotent-Replayed")).toBeNull();
+    });
+
+    it("replays the winner when a keyed retry races it into a domain error", async () => {
+      const o = await owner();
+      const key = { "Idempotency-Key": "race-1" };
+      const body = { content: "<p>r</p>", slug: "raced" };
+      const [x, y] = await Promise.all([create(o.token, body, key), create(o.token, body, key)]);
+      expect([x.status, y.status]).toEqual([201, 201]);
+      expect(x.json.page.id).toBe(y.json.page.id);
     });
   });
 }
