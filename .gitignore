@@ -6,3 +6,7 @@ coverage/
 .env.*
 awiki-data/
 .DS_Store
+
+# Playwright
+test-results/
+playwright-report/
