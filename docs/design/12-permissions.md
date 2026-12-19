@@ -71,9 +71,18 @@ Decision table (first matching row wins; a deleted page is readable only by thos
 | anonymous, `public` | — | — | ✓ |
 | otherwise | — | — | — |
 
-**Token scopes narrow, never widen**: a token without `write` cannot edit even if its user could (§12.6).
+**Token scopes narrow, never widen** (§12.6):
 
-**One function, two forms.** Lists and search must filter before pagination (hard rule 6), which needs a SQL condition. `core/permissions.ts` therefore also exports `readableWhere(actor)`, a Kysely expression equivalent to `canRead`. A property test generates random actors and pages, inserts them into SQLite, and asserts that `SELECT … WHERE readableWhere(actor)` returns exactly the pages for which `canRead` is true (D5).
+- `canRead` needs `read`; `canEdit` needs `write`; `canManage(actor, page, "settings")` (rename, move, delete, restore) needs `write`; `canManage(actor, page, "share")` (visibility, password, `link_edit`, grants) needs `share`.
+- A deployment `admin` acting through a token gets moderator rights only if the token has the `admin` scope; otherwise they are treated like any other user.
+- A token restricted to a space sees nothing outside it, not even `public` pages.
+- Browser sessions carry every scope.
+
+`canCreateIn(actor, space)`: one's own personal space (visitors included), or a team space where one is `editor` or `admin`; deployment admins get no create rights in other people's spaces. `canComment` arrives with comments in v0.2.
+
+The contract is `packages/core/src/permissions.ts` (#6); where it is more precise than this section, it wins.
+
+**One function, two forms.** Lists and search must filter before pagination (hard rule 6), which needs a SQL condition. `core/permissions.ts` therefore also exports `readableWhere(eb, actor, { includeDeleted })`, a Kysely expression equivalent to `canRead` (live pages only unless `includeDeleted`). A property test generates random actors and pages, inserts them into SQLite and Postgres, and asserts that `SELECT … WHERE readableWhere(actor)` returns exactly the pages for which `canRead` is true (D5).
 
 ## 12.5 Grants
 

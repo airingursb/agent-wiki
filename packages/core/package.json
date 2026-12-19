@@ -15,5 +15,16 @@
   "dependencies": {
     "domhandler": "^6.0.1",
     "htmlparser2": "^12.0.0"
+  },
+  "devDependencies": {
+    "kysely": "^0.29.10"
+  },
+  "peerDependencies": {
+    "kysely": "^0.29.10"
+  },
+  "peerDependenciesMeta": {
+    "kysely": {
+      "optional": true
+    }
   }
 }

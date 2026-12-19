@@ -9,6 +9,7 @@ export const DEFAULT_PORT = 7420;
 
 export * from "./errors.js";
 export * from "./ids.js";
+export * from "./permissions.js";
 export * from "./rendition/index.js";
 export * from "./selector.js";
 export * from "./untrusted.js";
