@@ -176,9 +176,9 @@ The binary is `awiki`. Conventions that hold for every command:
 
 | Milestone | Scope |
 | --- | --- |
-| **v0.1 Publish** | Server with SQLite + disk; `publish / get / read / content / list / versions / diff / pull`; ids, slugs, selectors; base-version conflict protection; provenance; visibility levels; reader shell with TOC; API tokens. |
+| **v0.1 Publish** | Server with SQLite + disk; `publish / get / read / content / list / versions / diff / pull`; ids, slugs, selectors; base-version conflict protection; provenance; visibility levels and per-page user grants; team spaces with members; reader shell with TOC; API tokens. |
 | **v0.2 Review loop** | Text-anchored comments and threads; CLI comments; `watch` and handoff to the authoring agent; local `review` server; live reload over SSE; agent skill pack. |
-| **v0.3 Find** | Markdown rendition for every kind; keyword + semantic search; related pages; spaces, folders, grants, share links, access requests. |
+| **v0.3 Find** | Markdown rendition for every kind; keyword + semantic search; related pages; folders, share links, access requests. |
 | **v0.4 Rich pages** | Assets; slides with presenter mode; web app pages; element and image comments; PDF export; MCP server. |
 | **v0.5 Knowledge base** | `kb mount` / `kb sync`; Postgres + S3 deployment; OIDC. |
 | **Later** | Bilingual pages, suggestion mode, forks and merges, embedded data store for web apps, whiteboards, block-level collaborative docs. |

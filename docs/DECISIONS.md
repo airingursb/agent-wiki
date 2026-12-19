@@ -2,7 +2,7 @@
 
 Choices the design (`docs/design/`) makes that are not obvious, that differ from the README or from merged code, or that the contract files (#4, #5, #6) depend on. Each has a **recommendation** and why. Maintainers go through them: agree → the contract files follow the recommendation; disagree → change it here and in the design section in the same PR.
 
-Status: **proposed** for all entries below until the `contract` PR that adopts them merges. Mark an entry **decided** (with the PR number) when it does.
+Status: **proposed** unless an entry says otherwise, until the `contract` PR that adopts it merges. Mark an entry **decided** (with the PR number) when it does.
 
 Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_init.sql`, `docs/errors.md`, `packages/core/src/permissions.ts`.
 
@@ -12,6 +12,7 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D1. More id prefixes
 
+- Status: **decided** (#25, `core/ids.ts`).
 - Context: `core/ids.ts` (#16) has `pg v cm ast sp fd ho tk`. The schema also needs users, sessions, share links, access requests, events, webhooks, jobs, and request ids.
 - **Recommendation**: add `usr_`, `ses_`, `sl_`, `ar_`, `ev_`, `wh_`, `job_`, `req_`. Same 12-char body.
 - Why: one generator, one validator, ids self-describe in logs and errors. `usr_` rather than `u_` so it reads clearly next to handles.
@@ -29,6 +30,7 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D3. Error shape and codes
 
+- Status: **decided** (#25, `core/errors.ts`, `docs/errors.md`, `api/openapi.yaml`).
 - Context: merged `core/errors.ts` has `{ code, message, hint, details? }` and six codes. hum's experience: agents act fastest on a list of exact next commands.
 - **Recommendation**:
   - Keep lower-case `snake_case` codes (already merged).
@@ -39,16 +41,19 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D4. Idempotency keys kept 7 days
 
+- Status: **decided** (#25, `api/openapi.yaml`).
 - **Recommendation**: 7 days, keyed by `(actor, key)`, body hash checked; mismatched body → `422 idempotency_key_reused`.
 - Why: agents retry within minutes; a week covers paused sessions resumed later; the conflict rule (base version) is the real protection against duplicates after expiry, so longer retention buys little.
 
 ### D12. No symbolic version names
 
+- Status: **decided** (#25, `api/openapi.yaml`).
 - **Recommendation**: only `@N`, `@vN`, `@v_…` and "live" (no suffix). No `@latest`, `@published`, `@stable`.
 - Why: one meaning per name; responses always return the concrete version, so clients pin follow-up reads.
 
 ### D13. Publishing to an aliased address
 
+- Status: **decided** (#25, `api/openapi.yaml`).
 - Context: after a rename, `team/old` is an alias of the page now at `team/new`.
 - **Recommendation**: creating a page at `team/old` fails with `conflict` (`details.reason = "slug_aliased"`, `next` shows the page it points to) unless `--slug old` is given explicitly, in which case the alias is removed and the new page takes the slug.
 - Why: an agent that blindly republishes a file whose binding was lost shouldn't silently hijack an address people bookmarked; an explicit choice is fine.
@@ -76,8 +81,7 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D27. Timestamps are integer milliseconds
 
-- Status: **decided** (#23). Stored as `BIGINT` so they fit in Postgres.
-
+- Status: **decided** (#23 schema: stored as `BIGINT` so they fit in Postgres; #25 `api/openapi.yaml`).
 - **Recommendation**: every timestamp column and API field is an integer (ms since epoch, UTC). The CLI formats them for humans.
 - Why: identical in SQLite and Postgres, no timezone ambiguity, trivially sortable; JSON stays simple.
 
@@ -144,6 +148,8 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D18. Initial limits
 
+- Status: **decided** (#25; body size and list page size are in `api/openapi.yaml`, the rest are config defaults).
+
 | Limit | Initial value |
 | --- | --- |
 | Page body (after asset extraction) | 10 MiB |
@@ -173,6 +179,8 @@ All configurable (`limits.*`, §18.2).
 - **Recommendation**: notes stay local by default; `awiki publish --with-review-notes` turns unresolved notes into comments on the new version (v0.3). Open: see Q5.
 
 ### D26. Grants and team spaces move into v0.1
+
+- Status: **decided** (#25): `api/openapi.yaml` has the grant and space-member routes, and the README roadmap is updated.
 
 - Context: the README roadmap puts grants and spaces in v0.3.
 - **Recommendation**: v0.1 includes per-page user grants and team-space creation (membership management via CLI by space admins); share links, access requests and folders stay in v0.3. Update the README roadmap in the PR that adopts this.

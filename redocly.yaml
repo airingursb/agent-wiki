@@ -1,0 +1,5 @@
+# Lint config for api/openapi.yaml (`pnpm lint:api`). Warnings are errors.
+# Known exceptions live in .redocly.lint-ignore.yaml (only /health and /ready,
+# which take no input and have no 4xx outcome).
+extends:
+  - recommended-strict

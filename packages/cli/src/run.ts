@@ -37,9 +37,10 @@ export function run(argv: string[]): RunResult {
 
   const error = new AwikiError("invalid_argument", `Unknown command: ${first}`, {
     hint: "Run `awiki --help` to see available commands.",
+    next: ["awiki --help"],
   });
   return {
-    code: 2,
+    code: error.exitCode,
     stdout: "",
     stderr: json
       ? `${JSON.stringify(error)}

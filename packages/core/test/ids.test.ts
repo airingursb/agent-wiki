@@ -26,6 +26,10 @@ describe("ids", () => {
     ["pg_0123456789abc", null],
     ["xx_0123456789ab", null],
     ["v_0123456789ab", "version"],
+    ["usr_0123456789ab", "user"],
+    ["req_0123456789ab", "request"],
+    ["job_0123456789ab", "job"],
+    ["u_0123456789ab", null],
   ])("idKind(%j) = %j", (value, kind) => {
     expect(idKind(value)).toBe(kind);
   });
