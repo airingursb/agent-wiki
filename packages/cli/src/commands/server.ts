@@ -81,12 +81,19 @@ export async function server(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       cwd: io.cwd,
     });
   } catch (err) {
-    if (err instanceof s.ConfigError) {
-      throw new AwikiError("invalid_argument", err.message, {
+    // loadStartConfig does no I/O, so whatever it throws (ConfigError, or the
+    // TOML parser's errors for a malformed file) is a configuration problem.
+    const fromFile = !(err instanceof s.ConfigError) && file !== undefined;
+    throw new AwikiError(
+      "invalid_argument",
+      fromFile
+        ? `${configPath} is not valid TOML: ${(err as Error).message}`
+        : (err as Error).message,
+      {
         hint: "Check the flags, AWIKI_* variables and config file (precedence in that order).",
-      });
-    }
-    throw err;
+        details: { field: fromFile ? "config" : "settings", reason: "invalid" },
+      },
+    );
   }
   const { config, warnings } = loaded;
   const running = await s.startServer(config, io.env);

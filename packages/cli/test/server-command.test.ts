@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -157,5 +157,17 @@ describe("awiki server argument errors", () => {
     });
     expect(missing.code).toBe(2);
     expect((await run(["server", "extra"], { ...io, env: {} })).code).toBe(2);
+    const dir = await mkdtemp(join(tmpdir(), "awiki-bad-toml-"));
+    await writeFile(join(dir, "awiki.toml"), 'data_dir = "unterminated\n');
+    const malformed = await run(["server", "--config", "awiki.toml", "--json"], {
+      ...io,
+      env: {},
+      cwd: dir,
+    });
+    expect(malformed.code).toBe(2);
+    expect(JSON.parse(malformed.stderr).error).toMatchObject({
+      code: "invalid_argument",
+      details: { field: "config" },
+    });
   });
 });
