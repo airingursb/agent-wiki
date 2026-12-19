@@ -75,7 +75,8 @@ export function denialError(denial: Denial, page: PagesTable): AwikiError {
       if (denial.reason) details.reason = denial.reason;
       if (denial.reason === "password_required") {
         return new AwikiError("forbidden", `${page.id} is password-protected.`, {
-          hint: "Unlock it with the page password first.",
+          hint: `Unlock it: \`awiki get ${page.id} --password <password>\`.`,
+          next: [`awiki get ${page.id} --password <password>`],
           details,
         });
       }
