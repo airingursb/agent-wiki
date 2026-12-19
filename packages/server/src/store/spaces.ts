@@ -135,6 +135,7 @@ export async function putMember(
   input: { userId: string; role: SpaceMembersTable["role"]; addedBy: string },
 ): Promise<SpaceMembersTable> {
   personalSpaceHasNoMembers(space);
+  await lockMembership(ctx, space.id);
   const current = await ctx.q
     .selectFrom("space_members")
     .selectAll()
@@ -165,6 +166,7 @@ export async function putMember(
 /** Removes a member; refuses to remove the last admin. Run in a transaction. Returns false if absent. */
 export async function removeMember(ctx: Ctx, space: SpacesTable, userId: string): Promise<boolean> {
   personalSpaceHasNoMembers(space);
+  await lockMembership(ctx, space.id);
   const current = await ctx.q
     .selectFrom("space_members")
     .select("role")
@@ -179,6 +181,17 @@ export async function removeMember(ctx: Ctx, space: SpacesTable, userId: string)
     .where("user_id", "=", userId)
     .execute();
   return true;
+}
+
+/**
+ * Serialises membership changes per space on Postgres: under READ COMMITTED,
+ * two transactions demoting or removing different admins could otherwise both
+ * count two admins and both commit. Each count runs after the lock, so it sees
+ * the other's committed change. SQLite transactions already run one at a time.
+ */
+async function lockMembership(ctx: Ctx, spaceId: string): Promise<void> {
+  if (ctx.dialect !== "pg") return;
+  await ctx.q.selectFrom("spaces").select("id").where("id", "=", spaceId).forUpdate().execute();
 }
 
 async function assertNotLastAdmin(ctx: Ctx, spaceId: string): Promise<void> {

@@ -127,6 +127,41 @@ for (const engine of ENGINES) {
       expect(await spaceRole(t.ctx(), team, a.user.id)).toBeNull();
     });
 
+    it("keeps one admin when two admins step down at the same time", async () => {
+      const a = await makeUser(t.db(), t.clock);
+      const b = await makeUser(t.db(), t.clock);
+      const team = await makeTeam(t.db(), t.clock, a.user.id);
+      await transaction(t.db(), (ctx) =>
+        putMember(ctx, team, { userId: b.user.id, role: "admin", addedBy: a.user.id }),
+      );
+      // Postgres: both transactions are open before either counts admins.
+      // SQLite runs transactions one at a time, so a barrier would deadlock.
+      let arrived = 0;
+      let release: () => void = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      const barrier = async () => {
+        if (engine.name !== "pg") return;
+        arrived += 1;
+        if (arrived === 2) release();
+        await gate;
+      };
+      const results = await Promise.allSettled([
+        transaction(t.db(), async (ctx) => {
+          await barrier();
+          return removeMember(ctx, team, a.user.id);
+        }),
+        transaction(t.db(), async (ctx) => {
+          await barrier();
+          return putMember(ctx, team, { userId: b.user.id, role: "viewer", addedBy: b.user.id });
+        }),
+      ]);
+      expect(results.filter((r) => r.status === "fulfilled").length).toBe(1);
+      const admins = (await listMembers(t.ctx(), team.id)).filter((m) => m.role === "admin");
+      expect(admins.length).toBe(1);
+    });
+
     it("refuses members on personal spaces", async () => {
       const a = await makeUser(t.db(), t.clock);
       const b = await makeUser(t.db(), t.clock);
