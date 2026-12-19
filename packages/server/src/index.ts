@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ANONYMOUS, authMiddleware } from "./http/auth.js";
 import type { AppDeps, AppEnv } from "./http/env.js";
+import { loginLimiter } from "./http/login-limiter.js";
 import { authRoutes } from "./routes/auth.js";
 import { loginPages } from "./routes/login-pages.js";
 import { tokenRoutes } from "./routes/tokens.js";
@@ -26,9 +27,10 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
   app.get(`${API_PREFIX}/health`, (c) => c.json({ ok: true, version: VERSION }));
   if (deps) {
     app.use(authMiddleware(deps));
-    authRoutes(app, deps);
+    const failures = loginLimiter(deps.clock);
+    authRoutes(app, deps, failures);
     tokenRoutes(app, deps);
-    loginPages(app, deps);
+    loginPages(app, deps, failures);
   }
   app.notFound((c) =>
     c.json(new AwikiError("not_found", "No such route.").toBody(c.get("requestId") ?? null), 404),

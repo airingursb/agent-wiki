@@ -8,7 +8,7 @@ import { verifyPassword } from "../auth/password.js";
 import { clearSessionCookie, requireUser, setSessionCookie } from "../http/auth.js";
 import { field, jsonBody } from "../http/body.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
-import { FixedWindowLimiter } from "../http/rate-limit.js";
+import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { meJson, tokenJson, userRef } from "../http/serialize.js";
 import {
   CLI_POLL_INTERVAL_MS,
@@ -20,11 +20,8 @@ import { createSession, deleteSession } from "../store/sessions.js";
 import { readCtx, transaction } from "../store/tx.js";
 import { getUser, getUserByHandle } from "../store/users.js";
 
-/** 10 failed sign-ins per handle per 15 minutes (§9.8). */
-const LOGIN_FAILURES = { limit: 10, windowMs: 15 * 60 * 1000 };
-
-export function authRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
-  const failures = new FixedWindowLimiter(LOGIN_FAILURES, deps.clock);
+/** `failures` is the app-wide sign-in limiter (`http/login-limiter.ts`). */
+export function authRoutes(app: Hono<AppEnv>, deps: AppDeps, failures: FixedWindowLimiter): void {
   const P = API_PREFIX;
 
   app.post(`${P}/auth/login`, async (c) => {

@@ -122,6 +122,19 @@ for (const engine of ENGINES) {
       expect((await a.call("GET", "/api/v1/me", { cookie })).json.kind).toBe("anonymous");
     });
 
+    it("re-sends the cookie when the session slides, so the browser keeps it", async () => {
+      const u = await a.user();
+      const cookie = await a.signIn(u.handle);
+      const fresh = await a.call("GET", "/api/v1/me", { cookie });
+      expect(fresh.headers.get("set-cookie")).toBeNull();
+      a.clock.advance(2 * 3600 * 1000);
+      const slid = await a.call("GET", "/api/v1/me", { cookie });
+      const set = slid.headers.get("set-cookie") ?? "";
+      expect(set).toContain(cookie);
+      expect(set).toMatch(/Max-Age=2592000/);
+      expect(set).toMatch(/HttpOnly/i);
+    });
+
     it("rate-limits failed sign-ins per handle", async () => {
       const u = await a.user();
       for (let i = 0; i < 10; i++) {

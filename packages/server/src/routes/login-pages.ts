@@ -16,6 +16,7 @@ import { verifyPassword } from "../auth/password.js";
 import { appOrigin } from "../config.js";
 import { setSessionCookie } from "../http/auth.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
+import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { decideCliLogin, findPendingLogin } from "../store/cli-logins.js";
 import { createSession, deleteSession } from "../store/sessions.js";
 import { listSpacesForUser } from "../store/spaces.js";
@@ -34,7 +35,7 @@ export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
-function page(c: Context, title: string, body: string, status: 200 | 400 | 401 | 404 = 200) {
+function page(c: Context, title: string, body: string, status: 200 | 400 | 401 | 404 | 429 = 200) {
   c.header(
     "Content-Security-Policy",
     "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -57,13 +58,14 @@ function sameOrigin(c: Context, deps: AppDeps): boolean {
   return c.req.header("Origin") === appOrigin(deps.config);
 }
 
-export function loginPages(app: Hono<AppEnv>, deps: AppDeps): void {
-  const loginForm = (c: Context, next: string, error?: string) =>
+/** `failures` is the app-wide sign-in limiter, shared with `/api/v1/auth/login`. */
+export function loginPages(app: Hono<AppEnv>, deps: AppDeps, failures: FixedWindowLimiter): void {
+  const loginForm = (c: Context, next: string, error?: string, status: 401 | 429 = 401) =>
     page(
       c,
       "Sign in",
       `<h1>Sign in</h1>${error ? `<p class="err">${escapeHtml(error)}</p>` : ""}<form method="post" action="/login"><input type="hidden" name="next" value="${escapeHtml(next)}"><label>Handle <input type="text" name="handle" autocomplete="username" required></label><label>Password <input type="password" name="password" autocomplete="current-password" required></label><p><button type="submit">Sign in</button></p></form>`,
-      error ? 401 : 200,
+      error ? status : 200,
     );
 
   app.get("/login", (c) => loginForm(c, safeNext(c.req.query("next"))));
@@ -75,11 +77,19 @@ export function loginPages(app: Hono<AppEnv>, deps: AppDeps): void {
       return loginForm(c, next, "This form must be submitted from this site.");
     const handle = typeof form.handle === "string" ? form.handle : "";
     const password = typeof form.password === "string" ? form.password : "";
+    try {
+      failures.check(handle);
+    } catch {
+      return loginForm(c, next, "Too many failed attempts. Wait a few minutes and try again.", 429);
+    }
     const ctx = readCtx(deps.db, deps.clock);
     const user = handle ? await getUserByHandle(ctx, handle) : undefined;
     const ok = await verifyPassword(password, user?.password_hash ?? null);
-    if (!user || !ok || user.disabled_at !== null)
+    if (!user || !ok || user.disabled_at !== null) {
+      failures.hit(handle);
       return loginForm(c, next, "Wrong handle or password.");
+    }
+    failures.reset(handle);
     const previous = c.get("auth").session;
     if (previous) await deleteSession(ctx, previous.id);
     const { secret } = await createSession(ctx, user.id, c.req.header("User-Agent") ?? null);
@@ -90,7 +100,9 @@ export function loginPages(app: Hono<AppEnv>, deps: AppDeps): void {
   app.get("/login/cli", async (c) => {
     const code = (c.req.query("code") ?? "").toUpperCase();
     const auth = c.get("auth");
-    if (!auth.user)
+    // A browser session only: an API token, whatever its scopes, must not
+    // approve a login, or a read-only token could mint a wider one.
+    if (!auth.user || !auth.session)
       return c.redirect(`/login?next=${encodeURIComponent(`/login/cli?code=${code}`)}`, 303);
     const ctx = readCtx(deps.db, deps.clock);
     const pending = await findPendingLogin(ctx, code);
@@ -128,7 +140,9 @@ export function loginPages(app: Hono<AppEnv>, deps: AppDeps): void {
     const auth = c.get("auth");
     const form = await c.req.parseBody({ all: true });
     const code = typeof form.code === "string" ? form.code : "";
-    if (!auth.user) {
+    // A browser session only: an API token, whatever its scopes, must not
+    // approve a login, or a read-only token could mint a wider one.
+    if (!auth.user || !auth.session) {
       // Includes a session cookie ignored for a cross-site POST (CSRF).
       return c.redirect(`/login?next=${encodeURIComponent(`/login/cli?code=${code}`)}`, 303);
     }

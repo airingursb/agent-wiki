@@ -28,11 +28,15 @@ export async function createSession(
   return { session, secret };
 }
 
-/** The live session for a cookie value and its enabled user; slides the expiry. */
+/**
+ * The live session for a cookie value and its enabled user. Slides the expiry
+ * (at most hourly); `renewed` tells the caller to re-send the cookie, whose
+ * Max-Age would otherwise still count from sign-in.
+ */
 export async function lookupSession(
   ctx: Ctx,
   secret: string,
-): Promise<{ session: SessionsTable; user: UsersTable } | null> {
+): Promise<{ session: SessionsTable; user: UsersTable; renewed: boolean } | null> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(secret)) return null;
   const now = ctx.now();
   const session = await ctx.q
@@ -49,15 +53,17 @@ export async function lookupSession(
     .where("disabled_at", "is", null)
     .executeTakeFirst();
   if (!user) return null;
+  let renewed = false;
   if (session.expires_at - now < SESSION_TTL_MS - SLIDE_EVERY_MS) {
     session.expires_at = now + SESSION_TTL_MS;
+    renewed = true;
     await ctx.q
       .updateTable("sessions")
       .set({ expires_at: session.expires_at })
       .where("id", "=", session.id)
       .execute();
   }
-  return { session, user };
+  return { session, user, renewed };
 }
 
 export async function deleteSession(ctx: Ctx, id: string): Promise<void> {

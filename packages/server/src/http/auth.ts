@@ -92,6 +92,7 @@ async function authenticate(c: Context<AppEnv>, deps: AppDeps): Promise<Auth> {
     deleteCookie(c, SESSION_COOKIE, { path: "/" });
     return ANONYMOUS;
   }
+  if (found.renewed) setSessionCookie(c, deps.config, cookie);
   const actor: Actor = {
     kind: "user",
     userId: found.user.id,

@@ -151,6 +151,52 @@ for (const engine of ENGINES) {
       expect(wrong.status).toBe(401);
     });
 
+    it("lets only a browser session approve, never an API token", async () => {
+      const u = await a.user();
+      const cookie = await a.signIn(u.handle);
+      const readOnly = await a.token(cookie, { name: "ro", scopes: ["read"] });
+      const s = await start({ scopes: ["read", "write", "tokens"] });
+      const viaToken = await a.call("GET", `/login/cli?code=${s.code}`, { token: readOnly.secret });
+      expect(viaToken.status).toBe(303);
+      const post = await a.call("POST", "/login/cli", {
+        token: readOnly.secret,
+        origin: ORIGIN,
+        headers: FORM,
+        body: form({
+          code: s.code,
+          decision: "approve",
+          scopes: ["read", "write", "tokens"],
+          expires: "never",
+        }),
+      });
+      expect(post.status).toBe(303);
+      expect(post.headers.get("Location")).toMatch(/^\/login\?next=/);
+      a.clock.advance(2000);
+      expect((await poll(s.poll_token)).json).toEqual({ state: "pending" });
+    });
+
+    it("shares the failed sign-in limit between the form and the API", async () => {
+      const u = await a.user();
+      for (let i = 0; i < 10; i++) {
+        await a.call("POST", "/login", {
+          headers: FORM,
+          origin: ORIGIN,
+          body: form({ handle: u.handle, password: "x" }),
+        });
+      }
+      const formRes = await a.call("POST", "/login", {
+        headers: FORM,
+        origin: ORIGIN,
+        body: form({ handle: u.handle, password: u.password }),
+      });
+      expect(formRes.status).toBe(429);
+      expect(formRes.headers.get("set-cookie")).toBeNull();
+      const api = await a.call("POST", "/api/v1/auth/login", {
+        body: { handle: u.handle, password: u.password },
+      });
+      expect(api.status).toBe(429);
+    });
+
     it("escapes the unverified client string", async () => {
       const u = await a.user();
       const s = await start({ client: `<script>alert("x")</script>` });
