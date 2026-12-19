@@ -62,6 +62,7 @@ describe("loadStartConfig", () => {
       databaseDirectUrl: null,
       databaseSchema: "awiki",
       blobsDir: "/srv/awiki-data/blobs",
+      s3: null,
       contentExternal: "https",
       port: 7420,
       contentPort: 7421,
@@ -131,6 +132,7 @@ describe("loadStartConfig", () => {
       databaseDirectUrl: "postgres://u@db:5432/postgres",
       databaseSchema: "wiki",
       blobsDir: "/var/blobs",
+      s3: null,
       contentExternal: "none",
     });
   });
@@ -140,11 +142,35 @@ describe("loadStartConfig", () => {
     [{ flags: { publicUrl: "ftp://x" } }, /public_url/],
     [{ flags: { contentUrl: "not a url" } }, /content_url/],
     [{ flags: { databaseUrl: "mysql://x" } }, /postgres/],
-    [{ env: { AWIKI_BLOBS: "s3://bucket" } }, /disk/],
+    [{ env: { AWIKI_BLOBS: "s3://bucket" } }, /AWIKI_S3_ACCESS_KEY_ID/],
+    [{ env: { AWIKI_BLOBS: "gs://bucket" } }, /disk:<dir> or s3:/],
     [{ env: { AWIKI_CONTENT_EXTERNAL: "all" } }, /content.external/],
   ])("rejects bad settings: %j", (input, message) => {
     expect(() => load(input)).toThrow(ConfigError);
     expect(() => load(input)).toThrow(message);
+  });
+
+  it("reads S3 blobs from flags, env or file, with credentials from env", () => {
+    const env = {
+      AWIKI_S3_ACCESS_KEY_ID: "id",
+      AWIKI_S3_SECRET_ACCESS_KEY: "sk",
+    };
+    const { config } = load({
+      env,
+      file: 'blobs = "s3://awiki/prod?endpoint=https://ref.supabase.co/storage/v1/s3&region=eu-central-1"',
+    });
+    expect(config.s3).toEqual({
+      bucket: "awiki",
+      prefix: "prod",
+      endpoint: "https://ref.supabase.co/storage/v1/s3",
+      region: "eu-central-1",
+      credentials: { accessKeyId: "id", secretAccessKey: "sk" },
+    });
+    expect(load({ env, flags: { blobs: "s3://other" } }).config.s3?.bucket).toBe("other");
+    expect(load({ env, flags: { blobs: "disk:/x" } }).config).toMatchObject({
+      s3: null,
+      blobsDir: "/x",
+    });
   });
 
   it("warns about unknown file keys but accepts later ones", () => {

@@ -5,6 +5,7 @@
  */
 import { resolve } from "node:path";
 import { DEFAULT_PORT } from "@awiki/core";
+import { parseS3Url, type S3Options } from "../blobs/s3.js";
 import { parseToml, type TomlValue } from "./toml.js";
 
 export interface StartConfig {
@@ -17,8 +18,10 @@ export interface StartConfig {
   databaseDirectUrl: string | null;
   /** Postgres schema for the awiki tables (D29). */
   databaseSchema: string;
-  /** `<dataDir>/blobs` unless set; only `disk:` stores exist in v0.1. */
+  /** `<dataDir>/blobs` unless `blobs = disk:<dir>`; unused when `s3` is set. */
   blobsDir: string;
+  /** `blobs = s3://bucket/prefix?endpoint=…&region=…` (§6.2, D29), credentials from env. */
+  s3: Omit<S3Options, "fetch" | "now" | "timeoutMs"> | null;
   contentExternal: "https" | "none";
   /** Ports to listen on: the explicit ports of the URLs, else 7420 and 7421. */
   port: number;
@@ -39,6 +42,7 @@ export interface StartFlags {
   contentUrl?: string;
   databaseUrl?: string;
   bootstrapAdmin?: string;
+  blobs?: string;
 }
 
 /** file key / env name for each setting. */
@@ -85,6 +89,7 @@ export function loadStartConfig(o: {
     contentPort: o.flags.contentPort,
     host: o.flags.host,
     bootstrapAdmin: o.flags.bootstrapAdmin,
+    blobs: o.flags.blobs,
   };
   const get = (name: keyof typeof KEYS): string | undefined => {
     const [fileKey, envKey] = KEYS[name];
@@ -117,13 +122,21 @@ export function loadStartConfig(o: {
   }
   const blobs = get("blobs");
   let blobsDir = resolve(dataDir, "blobs");
+  let s3: StartConfig["s3"] = null;
   if (blobs !== undefined) {
-    if (!blobs.startsWith("disk:")) {
+    if (blobs.startsWith("s3://")) {
+      try {
+        s3 = parseS3Url(blobs, o.env);
+      } catch (err) {
+        throw new ConfigError((err as Error).message);
+      }
+    } else if (blobs.startsWith("disk:")) {
+      blobsDir = resolve(o.cwd, blobs.slice("disk:".length));
+    } else {
       throw new ConfigError(
-        `blobs = ${blobs}: only disk:<dir> is supported in this release (S3 comes later).`,
+        `blobs = ${blobs}: expected disk:<dir> or s3://bucket/prefix?endpoint=…`,
       );
     }
-    blobsDir = resolve(o.cwd, blobs.slice("disk:".length));
   }
   const contentExternal = get("contentExternal") ?? "https";
   if (contentExternal !== "https" && contentExternal !== "none") {
@@ -139,6 +152,7 @@ export function loadStartConfig(o: {
       databaseDirectUrl: get("databaseDirectUrl") ?? null,
       databaseSchema: get("databaseSchema") ?? "awiki",
       blobsDir,
+      s3,
       contentExternal,
       port: port ?? urlPort(publicUrl) ?? DEFAULT_PORT,
       contentPort: contentPortRaw ?? urlPort(contentUrl) ?? (port ?? DEFAULT_PORT) + 1,

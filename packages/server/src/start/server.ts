@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { type ServerType, serve } from "@hono/node-server";
 import { hashPassword } from "../auth/password.js";
 import { DiskBlobStore } from "../blobs/disk.js";
+import { S3BlobStore } from "../blobs/s3.js";
 import { checkOrigins, type ServerConfig } from "../config.js";
 import { createContentApp } from "../content/app.js";
 import { type Db, openPostgres, openSqlite } from "../db/connect.js";
@@ -109,7 +110,7 @@ export async function startServer(
   env: Record<string, string | undefined> = process.env,
 ): Promise<RunningServer> {
   await mkdir(start.dataDir, { recursive: true });
-  await mkdir(start.blobsDir, { recursive: true });
+  if (!start.s3) await mkdir(start.blobsDir, { recursive: true });
   const db = start.databaseUrl
     ? openPostgres({
         url: start.databaseUrl,
@@ -127,7 +128,11 @@ export async function startServer(
       contentExternal: start.contentExternal,
     };
     const warnings = checkOrigins(config);
-    const deps = { db, blobs: new DiskBlobStore(start.blobsDir), config };
+    const deps = {
+      db,
+      blobs: start.s3 ? new S3BlobStore(start.s3) : new DiskBlobStore(start.blobsDir),
+      config,
+    };
     const app = await listen(createApp(deps).fetch, start.port, start.host);
     opened.push(app);
     const content = await listen(createContentApp(deps).fetch, start.contentPort, start.host);
