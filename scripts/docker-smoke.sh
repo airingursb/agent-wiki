@@ -17,6 +17,14 @@ wait_ready() { # <url> [host header]
   echo "not ready: $1" >&2
   return 1
 }
+# The admin is created once both ports listen, so its line can follow /ready.
+wait_log() { # <container> <pattern>
+  for _ in $(seq 1 30); do
+    if docker logs "$1" 2>&1 | grep -q "$2"; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
 fail() { echo "FAIL: $*" >&2; for n in "${names[@]}"; do docker logs "$n" >&2 || true; done; exit 1; }
 
 echo "== two ports, bootstrap admin"
@@ -24,6 +32,7 @@ names+=(awiki-smoke)
 docker run -d --name awiki-smoke -p 7420:7420 -p 7421:7421 -v awiki-smoke-data:/data \
   -e AWIKI_BOOTSTRAP_ADMIN=alice "$IMAGE" >/dev/null
 wait_ready http://127.0.0.1:7420 || fail "app origin"
+wait_log awiki-smoke 'One-time password' || fail "no one-time password printed"
 pw=$(docker logs awiki-smoke 2>&1 | sed -n 's/.*One-time password (shown once): //p' | head -1)
 [ -n "$pw" ] || fail "no one-time password printed"
 code=$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: http://localhost:7420' \
@@ -54,6 +63,6 @@ if [ -n "$PG_URL" ]; then
   docker run -d --name awiki-smoke-pg --network host -e AWIKI_PORT=7520 -e AWIKI_CONTENT_PORT=7521 \
     -e AWIKI_DATABASE_URL="$PG_URL" -e AWIKI_BOOTSTRAP_ADMIN=alice "$IMAGE" >/dev/null
   wait_ready http://127.0.0.1:7520 || fail "postgres"
-  docker logs awiki-smoke-pg 2>&1 | grep -q 'One-time password' || fail "no admin on postgres"
+  wait_log awiki-smoke-pg 'One-time password' || fail "no admin on postgres"
 fi
 echo "OK"
