@@ -180,6 +180,8 @@ All configurable (`limits.*`, §18.2).
 
 ### D26. Grants and team spaces move into v0.1
 
+- Status: **decided** (#25): `api/openapi.yaml` has the grant and space-member routes, and the README roadmap is updated.
+
 - Context: the README roadmap puts grants and spaces in v0.3.
 - **Recommendation**: v0.1 includes per-page user grants and team-space creation (membership management via CLI by space admins); share links, access requests and folders stay in v0.3. Update the README roadmap in the PR that adopts this.
 - Why: without grants, the only way to share a private page is to make it internal or public, which defeats the point of private; grants are one table and three routes.
