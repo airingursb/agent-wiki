@@ -96,3 +96,11 @@ export function versionQuery(target: PageTarget, flag: string | undefined): stri
   if (!target.version) return undefined;
   return "number" in target.version ? String(target.version.number) : target.version.id;
 }
+
+/**
+ * A stored body as text, exactly: `Response.text()` drops a leading UTF-8 BOM,
+ * which would change the bytes (and sha256) of what `content` and `pull` write.
+ */
+export async function bodyText(res: Response): Promise<string> {
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(await res.arrayBuffer());
+}

@@ -123,8 +123,9 @@ edits:
   only the file changed       nothing to pull (publish your changes)
   both changed                3-way merge; clean merges are written for review.
                               Conflicts: the live version goes to <file>.live.<ext>
-                              and pull exits 6; --merge writes conflict markers
-                              into the file instead
+                              (never over an existing file: .live-2, …) and pull
+                              exits 6; --merge writes conflict markers into the
+                              file instead
   --force                     overwrite the file with live
 
 The file is <page>'s bound file, --out, or <slug>.html|.md in this directory.
@@ -136,6 +137,8 @@ Examples:
   awiki pull awiki://team/q4-report --out q4.html
   awiki pull ./report.html --merge
 
-Exit codes: 0 done (including "nothing to pull"), 6 conflicts to resolve.
+Exit codes: 0 done (including "nothing to pull"), 6 conflicts to resolve:
+stderr has { "error": { "code": "conflict", "details": { "result":
+"conflict_side_file" | "conflict_markers", "live_file", "conflicts" } } }.
 `,
 };

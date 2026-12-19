@@ -319,20 +319,44 @@ describe("pull against the real server (§10.5)", () => {
     const s = await setup();
     await s.remote("line 1\nline 2\nline 3 (web)\nline 4\nline 5\n");
     await writeFile(s.file("doc.md"), "line 1\nline 2\nline 3 (mine)\nline 4\nline 5\n");
+    // A file already at doc.live.md (an earlier manual merge) is never overwritten.
+    await writeFile(s.file("doc.live.md"), "my earlier merge\n");
     const res = await s.r("pull", "./doc.md", "--json");
     expect(res.code).toBe(6);
-    const out = JSON.parse(res.stdout);
-    expect(out).toMatchObject({ result: "conflict_side_file", conflicts: 1 });
+    expect(res.stdout).toBe("");
+    const err = JSON.parse(res.stderr).error;
+    expect(err).toMatchObject({
+      code: "conflict",
+      details: { reason: "merge_conflict", result: "conflict_side_file", conflicts: 1 },
+    });
+    expect(err.next).toEqual(["awiki publish doc.md --base v2", "awiki pull doc.md --merge"]);
     expect(await readFile(s.file("doc.md"), "utf8")).toContain("line 3 (mine)");
-    expect(await readFile(s.file("doc.live.md"), "utf8")).toContain("line 3 (web)");
+    expect(await readFile(s.file("doc.live.md"), "utf8")).toBe("my earlier merge\n");
+    expect(err.details.live_file).toMatch(/doc\.live-2\.md$/);
+    expect(await readFile(s.file("doc.live-2.md"), "utf8")).toContain("line 3 (web)");
     // The binding didn't move, so a plain publish still conflicts instead of overwriting.
     expect((await s.r("publish", "doc.md", "--json")).code).toBe(6);
 
     const merged = await s.r("pull", "./doc.md", "--merge", "--json");
     expect(merged.code).toBe(6);
+    expect(JSON.parse(merged.stderr).error.details.result).toBe("conflict_markers");
     const text = await readFile(s.file("doc.md"), "utf8");
     expect(text).toContain("<<<<<<< doc.md");
     expect(text).toContain(">>>>>>> v2");
+  });
+
+  it("keeps a UTF-8 BOM byte for byte in content and pull", async () => {
+    const a = await cli("alice");
+    const body = "\uFEFF# BOM\n\ntext\n";
+    await writeFile(a.file("bom.md"), body);
+    const pub = await a.j("publish", "bom.md");
+    expect((await a.r("content", pub.page.id, "--raw")).stdout).toBe(body);
+    await a.j("content", pub.page.id, "--out", "copy.md");
+    expect(await readFile(a.file("copy.md"), "utf8")).toBe(body);
+    const other = await cli("alice");
+    await other.j("pull", pub.page.id, "--out", "bom.md");
+    expect(await readFile(other.file("bom.md"), "utf8")).toBe(body);
+    expect((await other.j("pull", "./bom.md")).result).toBe("up_to_date");
   });
 
   it("never overwrites an unbound file without --force", async () => {

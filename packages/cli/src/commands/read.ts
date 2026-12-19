@@ -10,7 +10,7 @@ import { AwikiError, untrustedField, wrapUntrusted } from "@awiki/core";
 import type { List, Page, Version } from "../api-types.js";
 import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js";
-import { resolvePage, versionQuery } from "../target.js";
+import { bodyText, resolvePage, versionQuery } from "../target.js";
 
 /** A page as the CLI prints it in JSON: the title marked as written by others. */
 export function pageOut(p: Page) {
@@ -196,7 +196,7 @@ export async function content(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const res = await t.client.requestRaw("GET", `/pages/${t.page}/content`, {
     query: { version: versionQuery(t, stringFlag(args, "version")) },
   });
-  const body = await res.text();
+  const body = await bodyText(res);
   const version = {
     id: res.headers.get("x-awiki-version") ?? "",
     number: Number(res.headers.get("x-awiki-version-number") ?? "0"),

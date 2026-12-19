@@ -20,7 +20,7 @@ import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { baseCopyPath, bindingKey, getBinding, saveBaseCopy, saveBinding } from "../bindings.js";
 import { normalizeServer } from "../config.js";
 import { type Ctx, emit, type Output } from "../context.js";
-import { resolvePage } from "../target.js";
+import { bodyText, resolvePage } from "../target.js";
 
 export const PULL_FLAGS = { out: "string", force: "boolean", merge: "boolean" } as const;
 
@@ -35,15 +35,9 @@ async function readIfExists(path: string): Promise<string | null> {
   }
 }
 
-type PullResult =
-  | "created"
-  | "updated"
-  | "up_to_date"
-  | "local_changes_only"
-  | "merged"
-  | "conflict_markers"
-  | "conflict_side_file"
-  | "forced";
+type PullResult = "created" | "updated" | "up_to_date" | "local_changes_only" | "merged" | "forced";
+// Conflicts are errors (exit 6, `conflict` on stderr) with details.result
+// "conflict_markers" or "conflict_side_file".
 
 export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const ref = args.positionals[0];
@@ -62,7 +56,7 @@ export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const raw = await t.client.requestRaw("GET", `/pages/${t.page}/content`, {
     query: { version: live.id },
   });
-  const liveText = await raw.text();
+  const liveText = await bodyText(raw);
 
   // Which file: --out, the selector's file, else <slug>.<ext> in the current directory.
   const outFlag = stringFlag(args, "out");
@@ -104,19 +98,12 @@ export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       updated_at: ctx.io.now(),
     });
   };
-  const done = (
-    result: PullResult,
-    human: string,
-    extra: Record<string, unknown> = {},
-    code = 0,
-  ): Output => {
-    const out = emit(
+  const done = (result: PullResult, human: string): Output =>
+    emit(
       ctx,
-      { result, file: key, page: t.page, version: { id: live.id, number: live.number }, ...extra },
+      { result, file: key, page: t.page, version: { id: live.id, number: live.number } },
       human,
     );
-    return code ? { ...out, code } : out;
-  };
   const shown = relative(cwdReal, key) || key;
 
   if (local === null) {
@@ -155,8 +142,6 @@ export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
 
   // Both changed: 3-way merge against the copy of the version the file was bound to.
   const base = await readIfExists(baseCopyPath(ctx.paths, binding.sha256));
-  const sidePath = join(dirname(key), `${basename(key, extname(key))}.live${extname(key)}`);
-  const sideShown = relative(cwdReal, sidePath) || sidePath;
   const result =
     base === null
       ? null
@@ -171,27 +156,57 @@ export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     );
   }
   const conflicts = result?.conflicts.length ?? null;
+  const version = { id: live.id, number: live.number };
   if (result && merge) {
     await writeAndBind(key, result.text);
-    return done(
-      "conflict_markers",
-      `${conflicts} conflict(s) marked in ${shown}. Resolve them, then \`awiki publish ${shown}\`.`,
-      { conflicts },
-      6,
-    );
+    throw new AwikiError("conflict", `${conflicts} conflict(s) marked in ${shown}.`, {
+      hint: `Resolve the conflict markers in ${shown}, then publish it.`,
+      next: [`awiki publish ${shown}`],
+      details: {
+        reason: "merge_conflict",
+        result: "conflict_markers",
+        file: key,
+        conflicts,
+        version,
+      },
+    });
   }
-  await writeFile(sidePath, liveText);
-  return done(
-    "conflict_side_file",
-    [
-      `${shown} and v${live.number} both changed${base === null ? " (no base copy to merge from)" : ` and conflict in ${conflicts} place(s)`}.`,
-      `Wrote the live version to ${sideShown}. Merge by hand, then publish with --base v${live.number}:`,
-      `  awiki publish ${shown} --base v${live.number}`,
-      ...(base === null
-        ? []
-        : [`Or write conflict markers into ${shown}: awiki pull ${shown} --merge`]),
-    ].join("\n"),
-    { conflicts, live_file: sidePath },
-    6,
+  const sidePath = await writeSideFile(key, liveText);
+  const sideShown = relative(cwdReal, sidePath) || sidePath;
+  throw new AwikiError(
+    "conflict",
+    `${shown} and v${live.number} both changed${base === null ? " (no base copy to merge from)" : ` and conflict in ${conflicts} place(s)`}. Wrote the live version to ${sideShown}.`,
+    {
+      hint: `Merge ${sideShown} into ${shown} by hand, then publish on top of v${live.number}.`,
+      next: [
+        `awiki publish ${shown} --base v${live.number}`,
+        ...(base === null ? [] : [`awiki pull ${shown} --merge`]),
+      ],
+      details: {
+        reason: "merge_conflict",
+        result: "conflict_side_file",
+        file: key,
+        live_file: sidePath,
+        conflicts,
+        version,
+      },
+    },
   );
+}
+
+/**
+ * Writes the live version next to the file as `<name>.live<ext>`, never over
+ * an existing file (it may hold an earlier manual merge): `.live-2`, `.live-3`, …
+ */
+async function writeSideFile(key: string, text: string): Promise<string> {
+  const stem = join(dirname(key), basename(key, extname(key)));
+  for (let n = 1; ; n++) {
+    const candidate = `${stem}.live${n === 1 ? "" : `-${n}`}${extname(key)}`;
+    try {
+      await writeFile(candidate, text, { flag: "wx" });
+      return candidate;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST" || n >= 100) throw err;
+    }
+  }
 }
