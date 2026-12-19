@@ -1,0 +1,21 @@
+{
+  "name": "@awiki/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json && node dist/main.js"
+  },
+  "dependencies": {
+    "@awiki/core": "workspace:*",
+    "@hono/node-server": "^2.1.13",
+    "hono": "^5.0.3"
+  }
+}
