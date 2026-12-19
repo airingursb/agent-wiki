@@ -11,7 +11,7 @@ The server is the `awiki` package itself (`awiki server`), so one install gives 
 
 ## 18.2 Configuration
 
-Precedence: flags > env > config file (`--config awiki.toml`) > defaults. The file is a TOML subset: `[tables]`, strings, integers and booleans (`packages/server/src/start/toml.ts`); unknown keys warn, keys listed below that this release doesn't read yet are accepted. Only `disk:` blob stores exist in v0.1.
+Precedence: flags > env > config file (`--config awiki.toml`) > defaults. The file is a TOML subset: `[tables]`, strings, integers and booleans (`packages/server/src/start/toml.ts`); unknown keys warn, keys listed below that this release doesn't read yet are accepted. Blobs go to `disk:` or any S3-compatible bucket (`s3://…`, Supabase Storage included).
 
 | Key / env | Default | Meaning |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Precedence: flags > env > config file (`--config awiki.toml`) > defaults. The fi
 | `host` / `AWIKI_HOST` | `127.0.0.1` | Interface to bind; `0.0.0.0` in containers |
 | `bootstrap_admin` / `AWIKI_BOOTSTRAP_ADMIN` (`--bootstrap-admin`) | none | Handle of an admin created on first start; the one-time password is printed once. Later starts leave an existing handle alone |
 | `AWIKI_PASS_KEY` (env only) | `<data_dir>/secrets/pass.key` (created `0600` on first start) | 32-byte key for content passes and unlock tokens (§8.3), base64 or hex; set it when several instances serve one database |
-| `blobs` / `AWIKI_BLOBS` | `disk:<data_dir>/blobs` | or `s3://bucket/prefix?endpoint=…&region=…` |
+| `blobs` / `AWIKI_BLOBS` (`--blobs`) | `disk:<data_dir>/blobs` | or `s3://bucket/prefix?endpoint=…&region=…` (path-style; the endpoint may carry a base path, e.g. Supabase's `https://<ref>.supabase.co/storage/v1/s3`). Credentials only from `AWIKI_S3_ACCESS_KEY_ID` / `AWIKI_S3_SECRET_ACCESS_KEY` (or `AWS_*`, plus `AWS_SESSION_TOKEN`); keep the bucket private |
 | `embeddings` / `AWIKI_EMBEDDINGS` | `none` | §13.2 |
 | `chromium` / `AWIKI_CHROMIUM` | auto-detect | path, or `off` |
 | `content.external` | `https` | `https` or `none` (§16.2) |

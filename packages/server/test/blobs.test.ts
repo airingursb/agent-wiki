@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { AwikiError } from "@awiki/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { type BlobStore, DiskBlobStore, MemoryBlobStore, sha256Hex } from "../src/blobs/index.js";
+import { fakeS3, s3Store } from "./helpers/fake-s3.js";
 
 const enc = new TextEncoder();
 const HELLO = enc.encode("hello");
@@ -22,6 +23,7 @@ async function tempDir(): Promise<string> {
 const stores: [string, () => Promise<BlobStore>][] = [
   ["MemoryBlobStore", async () => new MemoryBlobStore()],
   ["DiskBlobStore", async () => new DiskBlobStore(await tempDir())],
+  ["S3BlobStore", async () => s3Store(fakeS3())],
 ];
 
 describe.each(stores)("%s", (_name, make) => {

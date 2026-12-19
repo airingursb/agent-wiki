@@ -53,6 +53,9 @@ unless --database-url points at Postgres.
   --public-url <url>         The app origin's public URL
   --content-url <url>        The content origin's public URL (must differ)
   --database-url <url>       postgres://… instead of SQLite
+  --blobs <store>            disk:<dir> (default <data>/blobs) or
+                             s3://bucket/prefix?endpoint=…&region=… with
+                             AWIKI_S3_ACCESS_KEY_ID / AWIKI_S3_SECRET_ACCESS_KEY
   --config <file>            awiki.toml (also AWIKI_CONFIG)
 
 Precedence: flags, then AWIKI_* environment variables, then the config file,

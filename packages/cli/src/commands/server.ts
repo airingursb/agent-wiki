@@ -20,6 +20,7 @@ export const SERVER_FLAGS = {
   "content-url": "string",
   "database-url": "string",
   "bootstrap-admin": "string",
+  blobs: "string",
 } as const;
 
 type StartModule = typeof import("@awiki/server/start");
@@ -71,6 +72,7 @@ export async function server(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   set("contentUrl", "content-url");
   set("databaseUrl", "database-url");
   set("bootstrapAdmin", "bootstrap-admin");
+  set("blobs", "blobs");
 
   let loaded: ReturnType<StartModule["loadStartConfig"]>;
   try {

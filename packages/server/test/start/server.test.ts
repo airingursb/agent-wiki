@@ -1,11 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { S3BlobStore } from "../../src/blobs/s3.js";
 import { loadStartConfig } from "../../src/start/config.js";
 import { loadPassKey, type RunningServer, startServer } from "../../src/start/server.js";
+import { fakeS3 } from "../helpers/fake-s3.js";
 
 const PG_URL = process.env.AWIKI_TEST_PG_URL;
 
@@ -197,5 +200,74 @@ describe("loadPassKey", () => {
     ).toBe(true);
     await expect(loadPassKey(dir, { AWIKI_PASS_KEY: "c2hvcnQ=" })).rejects.toThrow(/32 bytes/);
     await expect(stat(join(dir, "secrets"))).rejects.toThrow();
+  });
+});
+
+describe("startServer with S3 blobs", () => {
+  /** The S3 fake behind a real HTTP server, so requests go through the real fetch. */
+  async function httpS3(bucket = "awiki") {
+    const fake = fakeS3({ bucket });
+    const srv = createHttpServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      const headers = Object.fromEntries(
+        Object.entries(req.headers).map(([k, v]) => [
+          k,
+          Array.isArray(v) ? v.join(",") : String(v),
+        ]),
+      );
+      const body = chunks.length ? Buffer.concat(chunks) : undefined;
+      const r = await fake.fetch(`http://${req.headers.host}${req.url}`, {
+        method: req.method ?? "GET",
+        headers,
+        ...(body ? { body } : {}),
+      });
+      res.writeHead(r.status);
+      res.end(Buffer.from(await r.arrayBuffer()));
+    });
+    await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+    const { port } = srv.address() as { port: number };
+    return { fake, endpoint: `http://127.0.0.1:${port}/storage/v1/s3`, close: () => srv.close() };
+  }
+  const creds = { AWIKI_S3_ACCESS_KEY_ID: "key", AWIKI_S3_SECRET_ACCESS_KEY: "secret" };
+
+  it("stores blobs in the bucket and reports ready", async () => {
+    const s3 = await httpS3();
+    try {
+      const dir = await tempDir();
+      dirs.push(dir);
+      const env = { ...creds, AWIKI_BLOBS: `s3://awiki/blobs?endpoint=${s3.endpoint}&region=auto` };
+      const s = await start(dir, env);
+      expect((await fetch(`${s.appAddress}/api/v1/ready`)).status).toBe(200);
+      // No blobs directory on disk when the store is S3.
+      await expect(stat(join(dir, "blobs"))).rejects.toThrow();
+      const store = new S3BlobStore(
+        configFor(dir, env).s3 as NonNullable<ReturnType<typeof configFor>["s3"]>,
+      );
+      const ref = await store.put(new TextEncoder().encode("through real fetch"));
+      expect([...s3.fake.objects.keys()]).toEqual([
+        `blobs/${ref.sha256.slice(0, 2)}/${ref.sha256.slice(2, 4)}/${ref.sha256}`,
+      ]);
+      expect(new TextDecoder().decode((await store.get(ref.sha256)) ?? new Uint8Array())).toBe(
+        "through real fetch",
+      );
+    } finally {
+      s3.close();
+    }
+  });
+
+  it("answers 503 on /ready when the bucket is missing", async () => {
+    const s3 = await httpS3("other");
+    try {
+      const dir = await tempDir();
+      dirs.push(dir);
+      const s = await start(dir, {
+        ...creds,
+        AWIKI_BLOBS: `s3://awiki?endpoint=${s3.endpoint}&region=auto`,
+      });
+      expect((await fetch(`${s.appAddress}/api/v1/ready`)).status).toBe(503);
+    } finally {
+      s3.close();
+    }
   });
 });
