@@ -1,6 +1,6 @@
-# Error codes (v0.1 draft)
+# Error codes (v0.1)
 
-Every error returned by the API, the CLI and the MCP server. The code-side source of truth is `packages/core/src/errors.ts`; `api/openapi.yaml` (`ErrorCode`) lists the same set. Keep the three in sync; a test will check it. Status: **proposed** (DECISIONS D3).
+Every error returned by the API, the CLI and the MCP server. The code-side source of truth is `packages/core/src/errors.ts` (`ERROR_STATUS`, `ERROR_RETRYABLE`, `ERROR_EXIT`); `api/openapi.yaml` (`ErrorCode`) lists the same set. `packages/core/test/contract.test.ts` checks that the three agree, including the HTTP status, retryable and CLI exit columns of §2. Status: **decided** (DECISIONS D3, #25).
 
 ## 1. Shape
 
@@ -25,7 +25,7 @@ Every error returned by the API, the CLI and the MCP server. The code-side sourc
 | `hint` | yes (may be `null`) | One sentence: what to do next. |
 | `next` | yes (may be `[]`) | Commands to copy, placeholders filled. Agents read this first. |
 | `details` | when useful | Per-code structured data (table below). |
-| `request_id` | yes | Same as the `X-Request-Id` header. |
+| `request_id` | yes (may be `null`) | Same as the `X-Request-Id` header. `null` only for errors raised locally by the CLI or MCP server before any request was made (e.g. a bad flag). |
 | `retryable` | yes | `true`: retrying the same request (same idempotency key) is safe and may succeed. |
 
 Unknown codes: clients fall back to the HTTP status (429/503 → back off and retry; other 4xx → don't retry; 5xx → internal).
@@ -41,7 +41,7 @@ Unexpected server errors are always `internal` with a generic message; stack tra
 | `forbidden` | 403 | no | Authenticated but not allowed; password page locked; token scope missing | `{ need: "read" \| "edit" \| "manage" \| "<scope>", reason?: "password_required" \| "scope" \| "space_restricted" }` | 4 |
 | `not_found` | 404 | no | No such resource, **or** exists but unreadable (§12.9) | `{}` (never confirms existence) | 5 |
 | `gone` | 410 | no | Soft-deleted page, shown only to those who can manage it | `{ deleted_at, purge_at }` | 5 |
-| `conflict` | 409 | no | Stale base version; slug taken or aliased; asset still referenced; review server owned by another session | `{ reason: "stale_base" \| "slug_taken" \| "slug_aliased" \| "referenced" \| "owned", … }` | 6 |
+| `conflict` | 409 | no | Stale base version; slug taken or aliased; asset still referenced; review server owned by another session; removing a space's last admin | `{ reason: "stale_base" \| "slug_taken" \| "slug_aliased" \| "referenced" \| "owned" \| "last_admin", … }` | 6 |
 | `payload_too_large` | 413 | no | Body, upload or bundle over the limit (D18) | `{ limit, size }` | 2 |
 | `idempotency_key_reused` | 422 | no | Same `Idempotency-Key`, different request | `{ key }` | 2 |
 | `rate_limited` | 429 | yes | Over a rate limit; `Retry-After` header set | `{ retry_after_ms }` | 7 |
@@ -57,6 +57,7 @@ Unexpected server errors are always `internal` with a generic message; stack tra
 | `slug_aliased` | `alias_of: { id, address }` | `awiki open <alias_of>`, `awiki publish <file> --slug <slug>` (takes over, D13) |
 | `referenced` | `referenced_by: [{ page, version }]` | — |
 | `owned` | `owner_session` | `awiki review wait --takeover` |
+| `last_admin` | — | `awiki space members <name> --add <user> --role admin` |
 
 ## 3. CLI exit codes
 
@@ -72,6 +73,9 @@ Unexpected server errors are always `internal` with a generic message; stack tra
 | 7 | Retryable failure after the CLI's own retries | `rate_limited`, `unavailable`, network errors |
 | 8 | Wait timed out with nothing to report (`watch`, `review wait`) | |
 
-## 4. Changes from merged code
+## 4. In code
 
-`core/errors.ts` (#16) has `invalid_argument`, `unauthenticated`, `forbidden`, `not_found`, `conflict`, `internal` and no `next` / `request_id` / `retryable`. Adopting D3 adds `gone`, `payload_too_large`, `idempotency_key_reused`, `rate_limited`, `unavailable` and the three fields.
+- `new AwikiError(code, message, { hint, next, details, retryable })`; `retryable` defaults to `ERROR_RETRYABLE[code]`.
+- `error.toBody(requestId)` builds the wire body; `toErrorBody(thrown, requestId)` does the same for anything thrown, turning unknown errors into a generic `internal`.
+- The server stamps `X-Request-Id` on every response and passes it to the body.
+- The CLI exits with `error.exitCode` (`ERROR_EXIT[code]`).

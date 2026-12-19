@@ -32,7 +32,7 @@ One shape everywhere, defined in `core/errors.ts` (merged in #16) and listed in 
 { "error": { "code": "conflict", "message": "…", "hint": "…", "next": ["awiki pull pg_…"], "details": {}, "request_id": "req_…", "retryable": false } }
 ```
 
-`next` and `retryable` / `request_id` are proposed additions to the merged shape (D3).
+`next`, `request_id` and `retryable` are always present (D3); `request_id` is `null` only for errors raised locally by a client.
 
 ## 9.4 Idempotency
 
@@ -70,6 +70,7 @@ Every write accepts `Idempotency-Key: <1–128 printable chars>`. The server sto
 | `POST /pages/:id/passes` | Content-origin pass (§8.3) | `canRead` |
 | `POST /pages/:id/unlock` | Password pages: `{ password }` → unlock cookie for this page (§12.2) | none |
 | `GET /pages/:id/grants` · `PUT /pages/:id/grants/:user` · `DELETE …` | Per-page grants | `canManage` |
+| `GET /spaces/:name/members` · `PUT /spaces/:name/members/:user` · `DELETE …` | Team space members (D26) | list: space member; change: space `admin` |
 
 ## 9.6 Routes: later milestones
 
