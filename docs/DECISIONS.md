@@ -143,6 +143,8 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D15. diff3 merge lives in `core`
 
+- Status: **decided** (#28): own implementation in `core/src/diff/` (Myers with patience anchoring and a work budget, diff3 merge), no dependency.
+
 - **Recommendation**: line-based diff and diff3 in `core` (own implementation or a small dependency), used by `awiki diff`, `awiki pull` and the local review server.
 - Why: one merge behaviour everywhere; testable without I/O.
 

@@ -7,6 +7,7 @@ export const API_PREFIX = "/api/v1";
 /** Port the server listens on when none is configured. */
 export const DEFAULT_PORT = 7420;
 
+export * from "./diff/index.js";
 export * from "./errors.js";
 export * from "./ids.js";
 export * from "./permissions.js";
