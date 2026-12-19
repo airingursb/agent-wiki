@@ -60,6 +60,19 @@ A small script (`packages/reader/bridge`) is inserted at the start of `<head>` o
 
 Messages are JSON `{ awiki: 1, type, … }`. The shell accepts only messages whose `event.source` is its iframe's `contentWindow`, and treats their content as untrusted: author scripts can forge bridge messages, so a message can never cause a write by itself. Writes always need a user gesture in the shell (D11).
 
+Messages in v0.1 (`packages/reader/src/protocol.ts` is the source of truth; later versions add types, never change these):
+
+| Direction | `type` | Fields | Shell-side limits |
+| --- | --- | --- | --- |
+| bridge → shell | `ready` | none | none |
+| bridge → shell | `headings` | `items: [{ id, text, level, top }]` | ≤ 500 items; `id` ≤ 200 chars of `[A-Za-z0-9_\-:.]` or non-ASCII, unique; `text` ≤ 300 chars; `level` 1–6; `top` px ≥ 0 |
+| bridge → shell | `height` | `px` | finite, 0–10⁷ |
+| bridge → shell | `scroll` | `y` | finite, 0–10⁷ |
+| shell → bridge | `scroll-to` | `id` (a heading `id` from `headings`) | none |
+| shell → bridge | `report` | none: the bridge resends `headings` and `height` even if unchanged; the shell sends it on the iframe's `load` | none |
+
+A message that breaks any rule is dropped whole; unknown fields are dropped. Heading ids: the bridge keeps a valid author `id`, gives headings without one `id` = slug of their text, and marks headings whose `id` is invalid or duplicated with `data-awiki-heading` instead of renaming them, so author CSS and links keep working. The bridge posts to the app origin given in its `data-parent-origin` attribute; the shell must post to `*`, because the sandboxed page has an opaque origin. Neither side sends anything the page couldn't already see.
+
 ## 8.5 Display settings
 
 Stored as `pages.display` (JSON), changed with `awiki display` or the page menu, no republish needed:

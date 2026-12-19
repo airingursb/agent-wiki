@@ -1,0 +1,109 @@
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { activeHeading, showToc, tocItems } from "../display.js";
+import type { ShellInput } from "../input.js";
+import { acceptMessage, type Heading, shellMessage } from "../protocol.js";
+
+/**
+ * The iframe sandbox (design §8.3). Never add `allow-same-origin`: without it
+ * the page runs with an opaque origin and can't read any storage or cookies,
+ * even if the content origin were misconfigured.
+ */
+export const SANDBOX =
+  "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads";
+
+const VISIBILITY_LABEL: Record<ShellInput["page"]["visibility"], string> = {
+  private: "Private",
+  password: "Password",
+  internal: "Internal",
+  public: "Public",
+};
+
+function formatDate(ms: number): string {
+  return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+/**
+ * The reader shell. Every string from `input` and from the bridge is written
+ * by someone else and is rendered as text (JSX children), never as HTML.
+ * Messages from the page only move the UI; nothing here writes to the server
+ * because of one (D11).
+ */
+export function App({ input }: { input: ShellInput }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [headings, setHeadings] = useState<Heading[]>([]);
+  const [scrollY, setScrollY] = useState(0);
+
+  // Layout effect: listen before the browser paints and the frame can load.
+  useLayoutEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const msg = acceptMessage(event, frame.current?.contentWindow ?? null);
+      if (!msg) return;
+      if (msg.type === "headings") setHeadings(msg.items);
+      else if (msg.type === "scroll") setScrollY(msg.y);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  const { page, version, display } = input;
+  const items = useMemo(() => tocItems(headings), [headings]);
+  const active = activeHeading(headings, scrollY);
+  const tocVisible = showToc(display, items.length);
+
+  // The page's origin is opaque (no allow-same-origin), so "*" is the only
+  // target origin that reaches it. Messages carry only a heading id or a request.
+  const send = (msg: Parameters<typeof shellMessage>[0]) =>
+    frame.current?.contentWindow?.postMessage(shellMessage(msg), "*");
+  const scrollTo = (id: string) => send({ type: "scroll-to", id });
+
+  return (
+    <div class={`awiki-shell header-${display.header}${tocVisible ? " with-toc" : ""}`}>
+      {display.header !== "none" && (
+        <header class="awiki-topbar">
+          <h1 class="awiki-title" title={page.address ?? undefined}>
+            {page.title}
+          </h1>
+          <span class="awiki-version">v{version.number}</span>
+          {display.meta === "on" && (
+            <span class="awiki-meta">
+              <span class="awiki-author" title={`@${version.author.handle}`}>
+                {version.author.display_name}
+              </span>
+              {" · "}
+              <time dateTime={new Date(version.created_at).toISOString()}>
+                {formatDate(version.created_at)}
+              </time>
+            </span>
+          )}
+          <span class={`awiki-visibility vis-${page.visibility}`}>
+            {VISIBILITY_LABEL[page.visibility]}
+          </span>
+        </header>
+      )}
+      {tocVisible && (
+        <nav class="awiki-toc" aria-label="Contents">
+          <ol>
+            {items.map((item) => (
+              <li key={item.id} class={`depth-${item.depth}${item.id === active ? " active" : ""}`}>
+                <button type="button" onClick={() => scrollTo(item.id)}>
+                  {item.text}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
+      <main class="awiki-frame">
+        <iframe
+          ref={frame}
+          title={page.title}
+          src={input.content_url}
+          sandbox={SANDBOX}
+          referrerpolicy="no-referrer"
+          // Ask again once loaded, in case the first report raced our listener.
+          onLoad={() => send({ type: "report" })}
+        />
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@awiki/reader",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reader shell (app origin) and bridge script (content origin) for agent-wiki pages",
+  "exports": {
+    "./package.json": "./package.json",
+    "./dist/*": "./dist/*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit && vite build && vite build -c vite.bridge.config.ts"
+  },
+  "dependencies": {
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "vite": "^8.4.4"
+  }
+}
