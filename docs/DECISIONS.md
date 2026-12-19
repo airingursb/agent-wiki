@@ -72,10 +72,14 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D27. Timestamps are integer milliseconds
 
+- Status: **decided** (#23). Stored as `BIGINT` so they fit in Postgres.
+
 - **Recommendation**: every timestamp column and API field is an integer (ms since epoch, UTC). The CLI formats them for humans.
 - Why: identical in SQLite and Postgres, no timezone ambiguity, trivially sortable; JSON stays simple.
 
 ### D28. Title is part of a version
+
+- Status: **decided** (#23).
 
 - **Recommendation**: `versions.title` is stored per version; changing only the title creates a new version with the same body blob; `pages.title` mirrors the live version.
 - Why: history shows title changes; the "unchanged" check is "same body, kind and title" (§7.7). Cost: one row, no extra blob.

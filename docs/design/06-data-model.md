@@ -5,10 +5,10 @@
 1. **Metadata in the DB, bytes in the blob store.** Rows hold sha256 pointers; bodies, renditions, assets and app files are blobs (§6.2).
 2. **Versions are append-only.** A `versions` row is never updated; "edit" means a new row (AGENTS.md hard rule 5).
 3. **Portable SQL.** One migration set runs on SQLite and Postgres (hard rule 10). To make that possible:
-   - ids are `TEXT`; timestamps are `INTEGER` milliseconds since epoch (UTC);
+   - ids are `TEXT`; timestamps are `BIGINT` milliseconds since epoch (UTC), as are byte sizes (Postgres `INTEGER` is 32-bit and overflows on ms values);
    - booleans are `INTEGER` 0/1; JSON is `TEXT` validated by the app;
-   - no enums, no arrays, no dialect-specific defaults;
-   - the only dialect-specific objects are full-text and vector indexes, kept in clearly named per-dialect migration files (§6.5).
+   - closed value sets are `CHECK (col IN (…))`; no enums, no arrays, no dialect-specific defaults;
+   - the only dialect-specific objects are auto-increment sequences (`events.seq`) and full-text and vector indexes, kept in per-dialect migration file pairs (§6.5, `packages/server/migrations/README.md`).
 4. **Soft delete where people can undo**: pages, comments, assets carry `deleted_at`.
 5. **Denormalise the live pointer**: `pages.live_version_id` / `live_number` avoid a max() on every read.
 
@@ -56,7 +56,7 @@ erDiagram
 
 ## 6.4 Tables (draft of `0001_init.sql`)
 
-This is the starting point for the schema issue (#5). Tables marked *(v0.2)*, *(v0.3)*, *(v0.4)* can be left out of the first migration. Tables are grouped by topic here; in the migration file, create them in dependency order (Postgres checks foreign keys at `CREATE`): `users`, `spaces`, `sessions`, `tokens`, `space_members`, `pages`, `versions`, then the rest.
+This was the starting point for the schema issue (#5). The contract is now `packages/server/migrations/` (`0001_init.sql`, `0002_events.{sqlite,pg}.sql`); where it differs from the SQL below (`BIGINT` timestamps, `CHECK` constraints, extra indexes, the `cli_logins` table for `awiki login`), the migration wins. Tables marked *(v0.2)*, *(v0.3)*, *(v0.4)* can be left out of the first migration. Tables are grouped by topic here; in the migration file, create them in dependency order (Postgres checks foreign keys at `CREATE`): `users`, `spaces`, `sessions`, `tokens`, `space_members`, `pages`, `versions`, then the rest.
 
 ### Identity
 
