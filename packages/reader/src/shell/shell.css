@@ -1,0 +1,152 @@
+:root {
+  --awiki-bar: 48px;
+  --awiki-toc: 240px;
+  --awiki-fg: #1d1d1f;
+  --awiki-muted: #6b6b70;
+  --awiki-line: #e5e5ea;
+  --awiki-bg: #fff;
+  --awiki-accent: #2f5bd3;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --awiki-fg: #f2f2f4;
+    --awiki-muted: #a1a1a8;
+    --awiki-line: #2c2c30;
+    --awiki-bg: #161618;
+    --awiki-accent: #8aa8ff;
+  }
+}
+html,
+body,
+#awiki-root {
+  margin: 0;
+  height: 100%;
+  background: var(--awiki-bg);
+  color: var(--awiki-fg);
+  font:
+    14px / 1.45 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+.awiki-shell {
+  display: grid;
+  height: 100%;
+  grid-template-columns: 1fr;
+  grid-template-rows: var(--awiki-bar) 1fr;
+  grid-template-areas: "bar" "frame";
+}
+.awiki-shell.with-toc {
+  grid-template-columns: var(--awiki-toc) 1fr;
+  grid-template-areas: "bar bar" "toc frame";
+}
+.awiki-shell.header-none,
+.awiki-shell.header-float {
+  grid-template-rows: 1fr;
+  grid-template-areas: "frame";
+}
+.awiki-shell.with-toc.header-none,
+.awiki-shell.with-toc.header-float {
+  grid-template-areas: "toc frame";
+}
+.awiki-topbar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--awiki-line);
+  min-width: 0;
+}
+.header-float .awiki-topbar {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  height: 32px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 8px;
+  background: var(--awiki-bg);
+}
+.awiki-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.awiki-version,
+.awiki-meta {
+  color: var(--awiki-muted);
+  white-space: nowrap;
+}
+.awiki-visibility {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 999px;
+  color: var(--awiki-muted);
+}
+.awiki-toc {
+  grid-area: toc;
+  overflow: auto;
+  padding: 12px 8px;
+  border-right: 1px solid var(--awiki-line);
+}
+.awiki-toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.awiki-toc button {
+  all: unset;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--awiki-muted);
+  overflow-wrap: anywhere;
+}
+.awiki-toc button:hover,
+.awiki-toc button:focus-visible {
+  background: color-mix(in srgb, var(--awiki-accent) 10%, transparent);
+  color: var(--awiki-fg);
+}
+.awiki-toc .active button {
+  color: var(--awiki-accent);
+  font-weight: 600;
+}
+.awiki-toc .depth-1 button {
+  padding-left: 20px;
+}
+.awiki-toc .depth-2 button {
+  padding-left: 32px;
+}
+.awiki-toc .depth-3 button {
+  padding-left: 44px;
+}
+.awiki-frame {
+  grid-area: frame;
+  min-height: 0;
+}
+.awiki-frame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+@media (max-width: 720px) {
+  .awiki-shell.with-toc {
+    grid-template-columns: 1fr;
+    grid-template-areas: "bar" "frame";
+  }
+  .awiki-toc {
+    display: none;
+  }
+}

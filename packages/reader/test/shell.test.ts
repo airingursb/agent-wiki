@@ -1,0 +1,133 @@
+// @vitest-environment happy-dom
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_DISPLAY } from "../src/display.js";
+import type { ShellInput } from "../src/input.js";
+import { App, SANDBOX } from "../src/shell/App.js";
+
+const SRC = join(import.meta.dirname, "..", "src");
+
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? sources(join(dir, e.name)) : [join(dir, e.name)],
+  );
+}
+
+describe("security rules in the source", () => {
+  it("never injects HTML", () => {
+    for (const f of sources(SRC).filter((f) => /\.(ts|tsx)$/.test(f))) {
+      const text = readFileSync(f, "utf8");
+      expect(text, f).not.toMatch(
+        /dangerouslySetInnerHTML|\.innerHTML|outerHTML|insertAdjacentHTML|document\.write/,
+      );
+    }
+  });
+
+  it("never gives the iframe allow-same-origin", () => {
+    expect(SANDBOX).not.toContain("allow-same-origin");
+    expect(SANDBOX.split(" ").sort()).toEqual(
+      [
+        "allow-downloads",
+        "allow-forms",
+        "allow-modals",
+        "allow-popups",
+        "allow-popups-to-escape-sandbox",
+        "allow-scripts",
+      ].sort(),
+    );
+  });
+});
+
+const input: ShellInput = {
+  page: {
+    id: "pg_7f3k2m9qx0ab",
+    title: '<img src=x onerror="alert(1)">',
+    address: "awiki://alice/q4",
+    visibility: "internal",
+  },
+  version: {
+    id: "v_bbbbbbbbbbbb",
+    number: 4,
+    created_at: 1_766_000_000_000,
+    author: { handle: "alice", display_name: "<b>Alice</b>" },
+  },
+  content_url: "https://content.example.net/c/pass/index.html",
+  display: DEFAULT_DISPLAY,
+};
+
+describe("App", () => {
+  let root: HTMLElement;
+  // happy-dom never loads iframes; it logs a harmless NotSupportedError per mount.
+  afterEach(() => {
+    render(null, root);
+    root.remove();
+  });
+  const mount = (i: ShellInput) => {
+    root = document.createElement("div");
+    document.body.appendChild(root);
+    act(() => render(h(App, { input: i }), root));
+    return root;
+  };
+
+  it("renders user-written strings as text and frames the content URL in the sandbox", () => {
+    const el = mount(input);
+    expect(el.querySelector(".awiki-title")?.textContent).toBe(input.page.title);
+    expect(el.querySelector("img")).toBeNull();
+    expect(el.querySelector(".awiki-author")?.textContent).toBe("<b>Alice</b>");
+    expect(el.querySelector("b")).toBeNull();
+    expect(el.querySelector(".awiki-version")?.textContent).toBe("v4");
+    const frame = el.querySelector("iframe");
+    expect(frame?.getAttribute("sandbox")).toBe(SANDBOX);
+    expect(frame?.getAttribute("src")).toBe(input.content_url);
+  });
+
+  it("hides the top bar with header=none and the meta line with meta=off", () => {
+    expect(
+      mount({ ...input, display: { ...DEFAULT_DISPLAY, header: "none" } }).querySelector(
+        ".awiki-topbar",
+      ),
+    ).toBeNull();
+    render(null, root);
+    root.remove();
+    expect(
+      mount({ ...input, display: { ...DEFAULT_DISPLAY, meta: "off" } }).querySelector(
+        ".awiki-meta",
+      ),
+    ).toBeNull();
+  });
+
+  it("builds the TOC only from messages sent by its own iframe", () => {
+    const el = mount(input);
+    // happy-dom doesn't load iframes; stand in a window object for the frame.
+    const frameWin = { postMessage() {} };
+    Object.defineProperty(el.querySelector("iframe"), "contentWindow", { value: frameWin });
+    const send = (data: unknown, source: unknown) => {
+      const ev = new Event("message");
+      Object.assign(ev, { data, source });
+      window.dispatchEvent(ev);
+    };
+    const headings = {
+      awiki: 1,
+      type: "headings",
+      items: ["One", "Two", "<script>x</script>"].map((text, i) => ({
+        id: `h${i}`,
+        text,
+        level: 2,
+        top: i * 100,
+      })),
+    };
+    act(() => {
+      send(headings, window);
+    });
+    expect(el.querySelector(".awiki-toc")).toBeNull();
+    act(() => {
+      send(headings, frameWin);
+    });
+    const items = [...el.querySelectorAll(".awiki-toc button")].map((b) => b.textContent);
+    expect(items).toEqual(["One", "Two", "<script>x</script>"]);
+    expect(el.querySelector(".awiki-toc script")).toBeNull();
+  });
+});
