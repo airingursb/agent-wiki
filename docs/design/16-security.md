@@ -35,7 +35,7 @@ Permissions-Policy: camera=(), microphone=(), geolocation=(), usb=(), payment=()
 
 - Strict CSP for the shell (`script-src 'self'` with hashed bundles, no inline).
 - Cookies `HttpOnly; Secure; SameSite=Lax`; session id rotated on login.
-- State-changing requests authenticated by cookie must carry `Origin` equal to the app origin; token-authenticated requests are exempt (no ambient credentials).
+- State-changing requests authenticated by cookie must carry `Origin` equal to the app origin; token-authenticated requests are exempt (no ambient credentials). Without it the cookie is ignored and the request is anonymous, so routes that need a user answer `401 unauthenticated` with a hint naming the Origin check. The `/login` and `/login/cli` forms apply the same rule.
 - `X-Frame-Options: DENY` on the shell except the embed route (later).
 
 ## 16.4 Untrusted content handed to agents

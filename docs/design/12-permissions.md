@@ -104,6 +104,9 @@ The contract is `packages/core/src/permissions.ts` and `permissions-sql.ts` (#6)
 - Optional `space` restriction: the token acts only within one space.
 - Every request records `last_used_at` (coalesced to once a minute).
 - CLI login flow (`awiki login <url>`): `POST /auth/cli/start` → the CLI opens `verify_url` showing a short code → the user approves in the browser (choosing scopes and expiry) → the CLI's poll returns the token. No password ever passes through the CLI.
+  - `verify_url` is `/login/cli?code=XXXX-XXXX` on the app origin: a server-rendered form (no script) that sends signed-out visitors through `/login` first. The user may narrow the requested scopes, limit the token to one of their spaces and pick an expiry (30 / 90 / 365 days or never). The CLI's `client` string is shown HTML-escaped and labelled unverified, since anyone can start a login with any text.
+  - The request lives 10 minutes; polls faster than every 2 s get `429`. The token is minted by the poll that claims the approved row, so its plaintext is never stored and only one poll receives it; later polls see `expired`.
+  - Approving is the one browser-only write (AGENTS.md hard rule 1): it is how a CLI gets its first token. Agents without a browser use `awiki login --token`.
 - Agent sandboxes without a browser: `awiki login --token <t>` or `AWIKI_TOKEN`.
 
 ## 12.7 Sign-in

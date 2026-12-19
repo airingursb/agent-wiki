@@ -1,21 +1,35 @@
 import { API_PREFIX, AwikiError, newId, toErrorBody, VERSION } from "@awiki/core";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { ANONYMOUS, authMiddleware } from "./http/auth.js";
+import type { AppDeps, AppEnv } from "./http/env.js";
+import { authRoutes } from "./routes/auth.js";
+import { loginPages } from "./routes/login-pages.js";
+import { tokenRoutes } from "./routes/tokens.js";
 
-export interface AppEnv {
-  Variables: { requestId: string };
-}
+export type { AppDeps, AppEnv, Auth } from "./http/env.js";
 
-/** Builds the HTTP app. Kept free of listening and I/O so tests can call `app.request`. */
-export function createApp(): Hono<AppEnv> {
+/**
+ * Builds the HTTP app. Kept free of listening and I/O so tests can call
+ * `app.request`. Without `deps` only the health route exists, which is what
+ * the process-level tests need before a database is configured.
+ */
+export function createApp(deps?: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use(async (c, next) => {
     const requestId = newId("request");
     c.set("requestId", requestId);
+    c.set("auth", ANONYMOUS);
     c.header("X-Request-Id", requestId);
     await next();
   });
   app.get(`${API_PREFIX}/health`, (c) => c.json({ ok: true, version: VERSION }));
+  if (deps) {
+    app.use(authMiddleware(deps));
+    authRoutes(app, deps);
+    tokenRoutes(app, deps);
+    loginPages(app, deps);
+  }
   app.notFound((c) =>
     c.json(new AwikiError("not_found", "No such route.").toBody(c.get("requestId") ?? null), 404),
   );
@@ -23,12 +37,18 @@ export function createApp(): Hono<AppEnv> {
     const status = (err instanceof AwikiError ? err.status : 500) as ContentfulStatusCode;
     const requestId = c.get("requestId") ?? null;
     if (requestId) c.header("X-Request-Id", requestId);
+    if (err instanceof AwikiError && err.code === "rate_limited") {
+      const ms = Number((err.details as { retry_after_ms?: number } | undefined)?.retry_after_ms);
+      if (Number.isFinite(ms)) c.header("Retry-After", String(Math.max(1, Math.ceil(ms / 1000))));
+    }
     return c.json(toErrorBody(err, requestId), status);
   });
   return app;
 }
 
+export * from "./auth/password.js";
 export * from "./blobs/index.js";
+export * from "./config.js";
 export * from "./db/connect.js";
 export * from "./db/migrate.js";
 export type { Database } from "./db/schema.js";
