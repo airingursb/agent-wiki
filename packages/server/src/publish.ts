@@ -1,0 +1,353 @@
+/**
+ * The publish path (§7.3): validate, store the blob, then create the page
+ * and/or append a version in one transaction with its event.
+ */
+import {
+  type Actor,
+  AwikiError,
+  canCreateIn,
+  editDenial,
+  isSlideDeck,
+  manageDenial,
+  renderPage,
+} from "@awiki/core";
+import { hashPassword } from "./auth/password.js";
+import type { BlobStore } from "./blobs/index.js";
+import { sha256Hex } from "./blobs/index.js";
+import type { PagesTable, SpacesTable, VersionsTable } from "./db/schema.js";
+import { denialError } from "./http/pages.js";
+import { recordBlob } from "./store/blobs.js";
+import type { Ctx } from "./store/context.js";
+import { appendEvent } from "./store/events.js";
+import {
+  dropAlias,
+  getPage,
+  insertPage,
+  loadPageAccess,
+  slugState,
+  uniqueSlug,
+} from "./store/pages.js";
+import { spaceRole } from "./store/spaces.js";
+import { appendVersion, getVersion, type Provenance } from "./store/versions.js";
+
+/** 10 MiB (D18). */
+export const MAX_BODY_BYTES = 10 * 1024 * 1024;
+
+export type Kind = "html" | "md" | "slides";
+
+export interface PublishInput {
+  content: string;
+  kind?: Kind;
+  title?: string;
+  note?: string;
+  /** Client-supplied provenance, already validated (`parseProvenance`). */
+  provenance: Record<string, unknown>;
+}
+
+export interface Writer {
+  actor: Extract<Actor, { kind: "user" }>;
+  tokenId: string | null;
+  via: "cli" | "mcp" | "web" | "api";
+}
+
+export interface StoredBody {
+  bytes: Uint8Array;
+  sha256: string;
+}
+
+/** Size check and blob write; outside the transaction, idempotent (§7.3 step 3). */
+export async function storeBody(blobs: BlobStore, content: string): Promise<StoredBody> {
+  const bytes = new TextEncoder().encode(content);
+  if (bytes.byteLength > MAX_BODY_BYTES) {
+    throw new AwikiError(
+      "payload_too_large",
+      `The body is ${bytes.byteLength} bytes; the limit is ${MAX_BODY_BYTES}.`,
+      {
+        hint: "Move large images into assets, or split the page.",
+        details: { limit: MAX_BODY_BYTES, size: bytes.byteLength },
+      },
+    );
+  }
+  const sha256 = sha256Hex(bytes);
+  await blobs.put(bytes);
+  return { bytes, sha256 };
+}
+
+/** §7.5: an explicit kind is checked; otherwise `.md` sources are Markdown, slide decks are slides. */
+export function detectKind(input: PublishInput): Kind {
+  if (input.kind) {
+    if (input.kind === "slides" && !isSlideDeck(input.content)) {
+      throw new AwikiError("invalid_argument", "This body is not a slide deck.", {
+        hint: 'Slides need at least two top-level <section class="slide"> elements; or publish as html.',
+        details: { field: "kind", reason: "not_slides" },
+      });
+    }
+    return input.kind;
+  }
+  const source = typeof input.provenance.source === "string" ? input.provenance.source : "";
+  if (/\.(md|markdown)$/i.test(source)) return "md";
+  return isSlideDeck(input.content) ? "slides" : "html";
+}
+
+function baseName(source: unknown): string | null {
+  if (typeof source !== "string" || source === "") return null;
+  const name = source.split(/[\\/]/).pop() ?? "";
+  const stem = name.replace(/\.[^.]+$/, "");
+  return stem || null;
+}
+
+function provenanceFor(w: Writer, input: PublishInput, forced: boolean): Provenance {
+  return {
+    ...input.provenance,
+    actor_id: w.actor.userId,
+    token_id: w.tokenId,
+    via: w.via,
+    forced,
+  } as Provenance;
+}
+
+export interface CreateInput extends PublishInput {
+  space: SpacesTable;
+  slug?: string;
+  visibility?: PagesTable["visibility"];
+  password?: string;
+}
+
+export interface PublishOutcome {
+  page: PagesTable;
+  version: VersionsTable;
+  unchanged: boolean;
+}
+
+/** `POST /pages` (§7.3 create branch). Run in a transaction, after `storeBody`. */
+export async function createPage(
+  ctx: Ctx,
+  w: Writer,
+  input: CreateInput,
+  body: StoredBody,
+): Promise<PublishOutcome> {
+  const role = await spaceRole(ctx, input.space, w.actor.userId);
+  const spaceAccess = {
+    id: input.space.id,
+    kind: input.space.kind,
+    ownerId: input.space.owner_id,
+    role,
+  };
+  if (!canCreateIn(w.actor, spaceAccess)) {
+    throw new AwikiError("forbidden", `You can't create pages in ${input.space.name}.`, {
+      hint: "Publish to your personal space, or ask a space admin to make you an editor.",
+      details: {
+        need: "write",
+        ...(w.actor.token && !w.actor.token.scopes.includes("write") ? { reason: "scope" } : {}),
+      },
+    });
+  }
+  const kind = detectKind(input);
+  const title =
+    input.title ??
+    renderPage(kind, input.content).title ??
+    baseName(input.provenance.source) ??
+    "Untitled";
+
+  let slug: string;
+  if (input.slug !== undefined) {
+    const s = await slugState(ctx, input.space.id, input.slug);
+    if (s.state === "taken") {
+      throw new AwikiError("conflict", `awiki://${input.space.name}/${input.slug} is taken.`, {
+        hint: "Choose another slug, or publish a new version of that page.",
+        next: [`awiki publish <file> --slug <another-slug>`],
+        details: {
+          reason: "slug_taken",
+          page: { id: s.page.id, address: `awiki://${input.space.name}/${input.slug}` },
+        },
+      });
+    }
+    // An explicit slug takes over an alias (D13).
+    if (s.state === "aliased") await dropAlias(ctx, input.space.id, input.slug);
+    slug = input.slug;
+  } else {
+    slug = await uniqueSlug(ctx, input.space.id, title);
+  }
+
+  const visibility = input.visibility ?? input.space.default_visibility;
+  if ((visibility === "password") !== (input.password !== undefined)) {
+    throw new AwikiError(
+      "invalid_argument",
+      visibility === "password"
+        ? "A password page needs `password`."
+        : "`password` is only for visibility `password`.",
+      { details: { field: "password", reason: "visibility" } },
+    );
+  }
+  const passwordHash = input.password !== undefined ? await hashPassword(input.password) : null;
+
+  await recordBlob(ctx, body.sha256, body.bytes.byteLength);
+  const page = await insertPage(ctx, {
+    spaceId: input.space.id,
+    slug,
+    title,
+    kind,
+    ownerId: w.actor.userId,
+    visibility,
+    passwordHash,
+  });
+  const version = await appendVersion(ctx, page, {
+    kind,
+    title,
+    bodySha256: body.sha256,
+    bodySize: body.bytes.byteLength,
+    note: input.note ?? null,
+    authorId: w.actor.userId,
+    tokenId: w.tokenId,
+    baseVersionId: null,
+    forced: false,
+    provenance: provenanceFor(w, input, false),
+  });
+  const live = (await getPage(ctx, page.id)) as PagesTable;
+  await appendEvent(ctx, {
+    type: "page.created",
+    pageId: page.id,
+    actorId: w.actor.userId,
+    payload: {
+      page: page.id,
+      version: { id: version.id, number: version.number },
+      note: version.note,
+    },
+  });
+  return { page: live, version, unchanged: false };
+}
+
+/** Adds the message and `next` commands of §7.4 to the store's `stale_base` conflict. */
+function staleBaseWithNext(err: unknown, pageId: string): unknown {
+  if (!(err instanceof AwikiError) || err.code !== "conflict") return err;
+  const d = (err.details ?? {}) as {
+    reason?: string;
+    base?: { number: number } | null;
+    live?: { number: number } | null;
+  };
+  if (d.reason !== "stale_base") return err;
+  const from = d.base?.number;
+  const to = d.live?.number;
+  return new AwikiError(
+    "conflict",
+    to !== undefined
+      ? `${pageId} changed since ${from !== undefined ? `v${from}` : "your base"}: the live version is v${to}.`
+      : err.message,
+    {
+      hint: `Pull the live version, merge your changes, then publish again${to !== undefined ? ` with --base v${to}` : ""}; or pass --force to overwrite.`,
+      next: [
+        `awiki pull ${pageId}`,
+        ...(from !== undefined && to !== undefined
+          ? [`awiki diff ${pageId} --from ${from} --to ${to}`]
+          : []),
+      ],
+      ...(err.details ? { details: err.details } : {}),
+      retryable: err.retryable,
+    },
+  );
+}
+
+export interface UpdateInput extends PublishInput {
+  baseVersion?: string;
+  force: boolean;
+  visibility?: PagesTable["visibility"];
+}
+
+/** `POST /pages/:id/versions` (§7.3 update branch, §7.4, §7.7). Run in a transaction, after `storeBody`. */
+export async function publishVersion(
+  ctx: Ctx,
+  w: Writer,
+  pageId: string,
+  input: UpdateInput,
+  body: StoredBody,
+): Promise<PublishOutcome> {
+  if (input.baseVersion === undefined && !input.force) {
+    throw new AwikiError(
+      "invalid_argument",
+      "Say which version you started from, or force the publish.",
+      {
+        hint: "Pass the live version you last saw as base_version; `awiki publish` does this from the file's binding.",
+        next: [`awiki publish <file> --base <version>`, `awiki pull ${pageId}`],
+        details: { field: "base_version", reason: "missing" },
+      },
+    );
+  }
+  const loaded = await loadPageAccess(ctx, w.actor, pageId);
+  if (!loaded) throw denialError({ code: "not_found" }, { id: pageId } as PagesTable);
+  const denial = editDenial(w.actor, loaded.access);
+  if (denial) throw denialError(denial, loaded.page);
+  if (input.visibility !== undefined && input.visibility !== loaded.page.visibility) {
+    const m = manageDenial(w.actor, loaded.access, "share");
+    if (m) throw denialError(m, loaded.page);
+    if (input.visibility === "password" && loaded.page.password_hash === null) {
+      throw new AwikiError(
+        "invalid_argument",
+        "Set a password with `PATCH /pages/:id` before making the page password-protected.",
+        {
+          details: { field: "visibility", reason: "password_missing" },
+        },
+      );
+    }
+  }
+
+  const page = loaded.page;
+  const live = page.live_version_id ? await getVersion(ctx, page.live_version_id) : undefined;
+  const kind =
+    input.kind ??
+    (live?.kind === "app" ? "html" : (live?.kind as Kind | undefined)) ??
+    detectKind(input);
+  if (input.kind) detectKind(input); // validates an explicit slides kind
+  const title = input.title ?? live?.title ?? page.title;
+
+  // §7.7: identical body, kind and title → nothing to publish (a note alone doesn't count).
+  if (
+    live &&
+    live.body_sha256 === body.sha256 &&
+    live.kind === kind &&
+    live.title === title &&
+    (input.visibility === undefined || input.visibility === page.visibility)
+  ) {
+    return { page, version: live, unchanged: true };
+  }
+
+  await recordBlob(ctx, body.sha256, body.bytes.byteLength);
+  let version: VersionsTable;
+  try {
+    version = await appendVersion(ctx, page, {
+      kind,
+      title,
+      bodySha256: body.sha256,
+      bodySize: body.bytes.byteLength,
+      note: input.note ?? null,
+      authorId: w.actor.userId,
+      tokenId: w.tokenId,
+      baseVersionId: input.baseVersion ?? null,
+      forced: input.force,
+      provenance: provenanceFor(w, input, input.force),
+    });
+  } catch (err) {
+    throw staleBaseWithNext(err, page.id);
+  }
+  if (input.visibility !== undefined && input.visibility !== page.visibility) {
+    const clear = input.visibility !== "password" ? { password_hash: null } : {};
+    await ctx.q
+      .updateTable("pages")
+      .set({ visibility: input.visibility, ...clear })
+      .where("id", "=", page.id)
+      .execute();
+  }
+  const updated = (await getPage(ctx, page.id)) as PagesTable;
+  await appendEvent(ctx, {
+    type: "page.published",
+    pageId: page.id,
+    actorId: w.actor.userId,
+    payload: {
+      page: page.id,
+      version: { id: version.id, number: version.number },
+      note: version.note,
+      forced: input.force,
+      unchanged: false,
+    },
+  });
+  return { page: updated, version, unchanged: false };
+}

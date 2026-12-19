@@ -271,10 +271,13 @@ export function listReadablePages(ctx: Ctx, actor: Actor, o: ListPagesOptions) {
     .selectAll()
     .where("id", "in", ids as never);
   if (o.kind) full = full.where("kind", "=", o.kind);
-  if (o.q)
+  if (o.q) {
+    // Case-insensitive substring of title or slug; LIKE wildcards in q are dropped.
+    const needle = `%${o.q.toLowerCase().replace(/[%_\\]/g, "")}%`;
     full = full.where((eb) =>
-      eb(eb.fn("lower", ["title"]), "like", `%${o.q?.toLowerCase().replace(/[%_\\]/g, "")}%`),
+      eb.or([eb(eb.fn("lower", ["title"]), "like", needle), eb("slug", "like", needle)]),
     );
+  }
   if (o.after) {
     const a = o.after;
     full = full.where((eb) =>
