@@ -34,6 +34,7 @@ import {
   VERSIONS_FLAGS,
   versions,
 } from "./commands/read.js";
+import { SERVER_FLAGS, server } from "./commands/server.js";
 import { TOKEN_FLAGS, token } from "./commands/token.js";
 import type { Ctx, Io, Output } from "./context.js";
 import { COMMAND_HELP, MAIN_HELP } from "./help.js";
@@ -68,6 +69,7 @@ const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   mv: { flags: MV_FLAGS, run: mv },
   delete: { flags: DELETE_FLAGS, run: deleteCommand },
   restore: { flags: RESTORE_FLAGS, run: restore },
+  server: { flags: SERVER_FLAGS, run: server },
 };
 
 export function defaultIo(): Io {
@@ -88,6 +90,17 @@ export function defaultIo(): Io {
     log: (line) => process.stderr.write(`${line}\n`),
     openUrl: () => {},
     stdoutIsTTY: process.stdout.isTTY === true,
+    print: (text) => process.stdout.write(text),
+    waitForShutdown: () =>
+      new Promise((resolve) => {
+        const stop = (signal: string) => {
+          process.off("SIGINT", stop);
+          process.off("SIGTERM", stop);
+          resolve(signal);
+        };
+        process.on("SIGINT", stop);
+        process.on("SIGTERM", stop);
+      }),
   };
 }
 

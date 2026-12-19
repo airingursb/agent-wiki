@@ -24,6 +24,7 @@ Commands:
   grant <page> <u>   Give someone read or edit access (ungrant removes it)
   mv <page>          Rename a page or move it to another space
   delete <page>      Move a page to the trash (--yes); restore <page> brings it back
+  server             Run the server (SQLite + disk by default, or Postgres)
 
 More commands land milestone by milestone; see the README roadmap.
 
@@ -37,6 +38,32 @@ Environment: AWIKI_URL, AWIKI_TOKEN, AWIKI_AGENT_SESSION, XDG_CONFIG_HOME, XDG_S
 `;
 
 export const COMMAND_HELP: Record<string, string> = {
+  server: `Usage: awiki server [--data <dir>] [--bootstrap-admin <handle>] [options]
+
+Runs the server in this process until Ctrl-C (SIGINT) or SIGTERM. Applies
+pending migrations at startup. SQLite and blobs live in the data directory
+unless --database-url points at Postgres.
+
+  --data <dir>               Data directory (default ./awiki-data)
+  --bootstrap-admin <handle> Create this admin on first start; prints a
+                             one-time password (only if the handle is new)
+  --port <n>                 App origin port (default 7420)
+  --content-port <n>         Content origin port (default port + 1)
+  --host <addr>              Address to listen on (default 127.0.0.1)
+  --public-url <url>         The app origin's public URL
+  --content-url <url>        The content origin's public URL (must differ)
+  --database-url <url>       postgres://… instead of SQLite
+  --config <file>            awiki.toml (also AWIKI_CONFIG)
+
+Precedence: flags, then AWIKI_* environment variables, then the config file,
+then defaults (§18.2). --json prints one JSON line when listening (with
+app_url, bootstrap_admin { handle, password } and warnings) and one when
+stopped.
+
+Examples:
+  awiki server --data ./awiki-data --bootstrap-admin alice
+  awiki server --database-url "$DATABASE_URL" --public-url https://wiki.example.com --content-url https://content.example.com
+`,
   ...READ_HELP,
   ...MANAGE_HELP,
   login: `Usage: awiki login <url> [--token <token>] [--scopes <list>] [--no-browser]
