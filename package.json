@@ -21,5 +21,10 @@
     "typescript": "^5.9.3",
     "vitest": "^5.1.2",
     "yaml": "^2.9.1"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3"
+    ]
   }
 }

@@ -47,7 +47,7 @@ Precedence: flags > env > config file (`--config awiki.toml`) > defaults.
 
 ## 18.5 Migrations and upgrades
 
-`awiki server` applies pending migrations at startup with a lock (`migrations` table; on Postgres an advisory lock). Migrations are forward-only and never edited after merging (AGENTS.md hard rule 10). A release that needs a slow backfill ships it as a job, not a migration.
+`awiki server` applies pending migrations at startup with a lock. Applied files are recorded in `awiki_migrations`; each migration commits together with its record. SQLite takes the write lock per migration (`BEGIN IMMEDIATE`) and re-checks; Postgres holds a session advisory lock for the whole run, on the direct connection (D29), with `search_path` set to the awiki schema (`packages/server/src/db/migrate.ts`). Migrations are forward-only and never edited after merging (AGENTS.md hard rule 10). A release that needs a slow backfill ships it as a job, not a migration.
 
 ## 18.6 Observability
 

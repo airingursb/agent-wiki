@@ -29,3 +29,7 @@ export function createApp(): Hono<AppEnv> {
 }
 
 export * from "./blobs/index.js";
+export * from "./db/connect.js";
+export * from "./db/migrate.js";
+export type { Database } from "./db/schema.js";
+export * from "./store/index.js";

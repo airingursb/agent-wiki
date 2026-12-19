@@ -1,0 +1,314 @@
+/**
+ * Kysely table types for the migrations in `packages/server/migrations/`.
+ * Keep in step with them; `test/store/schema.test.ts` checks that every
+ * table and column here exists in the migrated database and vice versa.
+ *
+ * Timestamps and byte sizes are integer milliseconds / bytes (D27); booleans
+ * are 0/1; JSON columns are TEXT.
+ */
+import type { Generated } from "kysely";
+
+export interface BlobsTable {
+  sha256: string;
+  size: number;
+  created_at: number;
+}
+
+export interface UsersTable {
+  id: string;
+  handle: string;
+  display_name: string;
+  email: string | null;
+  password_hash: string | null;
+  role: "admin" | "member" | "visitor";
+  created_at: number;
+  disabled_at: number | null;
+}
+
+export interface SpacesTable {
+  id: string;
+  name: string;
+  title: string;
+  kind: "personal" | "team";
+  owner_id: string;
+  default_visibility: "private" | "internal" | "public";
+  created_at: number;
+}
+
+export interface SessionsTable {
+  id: string;
+  user_id: string;
+  secret_hash: string;
+  created_at: number;
+  expires_at: number;
+  user_agent: string | null;
+}
+
+export interface TokensTable {
+  id: string;
+  user_id: string;
+  name: string;
+  secret_hash: string;
+  scopes: string;
+  space_id: string | null;
+  created_at: number;
+  expires_at: number | null;
+  last_used_at: number | null;
+  revoked_at: number | null;
+}
+
+export interface CliLoginsTable {
+  poll_hash: string;
+  code: string;
+  client: string | null;
+  requested_scopes: string;
+  user_id: string | null;
+  scopes: string | null;
+  token_space_id: string | null;
+  token_expires_at: number | null;
+  token_id: string | null;
+  created_at: number;
+  expires_at: number;
+  approved_at: number | null;
+  denied_at: number | null;
+  consumed_at: number | null;
+  last_polled_at: number | null;
+}
+
+export interface SpaceMembersTable {
+  space_id: string;
+  user_id: string;
+  role: "viewer" | "editor" | "admin";
+  added_by: string;
+  added_at: number;
+}
+
+export interface PagesTable {
+  id: string;
+  space_id: string;
+  slug: string;
+  title: string;
+  kind: "html" | "md" | "slides" | "app";
+  owner_id: string;
+  visibility: "private" | "password" | "internal" | "public";
+  password_hash: string | null;
+  link_edit: number;
+  display: string;
+  live_version_id: string | null;
+  live_number: number;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+}
+
+export interface PageAliasesTable {
+  space_id: string;
+  slug: string;
+  page_id: string;
+  created_at: number;
+}
+
+export interface VersionsTable {
+  id: string;
+  page_id: string;
+  number: number;
+  kind: "html" | "md" | "slides" | "app";
+  title: string;
+  body_sha256: string;
+  body_size: number;
+  note: string | null;
+  author_id: string;
+  token_id: string | null;
+  base_version_id: string | null;
+  forced: number;
+  provenance: string;
+  created_at: number;
+}
+
+export interface RenditionsTable {
+  version_id: string;
+  renderer: string;
+  title: string | null;
+  markdown_sha256: string;
+  data_sha256: string;
+  checks: string;
+  created_at: number;
+}
+
+export interface GrantsTable {
+  page_id: string;
+  user_id: string;
+  scope: "read" | "edit";
+  granted_by: string;
+  created_at: number;
+}
+
+export interface EventsTable {
+  seq: Generated<number>;
+  id: string;
+  type: string;
+  page_id: string | null;
+  actor_id: string | null;
+  payload: string;
+  created_at: number;
+}
+
+export interface JobsTable {
+  id: string;
+  key: string;
+  type: string;
+  payload: string;
+  state: "queued" | "running" | "done" | "failed";
+  attempts: number;
+  run_after: number;
+  locked_until: number | null;
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface IdempotencyKeysTable {
+  actor_id: string;
+  key: string;
+  method: string;
+  route: string;
+  request_sha256: string;
+  status: number;
+  response: string;
+  created_at: number;
+  expires_at: number;
+}
+
+export interface Database {
+  blobs: BlobsTable;
+  users: UsersTable;
+  spaces: SpacesTable;
+  sessions: SessionsTable;
+  tokens: TokensTable;
+  cli_logins: CliLoginsTable;
+  space_members: SpaceMembersTable;
+  pages: PagesTable;
+  page_aliases: PageAliasesTable;
+  versions: VersionsTable;
+  renditions: RenditionsTable;
+  grants: GrantsTable;
+  events: EventsTable;
+  jobs: JobsTable;
+  idempotency_keys: IdempotencyKeysTable;
+}
+
+/** Table names, for the schema test. */
+export const TABLES: Record<keyof Database, readonly string[]> = {
+  blobs: ["sha256", "size", "created_at"],
+  users: [
+    "id",
+    "handle",
+    "display_name",
+    "email",
+    "password_hash",
+    "role",
+    "created_at",
+    "disabled_at",
+  ],
+  spaces: ["id", "name", "title", "kind", "owner_id", "default_visibility", "created_at"],
+  sessions: ["id", "user_id", "secret_hash", "created_at", "expires_at", "user_agent"],
+  tokens: [
+    "id",
+    "user_id",
+    "name",
+    "secret_hash",
+    "scopes",
+    "space_id",
+    "created_at",
+    "expires_at",
+    "last_used_at",
+    "revoked_at",
+  ],
+  cli_logins: [
+    "poll_hash",
+    "code",
+    "client",
+    "requested_scopes",
+    "user_id",
+    "scopes",
+    "token_space_id",
+    "token_expires_at",
+    "token_id",
+    "created_at",
+    "expires_at",
+    "approved_at",
+    "denied_at",
+    "consumed_at",
+    "last_polled_at",
+  ],
+  space_members: ["space_id", "user_id", "role", "added_by", "added_at"],
+  pages: [
+    "id",
+    "space_id",
+    "slug",
+    "title",
+    "kind",
+    "owner_id",
+    "visibility",
+    "password_hash",
+    "link_edit",
+    "display",
+    "live_version_id",
+    "live_number",
+    "created_at",
+    "updated_at",
+    "deleted_at",
+  ],
+  page_aliases: ["space_id", "slug", "page_id", "created_at"],
+  versions: [
+    "id",
+    "page_id",
+    "number",
+    "kind",
+    "title",
+    "body_sha256",
+    "body_size",
+    "note",
+    "author_id",
+    "token_id",
+    "base_version_id",
+    "forced",
+    "provenance",
+    "created_at",
+  ],
+  renditions: [
+    "version_id",
+    "renderer",
+    "title",
+    "markdown_sha256",
+    "data_sha256",
+    "checks",
+    "created_at",
+  ],
+  grants: ["page_id", "user_id", "scope", "granted_by", "created_at"],
+  events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],
+  jobs: [
+    "id",
+    "key",
+    "type",
+    "payload",
+    "state",
+    "attempts",
+    "run_after",
+    "locked_until",
+    "last_error",
+    "created_at",
+    "updated_at",
+  ],
+  idempotency_keys: [
+    "actor_id",
+    "key",
+    "method",
+    "route",
+    "request_sha256",
+    "status",
+    "response",
+    "created_at",
+    "expires_at",
+  ],
+};
