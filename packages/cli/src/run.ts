@@ -3,6 +3,23 @@ import { AwikiError, VERSION } from "@awiki/core";
 import { type FlagSpec, parseArgs } from "./args.js";
 import { LOGIN_FLAGS, LOGOUT_FLAGS, login, logout, WHOAMI_FLAGS, whoami } from "./commands/auth.js";
 import { PUBLISH_FLAGS, publish } from "./commands/publish.js";
+import { PULL_FLAGS, pull } from "./commands/pull.js";
+import {
+  CONTENT_FLAGS,
+  content,
+  DIFF_FLAGS,
+  diff,
+  GET_FLAGS,
+  get,
+  LIST_FLAGS,
+  list,
+  READ_FLAGS,
+  RESOLVE_FLAGS,
+  read,
+  resolveCommand,
+  VERSIONS_FLAGS,
+  versions,
+} from "./commands/read.js";
 import { TOKEN_FLAGS, token } from "./commands/token.js";
 import type { Ctx, Io, Output } from "./context.js";
 import { COMMAND_HELP, MAIN_HELP } from "./help.js";
@@ -23,6 +40,14 @@ const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   whoami: { flags: WHOAMI_FLAGS, run: whoami },
   token: { flags: TOKEN_FLAGS, run: token },
   publish: { flags: PUBLISH_FLAGS, run: publish },
+  pull: { flags: PULL_FLAGS, run: pull },
+  get: { flags: GET_FLAGS, run: get },
+  versions: { flags: VERSIONS_FLAGS, run: versions },
+  resolve: { flags: RESOLVE_FLAGS, run: resolveCommand },
+  read: { flags: READ_FLAGS, run: read },
+  content: { flags: CONTENT_FLAGS, run: content },
+  diff: { flags: DIFF_FLAGS, run: diff },
+  list: { flags: LIST_FLAGS, run: list },
 };
 
 export function defaultIo(): Io {

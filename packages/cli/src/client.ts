@@ -79,6 +79,15 @@ export class ApiClient {
     path: string,
     req: RequestOptions = {},
   ): Promise<ApiResponse<T>> {
+    return parseOk<T>(await this.send(method, path, req));
+  }
+
+  /** For routes that answer with a body that isn't JSON (`/content`): the raw response. */
+  async requestRaw(method: string, path: string, req: RequestOptions = {}): Promise<Response> {
+    return this.send(method, path, req);
+  }
+
+  private async send(method: string, path: string, req: RequestOptions): Promise<Response> {
     const url = this.url(path, req.query);
     const headers: Record<string, string> = {
       accept: "application/json",
@@ -102,7 +111,7 @@ export class ApiClient {
         await sleep(jitter(delay, random));
         continue;
       }
-      if (res.ok) return parseOk<T>(res);
+      if (res.ok) return res;
       const error = await parseError(res);
       const retry = RETRY_STATUSES.has(res.status) || error.retryable;
       if (!retry || delay === undefined) throw error;

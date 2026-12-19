@@ -21,7 +21,10 @@ export function parseArgs(argv: string[], spec: FlagSpec, command: string): Pars
   const positionals: string[] = [];
   const flags = new Map<string, string | true>();
   for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] as string;
+    // Single-letter aliases a command declares (`-q` for `--q` in list): `-x` → `--x`.
+    const given = argv[i] as string;
+    const arg =
+      /^-[a-z]$/.test(given) && given !== "-h" && all[given.slice(1)] ? `-${given}` : given;
     if (arg === "--") {
       positionals.push(...argv.slice(i + 1));
       break;
