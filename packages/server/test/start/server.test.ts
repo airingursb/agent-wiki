@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
-import { createServer as createHttpServer } from "node:http";
+import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -269,5 +269,53 @@ describe("startServer with S3 blobs", () => {
     } finally {
       s3.close();
     }
+  });
+});
+
+describe("startServer on one port", () => {
+  /** GET with an explicit Host header (fetch can't set one). */
+  function get(
+    port: number,
+    host: string,
+    path: string,
+  ): Promise<{ status: number; body: string }> {
+    return new Promise((ok, fail) => {
+      const req = httpRequest({ host: "127.0.0.1", port, path, headers: { host } }, (res) => {
+        let body = "";
+        res.on("data", (d) => {
+          body += String(d);
+        });
+        res.on("end", () => ok({ status: res.statusCode ?? 0, body }));
+      });
+      req.on("error", fail);
+      req.end();
+    });
+  }
+
+  it("serves the app and the content origin by Host", async () => {
+    const dir = await tempDir();
+    dirs.push(dir);
+    const port = await freePort();
+    const config = loadStartConfig({
+      flags: { data: dir, port: String(port), contentPort: String(port) },
+      env: {
+        AWIKI_PUBLIC_URL: "https://wiki.example.com",
+        AWIKI_CONTENT_URL: "https://content.example.net",
+      },
+      cwd: "/",
+    }).config;
+    const s = await startServer(config, {});
+    running.push(s);
+    expect(s.appAddress).toBe(s.contentAddress);
+
+    const ready = await get(port, "wiki.example.com", "/api/v1/ready");
+    expect(ready.status).toBe(200);
+    // The same path on the content host is the content app, which has no API.
+    expect((await get(port, "content.example.net", "/api/v1/ready")).status).toBe(404);
+    // The content host answers with the content app's own errors, never the app's.
+    const viaContent = await get(port, "content.example.net", "/c/not-a-pass/index.html");
+    const viaApp = await get(port, "wiki.example.com", "/c/not-a-pass/index.html");
+    expect(viaApp.body).toContain("No such route");
+    expect(viaContent.body).not.toContain("No such route");
   });
 });

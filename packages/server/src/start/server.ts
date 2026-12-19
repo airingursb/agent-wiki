@@ -89,7 +89,7 @@ export async function bootstrapAdmin(db: Db, handle: string): Promise<string | n
 }
 
 function listen(
-  fetch: (req: Request) => Response | Promise<Response>,
+  fetch: (req: Request, env?: unknown) => Response | Promise<Response>,
   port: number,
   host: string,
 ): Promise<ServerType> {
@@ -126,6 +126,7 @@ export async function startServer(
       contentUrl: start.contentUrl,
       passKey: await loadPassKey(start.dataDir, env),
       contentExternal: start.contentExternal,
+      trustProxy: start.trustProxy,
     };
     const warnings = checkOrigins(config);
     const deps = {
@@ -133,10 +134,28 @@ export async function startServer(
       blobs: start.s3 ? new S3BlobStore(start.s3) : new DiskBlobStore(start.blobsDir),
       config,
     };
-    const app = await listen(createApp(deps).fetch, start.port, start.host);
-    opened.push(app);
-    const content = await listen(createContentApp(deps).fetch, start.contentPort, start.host);
-    opened.push(content);
+    const appFetch = createApp(deps).fetch;
+    const contentFetch = createContentApp(deps).fetch;
+    let app: ServerType;
+    let content: ServerType;
+    if (start.port !== 0 && start.port === start.contentPort) {
+      // One port (container hosts): route by Host. The config loader made sure
+      // the two URLs have different host names.
+      const contentHost = new URL(start.contentUrl).hostname;
+      app = await listen(
+        (req, env) =>
+          (new URL(req.url).hostname === contentHost ? contentFetch : appFetch)(req, env),
+        start.port,
+        start.host,
+      );
+      opened.push(app);
+      content = app;
+    } else {
+      app = await listen(appFetch, start.port, start.host);
+      opened.push(app);
+      content = await listen(contentFetch, start.contentPort, start.host);
+      opened.push(content);
+    }
     // Only once both origins listen: a failed start must not create the admin
     // and lose the one-time password it never printed.
     const bootstrapPassword = start.bootstrapAdmin

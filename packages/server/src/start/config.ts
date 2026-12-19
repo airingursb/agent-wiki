@@ -29,6 +29,8 @@ export interface StartConfig {
   /** Interface to bind. Default 127.0.0.1; `0.0.0.0` in containers. */
   host: string;
   bootstrapAdmin: string | null;
+  /** Reverse proxies that append to X-Forwarded-For (0: trust none). */
+  trustProxy: number;
 }
 
 /** Flags as `awiki server` parses them (all optional strings). */
@@ -43,6 +45,7 @@ export interface StartFlags {
   databaseUrl?: string;
   bootstrapAdmin?: string;
   blobs?: string;
+  trustProxy?: string;
 }
 
 /** file key / env name for each setting. */
@@ -54,6 +57,7 @@ const KEYS = {
   databaseDirectUrl: ["database_direct_url", "AWIKI_DATABASE_DIRECT_URL"],
   databaseSchema: ["database_schema", "AWIKI_DATABASE_SCHEMA"],
   blobs: ["blobs", "AWIKI_BLOBS"],
+  trustProxy: ["trust_proxy", "AWIKI_TRUST_PROXY"],
   contentExternal: ["content.external", "AWIKI_CONTENT_EXTERNAL"],
   port: ["port", "AWIKI_PORT"],
   contentPort: ["content_port", "AWIKI_CONTENT_PORT"],
@@ -90,6 +94,7 @@ export function loadStartConfig(o: {
     host: o.flags.host,
     bootstrapAdmin: o.flags.bootstrapAdmin,
     blobs: o.flags.blobs,
+    trustProxy: o.flags.trustProxy,
   };
   const get = (name: keyof typeof KEYS): string | undefined => {
     const [fileKey, envKey] = KEYS[name];
@@ -143,6 +148,26 @@ export function loadStartConfig(o: {
     throw new ConfigError("content.external must be https or none.");
   }
 
+  const trustRaw = get("trustProxy") ?? "0";
+  const trustProxy = Number(trustRaw);
+  if (!Number.isInteger(trustProxy) || trustProxy < 0 || trustProxy > 10) {
+    throw new ConfigError(
+      "trust_proxy must be the number of proxies in front of the server (0–10).",
+    );
+  }
+  const finalPort = port ?? urlPort(publicUrl) ?? DEFAULT_PORT;
+  const finalContentPort = contentPortRaw ?? urlPort(contentUrl) ?? (port ?? DEFAULT_PORT) + 1;
+  // One port for both origins (container hosts): requests are told apart by Host,
+  // so the two URLs need different host names.
+  if (
+    finalPort !== 0 &&
+    finalPort === finalContentPort &&
+    new URL(publicUrl).hostname === new URL(contentUrl).hostname
+  ) {
+    throw new ConfigError(
+      "port and content_port are the same, so public_url and content_url need different host names (requests are routed by Host).",
+    );
+  }
   return {
     config: {
       dataDir,
@@ -154,10 +179,11 @@ export function loadStartConfig(o: {
       blobsDir,
       s3,
       contentExternal,
-      port: port ?? urlPort(publicUrl) ?? DEFAULT_PORT,
-      contentPort: contentPortRaw ?? urlPort(contentUrl) ?? (port ?? DEFAULT_PORT) + 1,
+      port: finalPort,
+      contentPort: finalContentPort,
       host: get("host") ?? "127.0.0.1",
       bootstrapAdmin: get("bootstrapAdmin") ?? null,
+      trustProxy,
     },
     warnings,
   };
