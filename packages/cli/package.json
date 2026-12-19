@@ -19,5 +19,8 @@
   },
   "dependencies": {
     "@awiki/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@awiki/server": "workspace:*"
   }
 }
