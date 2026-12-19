@@ -1,4 +1,13 @@
+import { homedir, hostname } from "node:os";
 import { AwikiError, VERSION } from "@awiki/core";
+import { type FlagSpec, parseArgs } from "./args.js";
+import { LOGIN_FLAGS, LOGOUT_FLAGS, login, logout, WHOAMI_FLAGS, whoami } from "./commands/auth.js";
+import { PUBLISH_FLAGS, publish } from "./commands/publish.js";
+import { TOKEN_FLAGS, token } from "./commands/token.js";
+import type { Ctx, Io, Output } from "./context.js";
+import { COMMAND_HELP, MAIN_HELP } from "./help.js";
+import { renderError } from "./output.js";
+import { resolvePaths } from "./paths.js";
 
 export interface RunResult {
   code: number;
@@ -6,26 +15,45 @@ export interface RunResult {
   stderr: string;
 }
 
-const HELP = `awiki ${VERSION}: publish pages for humans to review
+type Command = (ctx: Ctx, args: ReturnType<typeof parseArgs>) => Promise<Output>;
 
-Usage: awiki <command> [options]
+const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
+  login: { flags: LOGIN_FLAGS, run: login },
+  logout: { flags: LOGOUT_FLAGS, run: logout },
+  whoami: { flags: WHOAMI_FLAGS, run: whoami },
+  token: { flags: TOKEN_FLAGS, run: token },
+  publish: { flags: PUBLISH_FLAGS, run: publish },
+};
 
-Commands land milestone by milestone; see the README roadmap.
+export function defaultIo(): Io {
+  return {
+    env: process.env,
+    cwd: process.cwd(),
+    home: homedir(),
+    hostname: hostname(),
+    platform: process.platform,
+    fetch: (input, init) => fetch(input, init),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: () => Date.now(),
+    readStdin: async () => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+      return Buffer.concat(chunks).toString("utf8");
+    },
+    log: (line) => process.stderr.write(`${line}\n`),
+    openUrl: () => {},
+    stdoutIsTTY: process.stdout.isTTY === true,
+  };
+}
 
-Options:
-  -h, --help       Show this help
-  -v, --version    Print the version
-      --json       Machine-readable output
-`;
-
-/** Runs the CLI without touching process state, so tests can call it directly. */
-export function run(argv: string[]): RunResult {
-  const json = argv.includes("--json");
-  const args = argv.filter((a) => a !== "--json");
-  const first = args[0];
+/** Runs the CLI with injected I/O, so tests call it directly and assert on the result. */
+export async function run(argv: string[], io: Io = defaultIo()): Promise<RunResult> {
+  const json = argv.includes("--json") || io.env.AWIKI_JSON === "1";
+  const first = argv[0];
 
   if (first === undefined || first === "-h" || first === "--help" || first === "help") {
-    return { code: 0, stdout: HELP, stderr: "" };
+    const topic = first === "help" ? argv[1] : undefined;
+    return { code: 0, stdout: (topic && COMMAND_HELP[topic]) || MAIN_HELP, stderr: "" };
   }
   if (first === "-v" || first === "--version") {
     return {
@@ -35,18 +63,23 @@ export function run(argv: string[]): RunResult {
     };
   }
 
-  const error = new AwikiError("invalid_argument", `Unknown command: ${first}`, {
-    hint: "Run `awiki --help` to see available commands.",
-    next: ["awiki --help"],
-  });
-  return {
-    code: error.exitCode,
-    stdout: "",
-    stderr: json
-      ? `${JSON.stringify(error)}
-`
-      : `error: ${error.message}
-${error.hint}
-`,
-  };
+  const command = COMMANDS[first];
+  try {
+    if (!command) {
+      throw new AwikiError("invalid_argument", `Unknown command: ${first}`, {
+        hint: "Run `awiki --help` to see available commands.",
+        next: ["awiki --help"],
+      });
+    }
+    const args = parseArgs(argv.slice(1), command.flags, first);
+    if (args.flags.get("help") === true) {
+      return { code: 0, stdout: COMMAND_HELP[first] ?? MAIN_HELP, stderr: "" };
+    }
+    const ctx: Ctx = { io, paths: resolvePaths(io.env, io.home, io.platform), json };
+    const out = await command.run(ctx, args);
+    return { code: out.code ?? 0, stdout: out.stdout, stderr: "" };
+  } catch (err) {
+    const { stderr, code } = renderError(err, json);
+    return { code, stdout: "", stderr };
+  }
 }
