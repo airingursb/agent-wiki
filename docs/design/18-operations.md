@@ -21,6 +21,7 @@ Precedence: flags > env > config file (`--config awiki.toml`) > defaults. The fi
 | `database_url` / `AWIKI_DATABASE_URL` | SQLite in `data_dir` | `postgres://…` for Postgres |
 | `database_direct_url` / `AWIKI_DATABASE_DIRECT_URL` | `database_url` | Direct or session-mode connection for migrations (D29) |
 | `database_schema` / `AWIKI_DATABASE_SCHEMA` | `awiki` | Postgres schema for the awiki tables (D29) |
+| `AWIKI_DATABASE_CA` (env only) | none | PEM of the CA that signs the database's certificate (Supabase: Database settings → SSL). When set, TLS is required and verified against it, and `ssl*` parameters in the URLs are ignored. Step-by-step Supabase setup: `docs/deploy/supabase.md` |
 | `port`, `content_port` / `AWIKI_PORT`, `AWIKI_CONTENT_PORT` (`--port`, `--content-port`) | the URLs' explicit ports, else 7420 and 7421 | Where the two origins listen; behind a proxy the URLs carry no port. Set both to the same port on hosts that route one port (Fly.io, Render, Cloud Run): requests are then routed by `Host`, so `public_url` and `content_url` must have different host names |
 | `host` / `AWIKI_HOST` | `127.0.0.1` | Interface to bind; `0.0.0.0` in containers |
 | `trust_proxy` / `AWIKI_TRUST_PROXY` | `0` | Number of reverse proxies in front of the server that append to `X-Forwarded-For`. `0` uses the socket address and ignores the header (a client can write anything there); behind N proxies the client is the Nth entry from the right. Used for the unlock rate limit |
