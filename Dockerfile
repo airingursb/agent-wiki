@@ -6,7 +6,10 @@ ARG NODE_VERSION=22
 
 FROM node:${NODE_VERSION}-bookworm-slim AS build
 WORKDIR /src
-RUN corepack enable
+# better-sqlite3 compiles from source when no prebuilt binary matches.
+RUN corepack enable \
+ && apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+ && rm -rf /var/lib/apt/lists/*
 # Manifests first so dependency installs are cached across source changes.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/core/package.json packages/core/
@@ -22,7 +25,10 @@ RUN pnpm build
 # finds its migrations and the reader build at their relative paths.
 FROM node:${NODE_VERSION}-bookworm-slim AS prod-deps
 WORKDIR /app
-RUN corepack enable
+# better-sqlite3 compiles from source when no prebuilt binary matches.
+RUN corepack enable \
+ && apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+ && rm -rf /var/lib/apt/lists/*
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/core/package.json packages/core/
 COPY packages/server/package.json packages/server/
