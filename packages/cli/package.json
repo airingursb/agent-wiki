@@ -18,9 +18,7 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@awiki/core": "workspace:*"
-  },
-  "devDependencies": {
+    "@awiki/core": "workspace:*",
     "@awiki/server": "workspace:*"
   }
 }

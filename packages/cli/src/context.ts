@@ -20,6 +20,10 @@ export interface Io {
   /** Opens a URL in the user's browser, best effort. */
   openUrl: (url: string) => void;
   stdoutIsTTY: boolean;
+  /** Writes to stdout right away; long-running commands (`server`) print before they return. */
+  print?: (text: string) => void;
+  /** Resolves with the signal name when the process is asked to stop (SIGINT, SIGTERM). */
+  waitForShutdown?: () => Promise<string>;
 }
 
 export interface Ctx {
