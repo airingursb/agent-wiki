@@ -63,6 +63,7 @@ describe("loadStartConfig", () => {
       databaseSchema: "awiki",
       blobsDir: "/srv/awiki-data/blobs",
       s3: null,
+      trustProxy: 0,
       contentExternal: "https",
       port: 7420,
       contentPort: 7421,
@@ -133,6 +134,7 @@ describe("loadStartConfig", () => {
       databaseSchema: "wiki",
       blobsDir: "/var/blobs",
       s3: null,
+      trustProxy: 0,
       contentExternal: "none",
     });
   });
@@ -145,6 +147,17 @@ describe("loadStartConfig", () => {
     [{ env: { AWIKI_BLOBS: "s3://bucket" } }, /AWIKI_S3_ACCESS_KEY_ID/],
     [{ env: { AWIKI_BLOBS: "gs://bucket" } }, /disk:<dir> or s3:/],
     [{ env: { AWIKI_CONTENT_EXTERNAL: "all" } }, /content.external/],
+    [{ env: { AWIKI_TRUST_PROXY: "-1" } }, /trust_proxy/],
+    [
+      {
+        flags: { port: "8080", contentPort: "8080" },
+        env: {
+          AWIKI_PUBLIC_URL: "https://a.example.com",
+          AWIKI_CONTENT_URL: "https://a.example.com:8443",
+        },
+      },
+      /different host names/,
+    ],
   ])("rejects bad settings: %j", (input, message) => {
     expect(() => load(input)).toThrow(ConfigError);
     expect(() => load(input)).toThrow(message);
@@ -169,8 +182,22 @@ describe("loadStartConfig", () => {
     expect(load({ env, flags: { blobs: "s3://other" } }).config.s3?.bucket).toBe("other");
     expect(load({ env, flags: { blobs: "disk:/x" } }).config).toMatchObject({
       s3: null,
+      trustProxy: 0,
       blobsDir: "/x",
     });
+  });
+
+  it("allows one port for both origins when their host names differ", () => {
+    const { config } = load({
+      flags: { port: "8080", contentPort: "8080" },
+      env: {
+        AWIKI_PUBLIC_URL: "https://wiki.example.com",
+        AWIKI_CONTENT_URL: "https://wiki-content.example.net",
+        AWIKI_TRUST_PROXY: "1",
+      },
+    });
+    expect(config).toMatchObject({ port: 8080, contentPort: 8080, trustProxy: 1 });
+    expect(load({}).config.trustProxy).toBe(0);
   });
 
   it("warns about unknown file keys but accepts later ones", () => {

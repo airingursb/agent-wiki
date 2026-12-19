@@ -397,11 +397,12 @@ for (const engine of ENGINES) {
         body: { password: "pw" },
       });
       expect(limited.status).toBe(429);
-      const otherClient = await call("POST", `/api/v1/pages/${page.id}/unlock`, {
+      // A client-written X-Forwarded-For doesn't make it a new client (trust_proxy is 0).
+      const spoofed = await call("POST", `/api/v1/pages/${page.id}/unlock`, {
         body: { password: "pw" },
         headers: { "X-Forwarded-For": "10.0.0.2" },
       });
-      expect(otherClient.status).toBe(200);
+      expect(spoofed.status).toBe(429);
     });
 
     it("renders Markdown pages escaped inside an HTML document", async () => {

@@ -20,6 +20,11 @@ export interface ServerConfig {
   contentExternal?: "https" | "none";
   /** Built bridge script served at `/bridge.js` on the content origin. Default: the reader package's build. */
   bridgePath?: string;
+  /**
+   * How many reverse proxies in front of the server append to
+   * `X-Forwarded-For` (§18.2 `trust_proxy`). 0: use the socket address.
+   */
+  trustProxy?: number;
   /** Built reader shell (`dist/shell` with `.vite/manifest.json`). Default: the reader package's build. */
   shellDir?: string;
 }

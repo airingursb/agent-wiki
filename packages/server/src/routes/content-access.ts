@@ -16,6 +16,7 @@ import {
 } from "../content/pass.js";
 import type { PagesTable, VersionsTable } from "../db/schema.js";
 import { jsonBody } from "../http/body.js";
+import { clientIp } from "../http/client-ip.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
 import { denialError } from "../http/pages.js";
 import { FixedWindowLimiter } from "../http/rate-limit.js";
@@ -52,10 +53,6 @@ function pageNotFound(id: string) {
   return new AwikiError("not_found", `No page ${id} that you can see.`, {
     hint: "Check the id, or ask the owner to share the page with you.",
   });
-}
-
-function clientKey(c: Context): string {
-  return c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() || "local";
 }
 
 /** 10 wrong passwords per page and client per 15 minutes; one per app, shared by the API and the reader form. */
@@ -103,7 +100,7 @@ export async function unlockPage(
   const asUnlocked = { ...actor, unlocked: [...actor.unlocked, id] };
   const denial = readDenial(asUnlocked, loaded.access);
   if (denial && (denial.code === "not_found" || denial.code === "gone")) throw pageNotFound(id);
-  const key = `${id}|${clientKey(c)}`;
+  const key = `${id}|${clientIp(c, deps.config.trustProxy)}`;
   failures.check(key);
   if (!(await verifyPassword(password, loaded.page.password_hash))) {
     failures.hit(key);
