@@ -1,0 +1,52 @@
+# 14. Assets, slides, apps, PDF
+
+## 14.1 Assets (v0.4)
+
+Images, video and attachments used by pages.
+
+- Upload: `awiki asset put chart.png --page <page> [--alt "…"]` → `POST /assets` (multipart, ≤ 50 MiB initial) → `{ id: "ast_…", url: "/assets/ast_…" }`. Bytes go to the blob store; the row records mime (sniffed, not trusted from the client), size, alt, owner, page.
+- Reference from pages as `/assets/ast_…`. When serving content (§8.3) these become `assets/ast_…` under the pass path; the content origin serves an asset only if it belongs to the page in the pass (or to no page and is owned by the page owner).
+- **Inline image extraction**: `awiki publish` replaces `data:` URIs larger than 64 KiB in `<img src>` and CSS `url()` with uploaded assets, so page bodies stay small and images are cacheable (`--keep-inline-images` to skip).
+- Delete: soft; refused while the live version references it (`conflict`, `details.referenced_by`).
+- Quotas: per user and per space (initial: 1 GiB / 5 GiB), D18.
+- Reading back: `awiki asset get <ast_> -o file`, or `--from <page>` to fetch all assets a page references plus a `manifest.json`.
+
+## 14.2 Mermaid and code (v0.4)
+
+Pages may contain `<pre class="mermaid">` or `<div data-awiki-mermaid>`; the server renders them to inline SVG at publish time (in a worker with a Mermaid build; no browser needed for most diagrams), keeping the source in a `<details>` block. Readers never see raw diagram source by accident; agents still get the source in the rendition.
+
+## 14.3 Slides (v0.4)
+
+Detected by `isSlideDeck` (≥ 2 top-level `section.slide`). The reader adds a presenter bar: full-screen, overview grid, speaker view (notes from `<aside class="notes">`), per-slide links (`/p/pg_…#slide-3`). The bridge (§8.4) moves between slides by scrolling the iframe document to the n-th section and toggling a `data-awiki-present` attribute on `<html>`, so decks can style presentation mode with CSS. No framework is imposed on authors.
+
+## 14.4 Web app pages (v0.4)
+
+`awiki publish dist --app [--entry index.html] [--spa]` publishes a built directory.
+
+1. The CLI hashes every file and sends a **manifest** `{ entry, spa, files: { "index.html": { sha256, size, mime }, "assets/app-3f2a.js": … } }`.
+2. `POST /blobs:check` returns which hashes the server lacks; the CLI uploads only those (`PUT /blobs/:sha256`).
+3. Publishing the manifest (as the version body, kind `app`) is the same path as §7.3.
+
+Serving: `/c/<pass>/<path>` maps to the manifest; unknown paths fall back to `entry` when `spa` is set. The iframe sandbox and CSP are the same as HTML pages; apps cannot use cookies or `localStorage` (opaque origin), so state must go through the platform API below.
+
+**Platform API for apps** (v0.5+, D24): the bridge exposes `window.awiki` inside the iframe:
+
+```js
+const me = await awiki.user();                 // { id, handle, display_name } or null
+const db = await awiki.use("db");              // collections scoped to this page
+await db.put("votes/alice", { choice: "B" });
+```
+
+Calls go over `postMessage` to the shell, which forwards them to the API with the viewer's session. The page declares capabilities at publish (`--capabilities db,user`) and a rule file (who may read/write which collection); the server enforces rules, never the app.
+
+## 14.5 PDF export (v0.4)
+
+`awiki pdf <page>` → `POST /pages/:id/pdf { version, paper, landscape }` → job → Chromium prints the content-origin URL (with a service pass) → PDF stored as a blob, cached by `(version, options)`. Text stays selectable. Any reader can export.
+
+## 14.6 Covers (v0.4)
+
+A `cover` job screenshots the first 1200×630 of each new version (Chromium), stored as an asset and used by link previews (§8.7) and lists. Pages can override with `<meta property="og:image" content="/assets/ast_…">`.
+
+## 14.7 Headless Chromium
+
+Used for app text extraction, PDF, covers. Runs in the job worker, at most 2 concurrent pages (initial), each with a fresh incognito context, no network except the content origin and allowed external hosts, 15 s timeout. Absent Chromium, those features return `unavailable` and the rest of the server works.

@@ -2,7 +2,14 @@
 
 Working agreement for anyone (human or coding agent) changing this repository. Read it before your first change. If something here is wrong or out of date, fix it in the same PR that proves it wrong. `CLAUDE.md` is a symlink to this file; edit only this one.
 
-The product spec lives in [README.md](./README.md). This file is about how we build it.
+This file is about how we build it. What we build is in the design.
+
+## Read before you start
+
+1. [README.md](./README.md): what the product does, from a user's point of view.
+2. [docs/design/](./docs/design/): the design, one section per file with fixed numbers (cite as "§7.4"). Read the section for the area you are changing.
+3. [docs/DECISIONS.md](./docs/DECISIONS.md): choices to confirm or already decided (cite as "D13"). A **decided** entry wins over a design section it contradicts.
+4. Contract files, once they exist: `api/openapi.yaml`, `packages/server/migrations/`, `docs/errors.md`, `packages/core/src/permissions.ts`. They win over the design for what they cover.
 
 ## What this project is
 
@@ -18,7 +25,7 @@ packages/
   cli/       The `awiki` binary. Thin: parses args, calls the API client, formats output.
   mcp/       MCP server that maps tools 1:1 onto CLI operations.
   skills/    Agent guides installed by `awiki setup skills` (SKILL.md + references).
-docs/        Design notes and ADRs (docs/adr/NNNN-title.md).
+docs/        design/ (the design), DECISIONS.md, errors.md, acceptance.md, adr/ (later decisions).
 ```
 
 Dependency direction: `cli`, `mcp`, `server`, `reader` → `core`. Nothing depends on `cli`; only `cli` may import `server`, lazily, to implement `awiki server`. `core` never imports Node-only or browser-only APIs.
@@ -164,4 +171,4 @@ Only claim it if all three are clear. **If someone has already done part of it, 
 
 ## When unsure
 
-Check the README for intended behaviour. If the README and the code disagree, the README is the spec until an ADR in `docs/adr/` says otherwise. For design questions, write a short ADR instead of deciding in code.
+Check the design section for intended behaviour. If the design and the code disagree, the design is the spec until a decided entry in `docs/DECISIONS.md` (or an ADR in `docs/adr/`) says otherwise. When behaviour has to differ from the design, change the design section, or add a DECISIONS entry, in the same PR. For open design questions, add an entry to DECISIONS (with a recommendation) or `docs/design/23-open-questions.md` instead of deciding in code.

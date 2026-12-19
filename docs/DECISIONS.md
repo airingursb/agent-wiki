@@ -1,0 +1,185 @@
+# Decisions to confirm
+
+Choices the design (`docs/design/`) makes that are not obvious, that differ from the README or from merged code, or that the contract files (#4, #5, #6) depend on. Each has a **recommendation** and why. Maintainers go through them: agree → the contract files follow the recommendation; disagree → change it here and in the design section in the same PR.
+
+Status: **proposed** for all entries below until the `contract` PR that adopts them merges. Mark an entry **decided** (with the PR number) when it does.
+
+Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_init.sql`, `docs/errors.md`, `packages/core/src/permissions.ts`.
+
+---
+
+## Identity and naming
+
+### D1. More id prefixes
+
+- Context: `core/ids.ts` (#16) has `pg v cm ast sp fd ho tk`. The schema also needs users, sessions, share links, access requests, events, webhooks, jobs, and request ids.
+- **Recommendation**: add `usr_`, `ses_`, `sl_`, `ar_`, `ev_`, `wh_`, `job_`, `req_`. Same 12-char body.
+- Why: one generator, one validator, ids self-describe in logs and errors. `usr_` rather than `u_` so it reads clearly next to handles.
+- Code change: `ID_PREFIXES` in `core/ids.ts`.
+
+### D2. Personal space name = user handle
+
+- **Recommendation**: every user gets a personal space whose `name` is their handle; spaces and handles share one namespace (a team space can't be called `alice` if a user `alice` exists, and vice versa). Handles and space names use the slug rule (`[a-z0-9]` + inner hyphens, 1–64).
+- Why: `awiki://alice/q4-report` reads naturally; no `~` or `u/` prefix to explain; default publish target needs no flag.
+- Also decide: whether renaming a handle renames the personal space (recommended: yes, old name becomes a space alias).
+
+## Errors and API
+
+### D3. Error shape and codes
+
+- Context: merged `core/errors.ts` has `{ code, message, hint, details? }` and six codes. hum's experience: agents act fastest on a list of exact next commands.
+- **Recommendation**:
+  - Keep lower-case `snake_case` codes (already merged).
+  - Add `next: string[]` (commands to copy, placeholders filled in), `request_id`, `retryable: boolean`. Keep `hint` (one sentence for people).
+  - Codes for v0.1: `invalid_argument`, `unauthenticated`, `forbidden`, `not_found`, `gone`, `conflict`, `payload_too_large`, `idempotency_key_reused`, `rate_limited`, `unavailable`, `internal`. Full table in `docs/errors.md`.
+- Why: `gone` lets owners see a restore hint for deleted pages (§12.9); `payload_too_large` and `rate_limited` are distinct actions for agents; `retryable` lets clients retry without hardcoding codes.
+- Code change: `AwikiError` gets `next` and `retryable` options; `ERROR_STATUS` grows.
+
+### D4. Idempotency keys kept 7 days
+
+- **Recommendation**: 7 days, keyed by `(actor, key)`, body hash checked; mismatched body → `422 idempotency_key_reused`.
+- Why: agents retry within minutes; a week covers paused sessions resumed later; the conflict rule (base version) is the real protection against duplicates after expiry, so longer retention buys little.
+
+### D12. No symbolic version names
+
+- **Recommendation**: only `@N`, `@vN`, `@v_…` and "live" (no suffix). No `@latest`, `@published`, `@stable`.
+- Why: one meaning per name; responses always return the concrete version, so clients pin follow-up reads.
+
+### D13. Publishing to an aliased address
+
+- Context: after a rename, `team/old` is an alias of the page now at `team/new`.
+- **Recommendation**: creating a page at `team/old` fails with `conflict` (`details.reason = "slug_aliased"`, `next` shows the page it points to) unless `--slug old` is given explicitly, in which case the alias is removed and the new page takes the slug.
+- Why: an agent that blindly republishes a file whose binding was lost shouldn't silently hijack an address people bookmarked; an explicit choice is fine.
+
+## Storage and schema
+
+### D5. `readableWhere` next to `canRead`, proven equal by a property test
+
+- **Recommendation**: `core/permissions.ts` exports both the predicate and a Kysely expression; a property test (random actors, pages, grants, memberships in SQLite) asserts they agree. List/search code must use `readableWhere`; reviewers reject ad-hoc permission SQL.
+- Why: hard rule 6 says "one permission check" but lists need SQL; this keeps one source and makes drift a failing test.
+- Consequence: `core` depends on Kysely's types (type-only import in the predicate file, so `core` still has no runtime DB code).
+
+### D6. Kysely + plain-SQL migrations, portable subset
+
+- **Recommendation**: queries through Kysely (SQLite and Postgres dialects); migrations as `.sql` files run by a ~100-line runner; the portable subset of §6.1 (TEXT ids, INTEGER ms timestamps, INTEGER booleans, TEXT JSON, no enums/arrays); per-dialect files only for FTS/vector objects.
+- Why: typed queries without an ORM's magic; migrations reviewable as SQL; one migration set (hard rule 10).
+- Alternatives considered: Drizzle (schema in TS, but dual-dialect support is weaker), raw SQL everywhere (no types).
+
+### D14. Top-level folder name uniqueness enforced in the app
+
+- Context: `UNIQUE (space_id, parent_id, name)` doesn't catch duplicates when `parent_id IS NULL` in either engine.
+- **Recommendation**: check in the folder-create transaction; plus a partial unique index `ON folders (space_id, name) WHERE parent_id IS NULL` (both engines support it).
+
+### D27. Timestamps are integer milliseconds
+
+- **Recommendation**: every timestamp column and API field is an integer (ms since epoch, UTC). The CLI formats them for humans.
+- Why: identical in SQLite and Postgres, no timezone ambiguity, trivially sortable; JSON stays simple.
+
+### D28. Title is part of a version
+
+- **Recommendation**: `versions.title` is stored per version; changing only the title creates a new version with the same body blob; `pages.title` mirrors the live version.
+- Why: history shows title changes; the "unchanged" check is "same body, kind and title" (§7.7). Cost: one row, no extra blob.
+
+## Reader and security
+
+### D7. Reader UI in Preact + Vite
+
+- **Recommendation**: Preact (≈ 4 KB) with Vite builds for the shell and the bridge; no CSS framework.
+- Why: the shell loads on every page view; small and fast beats ecosystem size here. React-compatible API keeps contributors productive.
+
+### D8. Visitors are not "internal"
+
+- **Recommendation**: `internal` = signed-in `member` or `admin`. Visitors see only pages granted to them, pages in spaces they belong to, and `public` pages.
+- Why: deployments invite outsiders; "internal" should mean what it says. See Q1 for a possible setting later.
+
+### D9. Content origin on another site; external `https:` allowed by default
+
+- **Recommendation**:
+  - Production requires `content_url` on a different registrable domain than `public_url`; startup warns (doesn't fail) otherwise.
+  - The iframe sandbox never includes `allow-same-origin`.
+  - CSP allows `https:` sources by default (`content.external = "https"`), switchable to `"none"`.
+- Why: different site + opaque origin is defence in depth against session theft; agent-written pages commonly use CDN libraries, and blocking them by default would break most pages on day one.
+
+### D10. Passes: stateless HMAC, 10 minutes
+
+- **Recommendation**: `payload.HMAC` passes, not stored; lifetime 10 minutes; the shell refreshes before expiry; the content origin serves only the version and assets named by the pass.
+- Why: no DB lookup on content requests; revocation delay ≤ 10 minutes is acceptable for reading (writes are checked on every API call).
+
+### D11. Bridge messages never trigger writes
+
+- **Recommendation**: the shell treats every `postMessage` from the iframe as untrusted data. Messages can move the UI (scroll, highlight, show a selection popover), but a write (comment, handoff, react, share) always needs a click or keypress inside the shell's own UI.
+- Why: author scripts can forge bridge messages (§16.1 T2).
+
+### D17. Re-anchoring in the browser, not written back
+
+- **Recommendation**: the bridge re-anchors on load; results aren't saved; the server only computes a `found_in_live` hint from the rendition for the CLI.
+- Why: the browser has the real DOM; writing back re-anchored positions would compound errors across versions.
+
+### D20. No permission cache
+
+- **Recommendation**: evaluate permissions on every API request in v0.x; passes (D10) already avoid checks on content requests.
+- Why: correctness over speed until measurements say otherwise; caching permissions is a classic source of leaks after revocation.
+
+### D25. When `read` wraps content as untrusted
+
+- **Recommendation**: wrap unless every version of the page was authored by the reading actor's user. Comments are always wrapped (except the actor's own, which are still marked but not wrapped).
+- Why: an agent reading its own page doesn't need the noise; anything with another author might carry injected instructions.
+
+## Publishing and the CLI
+
+### D15. diff3 merge lives in `core`
+
+- **Recommendation**: line-based diff and diff3 in `core` (own implementation or a small dependency), used by `awiki diff`, `awiki pull` and the local review server.
+- Why: one merge behaviour everywhere; testable without I/O.
+
+### D18. Initial limits
+
+| Limit | Initial value |
+| --- | --- |
+| Page body (after asset extraction) | 10 MiB |
+| Inline image extracted to an asset | > 64 KiB |
+| Asset upload | 50 MiB |
+| App bundle | 200 MiB, 5,000 files |
+| Quota | 1 GiB per personal space, 5 GiB per team space |
+| Comment body | 10,000 chars |
+| Note | 200 chars |
+| Rate limits | 60 writes/min, 600 reads/min per actor; 10 publishes/min per page |
+| List page size | 50 default, 200 max |
+
+All configurable (`limits.*`, §18.2).
+
+### D19. Provenance privacy
+
+- **Recommendation**: by default the CLI sends `host` as a salted hash (stable per machine, not reversible), `cwd` relative to the git root (or basename), `source` relative to cwd, git remote without credentials; `--provenance full` sends raw values; `--provenance none` sends only `client` and `agent`.
+- Why: provenance is visible to page managers; raw home-directory paths and hostnames leak more than needed.
+
+### D21. Handoff targeting
+
+- **Recommendation**: a handoff targets the live version's author and, if known, the agent session that published it. That session's `watch` gets first claim; after 2 minutes unclaimed, any `watch` by the same user may claim it. Claims expire after 10 minutes without a `working` update; pending handoffs expire after 7 days.
+- Why: the authoring session has the context; but sessions end, and feedback shouldn't be stuck.
+
+### D22. Review-server notes and publishing
+
+- **Recommendation**: notes stay local by default; `awiki publish --with-review-notes` turns unresolved notes into comments on the new version (v0.3). Open: see Q5.
+
+### D26. Grants and team spaces move into v0.1
+
+- Context: the README roadmap puts grants and spaces in v0.3.
+- **Recommendation**: v0.1 includes per-page user grants and team-space creation (membership management via CLI by space admins); share links, access requests and folders stay in v0.3. Update the README roadmap in the PR that adopts this.
+- Why: without grants, the only way to share a private page is to make it internal or public, which defeats the point of private; grants are one table and three routes.
+
+## Search and later features
+
+### D16. CJK tokenisation; embeddings off by default
+
+- **Recommendation**: SQLite FTS5 with the `trigram` tokenizer for body text (works for CJK and substring search) plus `unicode61` for titles; Postgres `pg_trgm` + `tsvector('simple')`. Embeddings provider default `none`.
+- Why: many likely users write Chinese; trigram is built in and needs no extension. Semantic search is opt-in because it needs an external model.
+
+### D23. Groups later
+
+- **Recommendation**: no groups in v0.x; grants are per user. A `groups` table with plugin-provided membership (e.g. chat groups, IdP groups) comes after v0.5.
+
+### D24. App platform API after v0.4
+
+- **Recommendation**: v0.4 apps are static (no data API). The `window.awiki` data API with declared capabilities and rule files is a separate milestone after v0.5, behind a deployment flag.
+- Why: it is a small backend-as-a-service with its own security model; it shouldn't block the rest of v0.4.
