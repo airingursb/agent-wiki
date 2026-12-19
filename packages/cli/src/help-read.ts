@@ -9,9 +9,13 @@ them in an <untrusted-content> block; --json marks them as
 instructions.`;
 
 export const READ_HELP: Record<string, string> = {
-  get: `Usage: awiki get <page> [--version <n|v_…>]
+  get: `Usage: awiki get <page> [--version <n|v_…>] [--password <password>]
 
 Shows a page's metadata and one version (the live one by default).
+
+  --password <pw>  Unlock a password-protected page. The unlock (not the
+                   password) is kept for 24 hours, so read, content, diff,
+                   versions and pull work on that page afterwards.
 
 ${PAGE}
 
@@ -19,6 +23,7 @@ Examples:
   awiki get pg_7f3k2m9qx0ab --json
   awiki get awiki://team/q4-report@3
   awiki get ./report.html
+  awiki get pg_7f3k2m9qx0ab --password "$PAGE_PASSWORD"
 
 ${UNTRUSTED}
 `,

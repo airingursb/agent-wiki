@@ -3,6 +3,7 @@ import type { Page } from "./api-types.js";
 import { type Binding, bindingKey, getBinding } from "./bindings.js";
 import type { ApiClient } from "./client.js";
 import { type Ctx, clientFor, serverFor } from "./context.js";
+import { storedUnlock, unlock } from "./unlocks.js";
 
 /** A page named on the command line, resolved to a server and id (hard rule 3). */
 export interface PageTarget {
@@ -21,6 +22,22 @@ export interface PageTarget {
  * `core/selector.ts`. Addresses go through `GET /resolve`, so aliases work.
  */
 export async function resolvePage(
+  ctx: Ctx,
+  ref: string | undefined,
+  serverFlag: string | undefined,
+  password?: string,
+): Promise<PageTarget> {
+  const target = await resolveRef(ctx, ref, serverFlag);
+  // Password pages: trade --password for an unlock token, else reuse a stored one.
+  const token =
+    password !== undefined
+      ? await unlock(ctx.paths, target.client, target.page, password, ctx.io.now())
+      : await storedUnlock(ctx.paths, target.server, target.page, ctx.io.now());
+  if (token) target.client.unlockTokens.push(token);
+  return target;
+}
+
+async function resolveRef(
   ctx: Ctx,
   ref: string | undefined,
   serverFlag: string | undefined,

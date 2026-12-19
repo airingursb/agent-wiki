@@ -38,10 +38,15 @@ function positiveInt(raw: string | undefined, name: string, max: number): number
 
 // get ----------------------------------------------------------------------------
 
-export const GET_FLAGS = { version: "string" } as const;
+export const GET_FLAGS = { version: "string", password: "string" } as const;
 
 export async function get(ctx: Ctx, args: ParsedArgs): Promise<Output> {
-  const t = await resolvePage(ctx, args.positionals[0], stringFlag(args, "server"));
+  const t = await resolvePage(
+    ctx,
+    args.positionals[0],
+    stringFlag(args, "server"),
+    stringFlag(args, "password"),
+  );
   const res = await t.client.request<{ page: Page; version: Version }>("GET", `/pages/${t.page}`, {
     query: { version: versionQuery(t, stringFlag(args, "version")) },
   });

@@ -70,6 +70,9 @@ export class ApiClient {
     this.options = options;
   }
 
+  /** Unlock tokens for password pages, sent as `X-Awiki-Unlock` (see unlocks.ts). */
+  unlockTokens: string[] = [];
+
   get hasToken(): boolean {
     return this.options.token !== null;
   }
@@ -94,6 +97,7 @@ export class ApiClient {
       "user-agent": this.options.userAgent,
     };
     if (this.options.token) headers.authorization = `Bearer ${this.options.token}`;
+    if (this.unlockTokens.length) headers["x-awiki-unlock"] = this.unlockTokens.join(",");
     if (req.body !== undefined) headers["content-type"] = "application/json";
     if (req.idempotent) headers["idempotency-key"] = randomUUID();
     const init: RequestInit = { method, headers };

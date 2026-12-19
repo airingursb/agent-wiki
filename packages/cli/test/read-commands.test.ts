@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -208,6 +208,39 @@ describe("read commands against the real server", () => {
     const denied = await b.r("get", pub.page.id, "--json");
     expect(denied.code).toBe(5);
     expect(JSON.parse(denied.stderr).error.code).toBe("not_found");
+  });
+
+  it("get --password unlocks a password page and keeps the unlock, not the password", async () => {
+    const a = await cli("alice");
+    const b = await cli("bob");
+    await writeFile(a.file("locked.md"), "# Locked\n\nsecret body\n");
+    const pub = await a.j("publish", "locked.md");
+    const id = pub.page.id as string;
+    const patch = await call(`/api/v1/pages/${id}`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${await tokenFor("alice")}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ visibility: "password", password: "open sesame" }),
+    });
+    expect(patch.status).toBe(200);
+
+    const locked = await b.r("read", id, "--json");
+    expect(locked.code).toBe(4);
+    expect(JSON.parse(locked.stderr).error.details.reason).toBe("password_required");
+    const wrong = await b.r("get", id, "--password", "nope", "--json");
+    expect(wrong.code).toBe(4);
+
+    expect((await b.j("get", id, "--password", "open sesame")).page.id).toBe(id);
+    // Later commands reuse the stored unlock without the password.
+    expect((await b.j("read", id)).markdown.text).toContain("secret body");
+    const stored = join(b.home, "state", "awiki", "unlocks.json");
+    expect((await stat(stored)).mode & 0o777).toBe(0o600);
+    expect(await readFile(stored, "utf8")).not.toContain("open sesame");
+    // The unlock lasts 24 hours; after that the page asks for the password again.
+    clock.t += 24 * 60 * 60 * 1000 + 1;
+    expect((await b.r("read", id)).code).toBe(4);
   });
 
   it("refuses unbound files and bad flags with usage errors", async () => {
