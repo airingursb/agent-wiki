@@ -1,4 +1,5 @@
 import { VERSION } from "@awiki/core";
+import { MANAGE_HELP } from "./help-manage.js";
 import { READ_HELP } from "./help-read.js";
 
 export const MAIN_HELP = `awiki ${VERSION}: publish pages for humans to review
@@ -19,6 +20,10 @@ Commands:
   diff <page>        Diff two versions
   list               List pages you can read
   resolve <page>     Turn any page reference into its id, address and URL
+  share <page>       Change visibility, password or link editing
+  grant <page> <u>   Give someone read or edit access (ungrant removes it)
+  mv <page>          Rename a page or move it to another space
+  delete <page>      Move a page to the trash (--yes); restore <page> brings it back
 
 More commands land milestone by milestone; see the README roadmap.
 
@@ -33,6 +38,7 @@ Environment: AWIKI_URL, AWIKI_TOKEN, AWIKI_AGENT_SESSION, XDG_CONFIG_HOME, XDG_S
 
 export const COMMAND_HELP: Record<string, string> = {
   ...READ_HELP,
+  ...MANAGE_HELP,
   login: `Usage: awiki login <url> [--token <token>] [--scopes <list>] [--no-browser]
 
 Signs in and makes <url> the default server.
