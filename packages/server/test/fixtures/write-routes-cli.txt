@@ -1,0 +1,18 @@
+# Hard rule 1 (AGENTS.md): every write route a person can use has an `awiki` command.
+# One line per route: METHOD PATH -> command. `test/write-routes-cli.test.ts` checks
+# that every non-GET route the app registers is listed here, and nothing else.
+POST /api/v1/auth/login -> awiki login --token (password login is the browser's; the CLI uses the device flow)
+POST /api/v1/auth/logout -> awiki logout
+POST /api/v1/auth/cli/start -> awiki login <url>
+POST /api/v1/auth/cli/poll -> awiki login <url>
+POST /api/v1/tokens -> awiki token create
+DELETE /api/v1/tokens/:token_id -> awiki token revoke <tk_>
+POST /api/v1/pages -> awiki publish <file>
+POST /api/v1/pages/:page_id/versions -> awiki publish <file> (bound) / awiki publish --stdin --page <page>
+PATCH /api/v1/pages/:page_id -> awiki share <page> · awiki mv <page> · awiki display <page>
+DELETE /api/v1/pages/:page_id -> awiki delete <page> --yes
+POST /api/v1/pages/:page_id/restore -> awiki restore <page>
+PUT /api/v1/pages/:page_id/grants/:user -> awiki grant <page> <user> --scope read|edit
+DELETE /api/v1/pages/:page_id/grants/:user -> awiki ungrant <page> <user>
+POST /login -> awiki login <url> (browser form behind the device flow)
+POST /login/cli -> awiki login <url> (approval form for the device flow)

@@ -5,8 +5,11 @@ import { ANONYMOUS, authMiddleware } from "./http/auth.js";
 import type { AppDeps, AppEnv } from "./http/env.js";
 import { loginLimiter } from "./http/login-limiter.js";
 import { authRoutes } from "./routes/auth.js";
+import { grantRoutes } from "./routes/grants.js";
 import { loginPages } from "./routes/login-pages.js";
+import { pageRoutes } from "./routes/pages.js";
 import { tokenRoutes } from "./routes/tokens.js";
+import { versionRoutes } from "./routes/versions.js";
 
 export type { AppDeps, AppEnv, Auth } from "./http/env.js";
 
@@ -30,6 +33,9 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     const failures = loginLimiter(deps.clock);
     authRoutes(app, deps, failures);
     tokenRoutes(app, deps);
+    pageRoutes(app, deps);
+    versionRoutes(app, deps);
+    grantRoutes(app, deps);
     loginPages(app, deps, failures);
   }
   app.notFound((c) =>
