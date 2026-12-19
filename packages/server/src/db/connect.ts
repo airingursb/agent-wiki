@@ -25,6 +25,8 @@ export interface Db {
   schema: string | null;
   /** Postgres URL for a direct (non-pooled) connection, used for migrations and LISTEN. */
   directUrl: string | null;
+  /** node-postgres options for a direct connection to `directUrl` (TLS settings included). */
+  directConfig?: pg.ClientConfig;
 }
 
 /** Opens a SQLite file, or `:memory:`. */
@@ -74,6 +76,22 @@ export interface PostgresOptions {
   directUrl?: string;
   /** Pool size. Default 10. */
   max?: number;
+  /**
+   * PEM of the CA that signs the server's certificate (Supabase's root CA, for
+   * one). When set, TLS is required and verified against it, and any `ssl*`
+   * parameters in the URLs are dropped because node-postgres lets them win.
+   */
+  ca?: string;
+}
+
+/** Connection options for one URL: as is, or with TLS verified against `ca`. */
+export function pgConnection(url: string, ca?: string): pg.ClientConfig {
+  if (!ca) return { connectionString: url };
+  const u = new URL(url);
+  for (const k of [...u.searchParams.keys()]) {
+    if (k === "ssl" || k.startsWith("ssl") || k === "uselibpqcompat") u.searchParams.delete(k);
+  }
+  return { connectionString: u.toString(), ssl: { ca, rejectUnauthorized: true } };
 }
 
 const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
@@ -82,7 +100,7 @@ export function openPostgres(options: PostgresOptions): Db {
   const schema = options.schema ?? "awiki";
   if (!SCHEMA_NAME.test(schema)) throw new Error(`invalid Postgres schema name: ${schema}`);
   const pool = new pg.Pool({
-    connectionString: options.url,
+    ...pgConnection(options.url, options.ca),
     max: options.max ?? 10,
     types: { getTypeParser: pgTypeParser },
   });
@@ -92,6 +110,7 @@ export function openPostgres(options: PostgresOptions): Db {
     kysely: base.withSchema(schema),
     schema,
     directUrl: options.directUrl ?? options.url,
+    directConfig: pgConnection(options.directUrl ?? options.url, options.ca),
     async execScript(sql) {
       await pool.query(sql);
     },

@@ -95,7 +95,7 @@ async function migratePostgres(
 ): Promise<string[]> {
   const schema = db.schema as string;
   const client = new pg.Client({
-    connectionString: db.directUrl as string,
+    ...(db.directConfig ?? { connectionString: db.directUrl as string }),
     types: { getTypeParser: pgTypeParser },
   });
   await client.connect();

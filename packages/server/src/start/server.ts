@@ -116,6 +116,7 @@ export async function startServer(
         url: start.databaseUrl,
         schema: start.databaseSchema,
         ...(start.databaseDirectUrl ? { directUrl: start.databaseDirectUrl } : {}),
+        ...(start.databaseCa ? { ca: start.databaseCa } : {}),
       })
     : openSqlite(join(start.dataDir, "awiki.sqlite"));
   const opened: ServerType[] = [];
