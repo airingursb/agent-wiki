@@ -12,7 +12,7 @@ info:
 
     - JSON in and out, field names `snake_case`.
     - Timestamps are integers: milliseconds since the Unix epoch, UTC (D27).
-    - Ids are prefixed and opaque (`pg_`, `v_`, `usr_`, `sp_`, `tk_`, `req_`, …; §5.2, D1).
+    - Ids are prefixed and opaque (`pg_`, `v_`, `usr_`, `sp_`, `tk_`, `ses_`, `inv_`, `req_`, …; §5.2, D1).
     - Lists take `limit` (default 50, max 200, D18) and an opaque `cursor`, and
       return `{ items, next_cursor }`. Lists are filtered by permission before
       pagination, so counts never reveal unreadable pages (hard rule 6).
@@ -38,6 +38,8 @@ tags:
     description: Liveness and readiness.
   - name: auth
     description: Sign-in, CLI login, the current actor and API tokens (§12.6, §12.7).
+  - name: accounts
+    description: Profile, password, signed-in browsers and invites (§12.7, D30).
   - name: spaces
     description: Personal and team spaces (§12.3, D2, D26).
   - name: pages
@@ -331,6 +333,314 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ───────────────────────────── accounts (D30) ─────────────────────────────
+  /me/profile:
+    patch:
+      tags: [accounts]
+      operationId: updateProfile
+      summary: Change my display name
+      description: CLI `awiki profile set --name <name>`. The handle never changes (it is the personal space's name and part of page addresses, D2).
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name]
+              additionalProperties: false
+              properties:
+                display_name: { $ref: "#/components/schemas/DisplayName" }
+      responses:
+        "200":
+          description: The updated actor.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeUser" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /me/password:
+    put:
+      tags: [accounts]
+      operationId: changePassword
+      summary: Change my password
+      description: |
+        Needs the current password, whatever the caller signed in with. On success every
+        other browser session of this user ends; the calling session (if any) and API
+        tokens stay. A wrong current password is `400 invalid_argument` with
+        `details: { field: "current_password", reason: "wrong" }` and counts toward the
+        sign-in rate limit. Users without a password (OIDC-only, v0.5) get
+        `400 invalid_argument`, `reason: "no_password"`.
+        CLI `awiki password` (prompts on a TTY; otherwise reads the current and the new
+        password as two lines on stdin).
+      security: [{ bearer: [] }, { session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              additionalProperties: false
+              properties:
+                current_password: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
+                new_password: { $ref: "#/components/schemas/AccountPassword" }
+      responses:
+        "204":
+          description: Changed; other browser sessions ended.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /me/sessions:
+    get:
+      tags: [accounts]
+      operationId: listSessions
+      summary: List my signed-in browsers
+      description: Unexpired sessions, most recently used first. Needs a session, or a token with the `tokens` scope. CLI `awiki sessions ls`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: My sessions.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/Session" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [accounts]
+      operationId: endOtherSessions
+      summary: Sign out every other browser
+      description: Ends all my sessions except the calling one. Same auth as the list. CLI `awiki sessions revoke --all`.
+      security: [{ bearer: [] }, { session: [] }]
+      responses:
+        "200":
+          description: How many sessions ended.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ended]
+                properties:
+                  ended: { type: integer, minimum: 0 }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /me/sessions/{session_id}:
+    delete:
+      tags: [accounts]
+      operationId: endSession
+      summary: Sign out one browser
+      description: |
+        Ends one of my sessions; someone else's session id is `404`. Ending the calling
+        session is the same as `POST /auth/logout`. Ending an already ended session
+        succeeds. CLI `awiki sessions revoke <ses_>`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/SessionId" }
+      responses:
+        "204":
+          description: Ended.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /invites:
+    get:
+      tags: [accounts]
+      operationId: listInvites
+      summary: List invites
+      description: |
+        Deployment admins only (role `admin`; a token also needs the `admin` scope).
+        Newest first, used, expired and revoked ones included. Secrets are never
+        returned. CLI `awiki invite ls`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Invites.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/Invite" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+    post:
+      tags: [accounts]
+      operationId: createInvite
+      summary: Create an invite link
+      description: |
+        Deployment admins only. The link (`<public_url>/invite#<code>`) and its code are
+        in the response and never shown again; the code sits in the URL fragment so it
+        never reaches server logs. CLI `awiki invite create [--role member] [--expires 7d] [--note …]`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                role: { $ref: "#/components/schemas/Role", default: member }
+                expires_in_days: { type: integer, minimum: 1, maximum: 30, default: 7 }
+                note:
+                  {
+                    type: string,
+                    maxLength: 200,
+                    description: Who it is for. Admins see it; the invitee doesn't.,
+                  }
+      responses:
+        "201":
+          description: Created.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invite, code, url]
+                properties:
+                  invite: { $ref: "#/components/schemas/Invite" }
+                  code: { $ref: "#/components/schemas/InviteCode" }
+                  url:
+                    {
+                      type: string,
+                      format: uri,
+                      examples: ["https://wiki.example.com/invite#3q2a"],
+                    }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /invites/{invite_id}:
+    delete:
+      tags: [accounts]
+      operationId: revokeInvite
+      summary: Revoke an unused invite
+      description: Deployment admins only. Revoking a used, expired or already revoked invite succeeds and changes nothing. CLI `awiki invite revoke <inv_>`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - name: invite_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/InviteId" }
+      responses:
+        "204":
+          description: Revoked.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /invites/check:
+    post:
+      tags: [accounts]
+      operationId: checkInvite
+      summary: Look up an invite by its code
+      description: |
+        No auth. For the "Join agent-wiki" page before the form is filled in. An unknown,
+        used, expired or revoked code is the same `404`, so the answer never says which.
+        Rate-limited per client like sign-in. The code goes in the body, not the URL.
+      security: [{}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code: { $ref: "#/components/schemas/InviteCode" }
+      responses:
+        "200":
+          description: The invite is usable.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitePreview" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /invites/accept:
+    post:
+      tags: [accounts]
+      operationId: acceptInvite
+      summary: Create an account from an invite
+      description: |
+        No auth. Creates the user with the invite's role and their personal space, marks
+        the invite used, and (for browsers, when the request has a same-origin `Origin`)
+        signs them in with a session cookie. Same `404` rules and rate limit as
+        `/invites/check`. A handle that is taken, by a user or by a team space (handles
+        and space names share one namespace, D2), is `409 conflict` with
+        `reason: "handle_taken"`. CLI `awiki invite accept <url> --handle <h> --name <n>`
+        (password as in `awiki password`), then `awiki login`.
+      security: [{}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, handle, display_name, password]
+              additionalProperties: false
+              properties:
+                code: { $ref: "#/components/schemas/InviteCode" }
+                handle: { $ref: "#/components/schemas/Handle" }
+                display_name: { $ref: "#/components/schemas/DisplayName" }
+                password: { $ref: "#/components/schemas/AccountPassword" }
+      responses:
+        "201":
+          description: Account created.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeUser" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Internal" }
 
   # ───────────────────────────── spaces ─────────────────────────────
@@ -1313,7 +1623,8 @@ components:
         reason:
           {
             type: string,
-            enum: [stale_base, slug_taken, slug_aliased, referenced, owned, last_admin],
+            enum:
+              [stale_base, slug_taken, slug_aliased, referenced, owned, last_admin, handle_taken],
           }
         base: { $ref: "#/components/schemas/VersionRef" }
         live:
@@ -1460,6 +1771,59 @@ components:
         expires_at: { $ref: "#/components/schemas/TimestampOrNull" }
         last_used_at: { $ref: "#/components/schemas/TimestampOrNull" }
         revoked_at: { $ref: "#/components/schemas/TimestampOrNull" }
+
+    # ── accounts (D30) ──
+    SessionId: { type: string, pattern: "^ses_[0-9a-hjkmnp-tv-z]{12}$" }
+    InviteId: { type: string, pattern: "^inv_[0-9a-hjkmnp-tv-z]{12}$" }
+    InviteCode:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{43}$"
+      description: 32 random bytes, base64url. Stored only as its sha256.
+    DisplayName: { type: string, minLength: 1, maxLength: 200 }
+    AccountPassword:
+      type: string
+      minLength: 12
+      maxLength: 1024
+      writeOnly: true
+      description: Account password; at least 12 characters (D30).
+    Session:
+      type: object
+      required: [id, user_agent, created_at, last_seen_at, expires_at, current]
+      properties:
+        id: { $ref: "#/components/schemas/SessionId" }
+        user_agent:
+          { type: [string, "null"], description: "As sent at sign-in, cut to 500 characters." }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        last_seen_at: { $ref: "#/components/schemas/TimestampOrNull" }
+        expires_at: { $ref: "#/components/schemas/Timestamp" }
+        current: { type: boolean, description: "`true` for the session making this request." }
+    Invite:
+      type: object
+      required:
+        [id, role, note, created_by, created_at, expires_at, used_by, used_at, revoked_at, state]
+      properties:
+        id: { $ref: "#/components/schemas/InviteId" }
+        role: { $ref: "#/components/schemas/Role" }
+        note: { type: [string, "null"] }
+        created_by: { $ref: "#/components/schemas/UserRef" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        expires_at: { $ref: "#/components/schemas/Timestamp" }
+        used_by: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        used_at: { $ref: "#/components/schemas/TimestampOrNull" }
+        revoked_at: { $ref: "#/components/schemas/TimestampOrNull" }
+        state: { type: string, enum: [open, used, expired, revoked] }
+    InvitePreview:
+      type: object
+      required: [role, invited_by, expires_at]
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+        invited_by:
+          type: object
+          required: [handle, display_name]
+          properties:
+            handle: { $ref: "#/components/schemas/Handle" }
+            display_name: { type: string }
+        expires_at: { $ref: "#/components/schemas/Timestamp" }
 
     # ── spaces ──
     Space:

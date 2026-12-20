@@ -119,6 +119,12 @@ The contract is `packages/core/src/permissions.ts` and `permissions-sql.ts` (#6)
 
 Sessions: random 32-byte secret in an `HttpOnly; Secure; SameSite=Lax` cookie; sha256 stored; 30-day sliding expiry. State-changing browser requests need the session cookie **and** a same-origin `Origin` header (CSRF, §16.3).
 
+Accounts (D30, v0.1):
+
+- New people join through an admin's single-use invite link (`/invite#<code>`, 1–30 days, a role). They pick their handle, name and password; the handle never changes.
+- Account passwords are at least 12 characters. Changing one needs the current password and ends every other browser session.
+- People can list their signed-in browsers (`last_seen_at`) and end one or all but the current one. Tokens are managed separately (§12.6).
+
 ## 12.8 Folders
 
 Folders organise pages without changing who can see them. A folder belongs to a space; a page can be in folders of any space the adder can write to, as long as the adder can read the page. Personal folders (in one's personal space) work like private labels. Listing a folder shows only pages the viewer can read. Max depth 3, names ≤ 24 chars.

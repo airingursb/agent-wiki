@@ -55,6 +55,10 @@ Every write accepts `Idempotency-Key: <1–128 printable chars>`. The server sto
 | `POST /auth/cli/poll` | CLI polls until the user approves in the browser → token | poll token |
 | `GET /me` | Current actor, scopes | any |
 | `GET /tokens` · `POST /tokens` · `DELETE /tokens/:id` | Manage own API tokens | session or token with `tokens` scope |
+| `PATCH /me/profile` · `PUT /me/password` | Display name; password (needs the current one, ends other sessions) | any signed-in actor |
+| `GET /me/sessions` · `DELETE /me/sessions` · `DELETE /me/sessions/:id` | Signed-in browsers; end all others or one (D30) | session or token with `tokens` scope |
+| `GET /invites` · `POST /invites` · `DELETE /invites/:id` | Invite links (D30) | deployment `admin` (token: `admin` scope) |
+| `POST /invites/check` · `POST /invites/accept` | Look up an invite code; create an account from it | none (rate-limited) |
 | `GET /spaces` · `POST /spaces` · `GET /spaces/:name` | Spaces visible to me; create team space | member |
 | `POST /pages` | **Publish** a new page (§7) | `canCreateIn(space)` |
 | `POST /pages/:id/versions` | **Publish** a new version (§7) | `canEdit` |
