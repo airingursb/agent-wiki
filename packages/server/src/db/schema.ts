@@ -33,6 +33,8 @@ export interface SpacesTable {
   kind: "personal" | "team";
   owner_id: string;
   default_visibility: "private" | "internal" | "public";
+  /** A team space's picture (D35); NULL for none and always for personal spaces. */
+  avatar_sha256: string | null;
   created_at: number;
 }
 
@@ -274,7 +276,16 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "disabled_at",
     "avatar_sha256",
   ],
-  spaces: ["id", "name", "title", "kind", "owner_id", "default_visibility", "created_at"],
+  spaces: [
+    "id",
+    "name",
+    "title",
+    "kind",
+    "owner_id",
+    "default_visibility",
+    "avatar_sha256",
+    "created_at",
+  ],
   sessions: [
     "id",
     "user_id",
