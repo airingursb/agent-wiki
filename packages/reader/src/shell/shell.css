@@ -1,6 +1,7 @@
 :root {
   --awiki-bar: 48px;
-  --awiki-toc: 240px;
+  --awiki-rail: 36px;
+  --awiki-toc: 248px;
   --awiki-fg: #1d1d1f;
   --awiki-muted: #6b6b70;
   --awiki-line: #e5e5ea;
@@ -38,8 +39,11 @@ body,
   grid-template-areas: "bar" "frame";
 }
 .awiki-shell.with-toc {
-  grid-template-columns: var(--awiki-toc) 1fr;
+  grid-template-columns: var(--awiki-rail) 1fr;
   grid-template-areas: "bar bar" "toc frame";
+}
+.awiki-shell.with-toc.toc-pinned {
+  grid-template-columns: var(--awiki-toc) 1fr;
 }
 .awiki-shell.header-none,
 .awiki-shell.header-float {
@@ -90,45 +94,175 @@ body,
   border-radius: 999px;
   color: var(--awiki-muted);
 }
+/* TOC (§8.2): a rail of ticks that opens into a list, or a pinned column. */
 .awiki-toc {
   grid-area: toc;
-  overflow: auto;
-  padding: 12px 8px;
-  border-right: 1px solid var(--awiki-line);
+  position: relative;
+  z-index: 2;
+  min-height: 0;
 }
-.awiki-toc ol {
+.awiki-toc-rail {
+  position: absolute;
+  inset: 0;
+}
+.awiki-toc-toggle {
+  all: unset;
+  position: absolute;
+  top: 8px;
+  left: 6px;
+  width: 24px;
+  height: 16px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.awiki-toc-toggle:focus-visible {
+  outline: 2px solid var(--awiki-accent);
+}
+.awiki-toc-ticks {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 6px 0;
+  position: absolute;
+  top: 28px;
+  left: 0;
+  width: var(--awiki-rail);
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
 }
-.awiki-toc button {
+.awiki-toc-ticks li {
+  height: 12px;
+  display: flex;
+  align-items: center;
+  padding-left: 12px;
+}
+.awiki-toc-tick {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--awiki-muted) 55%, transparent);
+  transition:
+    width 0.12s ease,
+    background-color 0.12s ease;
+}
+.awiki-toc-ticks .active .awiki-toc-tick {
+  background: var(--awiki-accent);
+}
+.awiki-toc-panel {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--awiki-bg);
+}
+.awiki-toc-panel[hidden] {
+  display: none;
+}
+.toc-open .awiki-toc-panel {
+  position: absolute;
+  top: 12px;
+  left: calc(var(--awiki-rail) + 4px);
+  width: 268px;
+  max-height: min(560px, calc(100% - 24px));
+  border: 1px solid var(--awiki-line);
+  border-radius: 10px;
+  box-shadow:
+    0 8px 24px rgb(0 0 0 / 14%),
+    0 1px 3px rgb(0 0 0 / 8%);
+  animation: awiki-toc-in 0.14s ease-out;
+}
+.toc-pinned .awiki-toc-panel {
+  height: 100%;
+  border-right: 1px solid var(--awiki-line);
+}
+@keyframes awiki-toc-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+.awiki-toc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 4px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--awiki-muted);
+}
+.awiki-toc-head span {
+  flex: 1;
+}
+.awiki-toc-pin {
+  all: unset;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--awiki-muted);
+}
+.awiki-toc-pin[aria-pressed="true"] {
+  color: var(--awiki-accent);
+  background: color-mix(in srgb, var(--awiki-accent) 12%, transparent);
+}
+.awiki-toc-pin:hover,
+.awiki-toc-pin:focus-visible {
+  color: var(--awiki-fg);
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--awiki-accent) 50%, transparent);
+}
+.awiki-toc-panel ol {
+  list-style: none;
+  margin: 0;
+  padding: 0 6px 10px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.awiki-toc-panel ol button {
   all: unset;
   display: block;
   width: 100%;
   box-sizing: border-box;
-  padding: 3px 8px;
+  padding: 5px 8px;
   border-radius: 6px;
   cursor: pointer;
-  color: var(--awiki-muted);
+  color: var(--awiki-fg);
   overflow-wrap: anywhere;
 }
-.awiki-toc button:hover,
-.awiki-toc button:focus-visible {
+.awiki-toc-panel ol .depth-1 button,
+.awiki-toc-panel ol .depth-2 button,
+.awiki-toc-panel ol .depth-3 button {
+  color: var(--awiki-muted);
+}
+.awiki-toc-panel ol button:hover,
+.awiki-toc-panel ol button:focus-visible {
   background: color-mix(in srgb, var(--awiki-accent) 10%, transparent);
   color: var(--awiki-fg);
 }
-.awiki-toc .active button {
+.awiki-toc-panel ol .active button {
   color: var(--awiki-accent);
   font-weight: 600;
+  background: color-mix(in srgb, var(--awiki-accent) 12%, transparent);
 }
-.awiki-toc .depth-1 button {
-  padding-left: 20px;
+.awiki-toc-panel ol .depth-1 button {
+  padding-left: 22px;
 }
-.awiki-toc .depth-2 button {
-  padding-left: 32px;
+.awiki-toc-panel ol .depth-2 button {
+  padding-left: 34px;
 }
-.awiki-toc .depth-3 button {
-  padding-left: 44px;
+.awiki-toc-panel ol .depth-3 button {
+  padding-left: 46px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .awiki-toc-tick {
+    transition: none;
+  }
+  .toc-open .awiki-toc-panel {
+    animation: none;
+  }
 }
 .awiki-frame {
   grid-area: frame;
@@ -142,15 +276,8 @@ body,
   background: #fff;
 }
 @media (max-width: 720px) {
-  .awiki-shell.with-toc {
-    grid-template-columns: 1fr;
-    grid-template-areas: "bar" "frame";
-  }
-  .awiki-shell.with-toc.header-none,
-  .awiki-shell.with-toc.header-float {
-    grid-template-areas: "frame";
-  }
-  .awiki-toc {
-    display: none;
+  /* The TOC stays a rail here (Toc.tsx ignores a pinned preference). */
+  .toc-open .awiki-toc-panel {
+    width: min(268px, calc(100vw - var(--awiki-rail) - 16px));
   }
 }

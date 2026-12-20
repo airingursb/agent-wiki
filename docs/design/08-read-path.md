@@ -14,16 +14,24 @@
 ```text
 ┌─ app origin: /p/pg_…  ─────────────────────────────────────────────┐
 │ top bar: title · v4 · author · updated · visibility · share · ⋯     │
-├──────────────┬──────────────────────────────────────┬──────────────┤
-│ TOC          │ <iframe sandbox src=content origin>  │ comments     │
-│ (from page   │   page body + bridge script          │ threads,     │
-│  headings)   │                                      │ handoffs     │
-└──────────────┴──────────────────────────────────────┴──────────────┘
+├──┬───────────────────────────────────────────────────┬──────────────┤
+│▬ │ <iframe sandbox src=content origin>               │ comments     │
+│- │   page body + bridge script                       │ threads,     │
+│▬ │                                                   │ handoffs     │
+└──┴───────────────────────────────────────────────────┴──────────────┘
+ TOC rail (collapsed); opens over the page on hover, or pinned as a column
 ```
 
 The shell is a Preact app (`packages/reader`) served from the app origin. It never parses or inserts author HTML. It learns about the page (headings, selection, element boxes, height) only through `postMessage` from the bridge (§8.4).
 
 Display settings (§8.5) can hide the top bar, TOC or comments so a page looks like a standalone site.
+
+**TOC.** Built from the bridge's `headings`; the page keeps the full width by default:
+
+- **Rail (default).** A 36 px strip at the left edge with one tick per heading: top-level headings longer than nested ones, the current section longest and in the accent colour.
+- **Hover to open.** Pointer over the rail (after 60 ms) or keyboard focus opens the list as a popover over the page, without reflowing it; it closes 240 ms after the pointer leaves, or on Escape. Clicking an entry sends `scroll-to`.
+- **Scrub.** Pressing and dragging along the rail jumps from section to section (the rail is split into equal bands, one per heading) and the open list follows. The wheel over the rail scrolls the page (`scroll-by`).
+- **Pin.** A pin button docks the list as a 248 px column that pushes the page; unpinning returns to the rail. The choice is remembered per browser (`localStorage`, app origin), for every page. Below 720 px wide the TOC is always the rail and cannot be pinned.
 
 ## 8.3 Content origin and passes
 
@@ -69,6 +77,7 @@ Messages in v0.1 (`packages/reader/src/protocol.ts` is the source of truth; late
 | bridge → shell | `height` | `px` | finite, 0–10⁷ |
 | bridge → shell | `scroll` | `y` | finite, 0–10⁷ |
 | shell → bridge | `scroll-to` | `id` (a heading `id` from `headings`) | none |
+| shell → bridge | `scroll-by` | `dy` px; added in v0.1.x for the TOC rail | the bridge acts only on finite `\|dy\| ≤ 10⁴` |
 | shell → bridge | `report` | none: the bridge resends `headings` and `height` even if unchanged; the shell sends it on the iframe's `load` | none |
 
 A message that breaks any rule is dropped whole; unknown fields are dropped. Heading ids: the bridge keeps a valid author `id`, gives headings without one `id` = slug of their text, and marks headings whose `id` is invalid or duplicated with `data-awiki-heading` instead of renaming them, so author CSS and links keep working. The bridge posts to the app origin given in its `data-parent-origin` attribute; the shell must post to `*`, because the sandboxed page has an opaque origin. Neither side sends anything the page couldn't already see.

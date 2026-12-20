@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { activeHeading, DEFAULT_DISPLAY, parseDisplay, showToc, tocItems } from "../src/display.js";
+import {
+  activeHeading,
+  DEFAULT_DISPLAY,
+  parseDisplay,
+  railIndexAt,
+  showToc,
+  tickWidth,
+  tocItems,
+} from "../src/display.js";
 
 describe("parseDisplay", () => {
   it.each([
@@ -68,5 +76,28 @@ describe("activeHeading", () => {
   });
   it("is null without headings", () => {
     expect(activeHeading([], 0)).toBeNull();
+  });
+});
+
+describe("TOC rail", () => {
+  it.each([
+    [0, 120, 3, 0],
+    [39.9, 120, 3, 0],
+    [40, 120, 3, 1],
+    [119, 120, 3, 2],
+    [-50, 120, 3, 0],
+    [500, 120, 3, 2],
+    [10, 0, 3, 0],
+    [10, 120, 0, -1],
+  ])("railIndexAt(%d, %d, %d) = %d", (y, height, count, want) => {
+    expect(railIndexAt(y, height, count)).toBe(want);
+  });
+
+  it("draws top-level ticks longer than nested ones, and the current one longest", () => {
+    expect(tickWidth(0, false)).toBe(14);
+    expect(tickWidth(1, false)).toBe(8);
+    expect(tickWidth(3, false)).toBe(8);
+    expect(tickWidth(0, true)).toBe(20);
+    expect(tickWidth(2, true)).toBe(20);
   });
 });

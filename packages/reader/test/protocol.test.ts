@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { acceptMessage, LIMITS, parseBridgeMessage, shellMessage } from "../src/protocol.js";
+import {
+  acceptMessage,
+  isScrollDelta,
+  LIMITS,
+  MAX_SCROLL_STEP,
+  parseBridgeMessage,
+  shellMessage,
+} from "../src/protocol.js";
 
 const h = (over: Record<string, unknown> = {}) => ({
   id: "intro",
@@ -114,6 +121,30 @@ describe("shellMessage", () => {
       awiki: 1,
       type: "scroll-to",
       id: "numbers",
+    });
+  });
+});
+
+describe("scroll-by", () => {
+  it.each([
+    [120, true],
+    [-120, true],
+    [0, true],
+    [MAX_SCROLL_STEP, true],
+    [MAX_SCROLL_STEP + 1, false],
+    [Number.NaN, false],
+    [Number.POSITIVE_INFINITY, false],
+    ["120", false],
+    [null, false],
+  ])("isScrollDelta(%s) = %s", (v, want) => {
+    expect(isScrollDelta(v)).toBe(want);
+  });
+
+  it("is stamped with the protocol version", () => {
+    expect(shellMessage({ type: "scroll-by", dy: 40 })).toEqual({
+      awiki: 1,
+      type: "scroll-by",
+      dy: 40,
     });
   });
 });
