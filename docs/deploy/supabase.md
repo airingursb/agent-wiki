@@ -77,6 +77,33 @@ rclone sync old:awiki new:awiki        # two S3 remotes pointing at the old and 
 
 Then point the settings at the new project, and drop the old schema, role and bucket once the new deployment checks out.
 
+## Blobs on Cloudflare R2 instead of Supabase Storage
+
+The blob store speaks plain S3, so any S3-compatible bucket works. Cloudflare R2 is a good fit: its tokens can be limited to one bucket (Supabase Storage keys reach every bucket in the project), and it charges nothing for egress.
+
+1. In Cloudflare, go to **R2 → Create bucket**, name it `awiki`, and keep it private: no public access, no custom domain.
+2. Go to **R2 → Manage API tokens → Create API token**. Choose **Object Read & Write**, scope it to **the `awiki` bucket only**, then create it. The page shows a token value, an Access Key ID and a Secret Access Key:
+
+   | Shown by Cloudflare | Setting |
+   | --- | --- |
+   | Access Key ID (32 hex characters) | `AWIKI_S3_ACCESS_KEY_ID` |
+   | Secret Access Key (64 hex characters) | `AWIKI_S3_SECRET_ACCESS_KEY` |
+   | Token value | not used: that is for Cloudflare's own API, not S3 |
+
+3. Point the server at the bucket:
+
+   ```sh
+   AWIKI_BLOBS=s3://awiki
+   AWIKI_S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+   AWIKI_S3_REGION=auto
+   ```
+
+   The endpoint is the bucket's **S3 API** address without the trailing `/awiki`. `/api/v1/ready` lists the bucket, so a wrong key, endpoint or scope shows up there as a 503 right after start.
+
+Skip the Storage part of step 2 in that case. The rest of the guide doesn't change.
+
+**Switching an existing deployment.** Blobs are content-addressed, so copying them into the new store keeps every existing page readable. Copy them before restarting the server on the new store. Keys are the same in every store (`aa/bb/<sha256>`, under the URL's prefix if it has one), so you can use `rclone copy` between two S3 remotes, or upload a `disk:` store's `blobs/` files with their relative paths as keys.
+
 ## 3. Settings
 
 | Variable | Value |
