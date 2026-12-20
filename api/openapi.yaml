@@ -1280,6 +1280,12 @@ paths:
       description: |
         Filtered by `canRead` (`readableWhere`) before pagination; deleted pages are left out.
         Sorted by `updated_at` descending. CLI `awiki list`.
+
+        - `shared=true`: only pages shared with me directly (a user grant to me, §12.4), leaving
+          out pages I own. CLI `awiki list --shared`.
+        - `trash=true`: my trash instead of live pages: deleted pages I could manage
+          (`canSeeInTrash`), newest deletion first, each with `deleted_at` and `purge_at`.
+          CLI `awiki list --trash`. Signed-out callers get an empty list (D34).
       parameters:
         - name: space
           in: query
@@ -1301,6 +1307,14 @@ paths:
             Only pages in this folder (not its subfolders), D31. A folder the caller can't see
             lists nothing, like an unknown space.
           schema: { $ref: "#/components/schemas/FolderId" }
+        - name: shared
+          in: query
+          description: "`true`: only pages someone shared with me directly, not my own (D34)."
+          schema: { type: boolean }
+        - name: trash
+          in: query
+          description: "`true`: deleted pages I could restore, newest deletion first (D34)."
+          schema: { type: boolean }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
@@ -2574,6 +2588,9 @@ components:
         created_at: { $ref: "#/components/schemas/Timestamp" }
         updated_at: { $ref: "#/components/schemas/Timestamp" }
         deleted_at: { $ref: "#/components/schemas/TimestampOrNull" }
+        purge_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: "Deleted pages only, in a trash listing: when it is removed for good (§18.4)."
         permissions:
           type: object
           description: What the caller may do, from `canRead` / `canEdit` / `canManage`.

@@ -241,6 +241,16 @@ All configurable (`limits.*`, §18.2).
   - CLI: `awiki profile set --avatar <file>` / `--no-avatar`.
 - Status: **decided**.
 
+### D34. Shared with me and Trash on the page list
+
+- Context: the reviewed home design has "Shared with me" and "Trash" views. Delete and restore exist (§7.8), and `readableWhere({ includeDeleted })` already defines a trash (`canSeeInTrash`), but no route lists either.
+- **Recommendation**:
+  - Two flags on `GET /pages`, not new routes, so they combine with `space`, `kind`, `owner`, `folder` and `q` and keep one filtered, paginated query (hard rule 6).
+  - `shared=true`: pages with a user grant to the caller that the caller does not own. Pages readable through space membership or `internal` visibility are not "shared with me"; they are in the space views.
+  - `trash=true`: deleted pages only, as `canSeeInTrash` (could manage it, token can read, token's space), sorted by `deleted_at` descending. `Page.purge_at` is `deleted_at + 30 days` (§18.4), so clients don't hard-code the window. Signed-out callers get an empty list.
+  - CLI: `awiki list --shared`, `awiki list --trash`. The reader's "Move to trash" and "Restore" use the existing routes (`awiki delete`, `awiki restore`).
+- Status: **decided** (#79).
+
 ## Search and later features
 
 ### D16. CJK tokenisation; embeddings off by default
