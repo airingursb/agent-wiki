@@ -16,7 +16,7 @@ import { verifyPassword } from "../auth/password.js";
 import { appOrigin } from "../config.js";
 import { setSessionCookie } from "../http/auth.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
-import { escapeHtml, htmlPage } from "../http/html.js";
+import { escapeHtml, type HtmlPageOptions, htmlPage } from "../http/html.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { decideCliLogin, findPendingLogin } from "../store/cli-logins.js";
 import { createSession, deleteSession } from "../store/sessions.js";
@@ -32,9 +32,32 @@ const EXPIRY_CHOICES: Record<string, number | null> = {
   never: null,
 };
 
-function page(c: Context, title: string, body: string, status: 200 | 400 | 401 | 404 | 429 = 200) {
-  return htmlPage(c, title, body, status);
+function page(
+  c: Context,
+  title: string,
+  body: string,
+  status: 200 | 400 | 401 | 404 | 429 = 200,
+  options: HtmlPageOptions = {},
+) {
+  return htmlPage(c, title, body, status, options);
 }
+
+/** What each scope lets the token do, shown next to its checkbox. */
+const SCOPE_HINTS: Record<string, string> = {
+  read: "read pages",
+  write: "publish and edit",
+  comment: "comment and react",
+  share: "change who can open",
+  tokens: "manage tokens",
+  admin: "deployment admin",
+};
+
+const NOT_FOUND = (again: string) =>
+  `<h1>Login request not found</h1><p>It may have expired or already been answered.${again}</p>`;
+
+/** An error on the approval form, with a way back to it. */
+const requestError = (message: string, code: string) =>
+  `<h1>Login request</h1><p class="err" role="alert">${escapeHtml(message)}</p><p><a href="/login/cli?code=${encodeURIComponent(code)}">Back to the request</a></p>`;
 
 /** Same-site `next` paths only, so the login form can't redirect elsewhere. */
 export function safeNext(next: string | undefined): string {
@@ -45,15 +68,52 @@ export function sameOrigin(c: Context, deps: AppDeps): boolean {
   return c.req.header("Origin") === appOrigin(deps.config);
 }
 
+const WRONG_PASSWORD = "Wrong handle or password.";
+
+interface LoginFormState {
+  handle?: string;
+  error?: string;
+  status?: 401 | 429;
+}
+
+/**
+ * Why the visitor is here, from `next`. Never the page's title: someone who
+ * is sent to sign in may not be allowed to know it (hard rule 9).
+ */
+function nextNote(next: string): string {
+  if (next.startsWith("/p/"))
+    return `<p class="note">Sign in to open this page. You'll go straight back to it.</p>`;
+  if (next.startsWith("/login/cli"))
+    return `<p class="note">Sign in to approve a login from your terminal.</p>`;
+  return "";
+}
+
 /** `failures` is the app-wide sign-in limiter, shared with `/api/v1/auth/login`. */
 export function loginPages(app: Hono<AppEnv>, deps: AppDeps, failures: FixedWindowLimiter): void {
-  const loginForm = (c: Context, next: string, error?: string, status: 401 | 429 = 401) =>
-    page(
+  const agentHint = () =>
+    `<p class="hint">Signing in an agent instead? Run <code>awiki login ${escapeHtml(appOrigin(deps.config))}</code> where it works; you approve it here.</p>`;
+
+  const loginForm = (c: Context, next: string, state: LoginFormState = {}) => {
+    const wrong = state.error === WRONG_PASSWORD;
+    const banner =
+      state.error && !wrong ? `<p class="err" role="alert">${escapeHtml(state.error)}</p>` : "";
+    const signedIn = c.get("auth").user as { handle: string } | null | undefined;
+    const intro = signedIn
+      ? `<p class="note">You're signed in as <strong>@${escapeHtml(signedIn.handle)}</strong>. <a href="${escapeHtml(next)}">Continue</a>, or sign in as someone else.</p>`
+      : nextNote(next);
+    const handle = state.handle ?? "";
+    return page(
       c,
       "Sign in",
-      `<h1>Sign in</h1>${error ? `<p class="err">${escapeHtml(error)}</p>` : ""}<form method="post" action="/login"><input type="hidden" name="next" value="${escapeHtml(next)}"><label>Handle <input type="text" name="handle" autocomplete="username" required></label><label>Password <input type="password" name="password" autocomplete="current-password" required></label><p><button type="submit">Sign in</button></p></form>`,
-      error ? status : 200,
+      `<h1>Sign in</h1>${intro}${banner}<form method="post" action="/login"><input type="hidden" name="next" value="${escapeHtml(next)}">
+<label class="field">Handle <input type="text" name="handle" value="${escapeHtml(handle)}" autocomplete="username" autocapitalize="none" spellcheck="false" required${handle ? "" : " autofocus"}></label>
+<div class="field"><label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required${handle ? " autofocus" : ""}${wrong ? ' aria-invalid="true" aria-describedby="password-err"' : ""}>${wrong ? `<span class="field-err" id="password-err" role="alert">${WRONG_PASSWORD}</span>` : ""}</div>
+<button type="submit" class="btn">Sign in</button>
+<p class="hint">No account? Ask an admin for an invite link.</p></form>`,
+      state.error ? (state.status ?? 401) : 200,
+      { after: agentHint() },
     );
+  };
 
   app.get("/login", (c) => loginForm(c, safeNext(c.req.query("next"))));
 
@@ -61,20 +121,24 @@ export function loginPages(app: Hono<AppEnv>, deps: AppDeps, failures: FixedWind
     const form = await c.req.parseBody();
     const next = safeNext(typeof form.next === "string" ? form.next : undefined);
     if (!sameOrigin(c, deps))
-      return loginForm(c, next, "This form must be submitted from this site.");
+      return loginForm(c, next, { error: "This form must be submitted from this site." });
     const handle = typeof form.handle === "string" ? form.handle : "";
     const password = typeof form.password === "string" ? form.password : "";
     try {
       failures.check(handle);
     } catch {
-      return loginForm(c, next, "Too many failed attempts. Wait a few minutes and try again.", 429);
+      return loginForm(c, next, {
+        handle,
+        error: "Too many failed attempts. Wait a few minutes and try again.",
+        status: 429,
+      });
     }
     const ctx = readCtx(deps.db, deps.clock);
     const user = handle ? await getUserByHandle(ctx, handle) : undefined;
     const ok = await verifyPassword(password, user?.password_hash ?? null);
     if (!user || !ok || user.disabled_at !== null) {
       failures.hit(handle);
-      return loginForm(c, next, "Wrong handle or password.");
+      return loginForm(c, next, { handle, error: WRONG_PASSWORD });
     }
     failures.reset(handle);
     const previous = c.get("auth").session;
@@ -94,16 +158,14 @@ export function loginPages(app: Hono<AppEnv>, deps: AppDeps, failures: FixedWind
     const ctx = readCtx(deps.db, deps.clock);
     const pending = await findPendingLogin(ctx, code);
     if (!pending) {
-      return page(
-        c,
-        "Login request",
-        "<h1>Login request not found</h1><p>It may have expired or already been answered. Run <code>awiki login</code> again.</p>",
-        404,
-      );
+      return page(c, "Login request", NOT_FOUND(" Run <code>awiki login</code> again."), 404);
     }
     const spaces = await listSpacesForUser(ctx, auth.user.id);
     const scopeBoxes = TOKEN_SCOPES.filter((s) => pending.requestedScopes.includes(s))
-      .map((s) => `<label><input type="checkbox" name="scopes" value="${s}" checked> ${s}</label>`)
+      .map(
+        (s) =>
+          `<label class="check"><input type="checkbox" name="scopes" value="${s}" checked> <span>${s} <span class="muted">· ${SCOPE_HINTS[s] ?? ""}</span></span></label>`,
+      )
       .join("");
     const spaceOptions = spaces
       .map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`)
@@ -113,13 +175,13 @@ export function loginPages(app: Hono<AppEnv>, deps: AppDeps, failures: FixedWind
       "Approve CLI login",
       `<h1>Approve a CLI login</h1>
 <p>Check that your terminal shows this code:</p><p class="code">${escapeHtml(pending.code)}</p>
-<p class="muted">Client (as reported by the CLI, not verified): ${escapeHtml(pending.client ?? "unknown")}</p>
-<p>Signed in as <strong>${escapeHtml(auth.user.handle)}</strong>. Only approve a login you started yourself.</p>
+<p class="warn">Only approve a login you started yourself. The client name below comes from the CLI and is not verified: <strong>${escapeHtml(pending.client ?? "unknown")}</strong></p>
+<p class="hint">Signed in as <strong>@${escapeHtml(auth.user.handle)}</strong>. The token acts as you.</p>
 <form method="post" action="/login/cli"><input type="hidden" name="code" value="${escapeHtml(pending.code)}">
 <fieldset><legend>Scopes</legend>${scopeBoxes}</fieldset>
-<label>Limit to space <select name="space"><option value="">Any space I can access</option>${spaceOptions}</select></label>
-<label>Expires <select name="expires"><option value="90d">in 90 days</option><option value="30d">in 30 days</option><option value="365d">in a year</option><option value="never">never</option></select></label>
-<p><button type="submit" name="decision" value="approve">Approve</button><button type="submit" name="decision" value="deny">Deny</button></p></form>`,
+<label class="field">Limit to space <select name="space"><option value="">Any space I can access</option>${spaceOptions}</select></label>
+<label class="field">Expires <select name="expires"><option value="90d">in 90 days</option><option value="30d">in 30 days</option><option value="365d">in a year</option><option value="never">never</option></select></label>
+<div class="actions"><button type="submit" name="decision" value="deny" class="btn btn-secondary">Deny</button><button type="submit" name="decision" value="approve" class="btn">Approve</button></div></form>`,
     );
   });
 
@@ -142,7 +204,7 @@ export function loginPages(app: Hono<AppEnv>, deps: AppDeps, failures: FixedWind
     let spaceId: string | null = null;
     if (approve && typeof form.space === "string" && form.space !== "") {
       const space = (await listSpacesForUser(ctx, userId)).find((s) => s.name === form.space);
-      if (!space) return page(c, "Login request", `<p class="err">Unknown space.</p>`, 400);
+      if (!space) return page(c, "Login request", requestError("Unknown space.", code), 400);
       spaceId = space.id;
     }
     const expiry = EXPIRY_CHOICES[typeof form.expires === "string" ? form.expires : "90d"];
@@ -150,7 +212,7 @@ export function loginPages(app: Hono<AppEnv>, deps: AppDeps, failures: FixedWind
       return page(
         c,
         "Login request",
-        `<p class="err">Choose at least one scope and an expiry.</p>`,
+        requestError("Choose at least one scope and an expiry.", code),
         400,
       );
     }
@@ -177,23 +239,18 @@ export function loginPages(app: Hono<AppEnv>, deps: AppDeps, failures: FixedWind
       );
     } catch (err) {
       if (err instanceof AwikiError)
-        return page(c, "Login request", `<p class="err">${escapeHtml(err.message)}</p>`, 400);
+        return page(c, "Login request", requestError(err.message, code), 400);
       throw err;
     }
     if (!done) {
-      return page(
-        c,
-        "Login request",
-        "<h1>Login request not found</h1><p>It may have expired or already been answered.</p>",
-        404,
-      );
+      return page(c, "Login request", NOT_FOUND(""), 404);
     }
     return page(
       c,
       approve ? "Approved" : "Denied",
       approve
-        ? "<h1>Approved</h1><p>You can go back to your terminal.</p>"
-        : "<h1>Denied</h1><p>The CLI will not get a token.</p>",
+        ? `<h1>Approved</h1><p>You can go back to your terminal; it picks up the token by itself.</p><p class="hint">Changed your mind? Revoke it under <a href="/account#tokens">Account › Agents and tokens</a>.</p>`
+        : "<h1>Denied</h1><p>The CLI will not get a token. You can close this tab.</p>",
     );
   });
 }
