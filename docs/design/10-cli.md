@@ -16,7 +16,7 @@ awiki
 ├─ login [<url>] [--token <t>]                        [0.1]  browser approval flow, or paste a token
 ├─ logout · whoami                                    [0.1]
 ├─ token create --name <n> [--scope …] [--space …] [--expires 30d] · token ls · token revoke <tk_>   [0.1]
-├─ profile set --name <n> · password · sessions ls · sessions revoke <ses_>|--all                 [0.1]  D30
+├─ profile set [--name <n>] [--avatar <file>|--no-avatar] · password · sessions ls · sessions revoke <ses_>|--all                 [0.1]  D30
 ├─ invite create [--role member] [--expires 7d] [--note …] · invite ls · invite revoke <inv_>     [0.1]  admins, D30
 ├─ invite accept <url> --handle <h> --name <n>        [0.1]  password prompted, or two lines on stdin
 ├─ publish <file|dir> | --stdin                       [0.1]  §10.4

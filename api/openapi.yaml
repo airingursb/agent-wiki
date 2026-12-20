@@ -370,6 +370,71 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "500": { $ref: "#/components/responses/Internal" }
 
+  /me/avatar:
+    put:
+      tags: [accounts]
+      operationId: setAvatar
+      summary: Set my profile picture
+      description: |
+        The raw image as the body: PNG, JPEG or WebP, at most 1 MiB (`413` otherwise). The type
+        is checked from the bytes, not the header; anything else (SVG included) is
+        `400 invalid_argument`, `reason: "image_type"`. Browsers crop and scale to 256×256
+        before sending; the server stores what it gets. CLI `awiki profile set --avatar <file>`.
+      security: [{ bearer: [] }, { session: [] }]
+      requestBody:
+        required: true
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: The updated actor.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeUser" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [accounts]
+      operationId: removeAvatar
+      summary: Remove my profile picture
+      description: Back to initials. Removing when there is none succeeds. CLI `awiki profile set --no-avatar`.
+      security: [{ bearer: [] }, { session: [] }]
+      responses:
+        "204":
+          description: Removed.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /users/{user}/avatar:
+    get:
+      tags: [accounts]
+      operationId: getAvatar
+      summary: A user's profile picture
+      description: |
+        Signed-in users only; anonymous requests and users without a picture get `404`.
+        Served with the stored type, `X-Content-Type-Options: nosniff` and a CSP that allows
+        nothing to run. Use the `avatar_url` from `UserRef` or `Me`, which changes when the
+        picture does, so it can be cached.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/UserPath"
+      responses:
+        "200":
+          description: The image.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
   /me/password:
     put:
       tags: [accounts]
@@ -2137,6 +2202,11 @@ components:
         id: { $ref: "#/components/schemas/UserId" }
         handle: { $ref: "#/components/schemas/Handle" }
         display_name: { type: string }
+        avatar_url:
+          type: [string, "null"]
+          description: |
+            Path of the user's picture (`/api/v1/users/usr_…/avatar?v=…`), or null when they have
+            none and clients draw initials (D33). Present wherever the server knows it.
     VersionRef:
       type: object
       required: [id, number]

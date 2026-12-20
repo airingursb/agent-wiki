@@ -23,6 +23,7 @@ export interface UsersTable {
   role: "admin" | "member" | "visitor";
   created_at: number;
   disabled_at: number | null;
+  avatar_sha256: string | null;
 }
 
 export interface SpacesTable {
@@ -271,6 +272,7 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "role",
     "created_at",
     "disabled_at",
+    "avatar_sha256",
   ],
   spaces: ["id", "name", "title", "kind", "owner_id", "default_visibility", "created_at"],
   sessions: [

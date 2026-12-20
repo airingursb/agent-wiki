@@ -100,6 +100,9 @@ describe("route contract", () => {
     "DELETE /invites/{invite_id}",
     "POST /invites/check",
     "POST /invites/accept",
+    "PUT /me/avatar",
+    "DELETE /me/avatar",
+    "GET /users/{user}/avatar",
     // folders (D31)
     "GET /spaces/{space}/folders",
     "POST /spaces/{space}/folders",
