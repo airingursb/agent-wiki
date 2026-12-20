@@ -9,6 +9,7 @@ import { accountRoutes } from "./routes/accounts.js";
 import { authRoutes } from "./routes/auth.js";
 import { commentRoutes } from "./routes/comments.js";
 import { contentAccessRoutes, unlockLimiter } from "./routes/content-access.js";
+import { eventRoutes } from "./routes/events.js";
 import { folderRoutes } from "./routes/folders.js";
 import { grantRoutes } from "./routes/grants.js";
 import { inviteLimiter, inviteRoutes } from "./routes/invites.js";
@@ -60,6 +61,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     folderRoutes(app, deps);
     spaceRoutes(app, deps);
     commentRoutes(app, deps);
+    eventRoutes(app, deps);
     pageRoutes(app, deps);
     versionRoutes(app, deps);
     grantRoutes(app, deps);
