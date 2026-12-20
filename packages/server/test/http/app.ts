@@ -37,7 +37,8 @@ export function useApp(engine: Engine, config: ServerConfig = CONFIG) {
     } = {},
   ) {
     const headers: Record<string, string> = { ...o.headers };
-    if (o.body !== undefined) headers["Content-Type"] ??= "application/json";
+    if (o.body !== undefined && !(o.body instanceof Uint8Array))
+      headers["Content-Type"] ??= "application/json";
     if (o.token) headers.Authorization = `Bearer ${o.token}`;
     if (o.cookie) headers.Cookie = o.cookie;
     if (o.origin !== null && o.origin !== undefined) headers.Origin = o.origin;
@@ -47,8 +48,8 @@ export function useApp(engine: Engine, config: ServerConfig = CONFIG) {
       body:
         o.body === undefined
           ? undefined
-          : typeof o.body === "string"
-            ? o.body
+          : typeof o.body === "string" || o.body instanceof Uint8Array
+            ? (o.body as BodyInit)
             : JSON.stringify(o.body),
     });
     const text = await res.text();

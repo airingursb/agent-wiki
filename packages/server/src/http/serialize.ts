@@ -6,8 +6,19 @@ import { getPersonalSpace, getSpace } from "../store/spaces.js";
 import type { TokenInfo } from "../store/tokens.js";
 import type { Auth } from "./env.js";
 
-export function userRef(u: Pick<UsersTable, "id" | "handle" | "display_name">) {
-  return { id: u.id, handle: u.handle, display_name: u.display_name };
+/** Where a user's picture is served; the version makes it cacheable (D33). */
+export function avatarUrl(userId: string, sha256: string | null): string | null {
+  return sha256 ? `/api/v1/users/${userId}/avatar?v=${sha256.slice(0, 16)}` : null;
+}
+
+/** `UserRef`. `avatar_url` is included when the row carries `avatar_sha256`. */
+export function userRef(
+  u: Pick<UsersTable, "id" | "handle" | "display_name"> & { avatar_sha256?: string | null },
+) {
+  const ref = { id: u.id, handle: u.handle, display_name: u.display_name };
+  return u.avatar_sha256 === undefined
+    ? ref
+    : { ...ref, avatar_url: avatarUrl(u.id, u.avatar_sha256) };
 }
 
 export function spaceRef(s: Pick<SpacesTable, "id" | "name">) {

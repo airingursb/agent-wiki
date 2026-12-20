@@ -4,7 +4,12 @@
  * are rendered as text only.
  */
 export interface HomeInput {
-  me: { handle: string; display_name: string; role: "admin" | "member" | "visitor" };
+  me: {
+    handle: string;
+    display_name: string;
+    role: "admin" | "member" | "visitor";
+    avatar_url: string | null;
+  };
   spaces: { name: string; kind: "personal" | "team" }[];
 }
 
@@ -29,5 +34,6 @@ export function parseHomeInput(raw: unknown): HomeInput | null {
     const kind = sp?.kind === "personal" || sp?.kind === "team" ? sp.kind : null;
     if (spaceName && kind) spaces.push({ name: spaceName, kind });
   }
-  return { me: { handle, display_name: name, role }, spaces };
+  const avatar = typeof me?.avatar_url === "string" ? me.avatar_url.slice(0, 200) : null;
+  return { me: { handle, display_name: name, role, avatar_url: avatar }, spaces };
 }

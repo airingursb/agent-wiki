@@ -99,3 +99,22 @@ export function findUser(ctx: Ctx, ref: string) {
 export async function setPasswordHash(ctx: Ctx, userId: string, hash: string): Promise<void> {
   await ctx.q.updateTable("users").set({ password_hash: hash }).where("id", "=", userId).execute();
 }
+
+/** The display name, and the personal space's title that mirrors it. */
+export async function setDisplayName(ctx: Ctx, userId: string, name: string): Promise<void> {
+  await ctx.q.updateTable("users").set({ display_name: name }).where("id", "=", userId).execute();
+  await ctx.q
+    .updateTable("spaces")
+    .set({ title: name })
+    .where("owner_id", "=", userId)
+    .where("kind", "=", "personal")
+    .execute();
+}
+
+export async function setAvatar(ctx: Ctx, userId: string, sha256: string | null): Promise<void> {
+  await ctx.q
+    .updateTable("users")
+    .set({ avatar_sha256: sha256 })
+    .where("id", "=", userId)
+    .execute();
+}

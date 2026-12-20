@@ -11,6 +11,10 @@ Commands:
   logout             Forget the stored token (--revoke also revokes it)
   whoami             Show who you are signed in as
   token              Create, list and revoke API tokens
+  profile            Show or change your name and picture
+  password           Change your password
+  sessions           List or sign out your signed-in browsers
+  invite             Invite people (admins); accept an invite link
   publish <file>     Publish a page, or a new version of a bound file
   pull <page>        Bring a local file up to the live version (merges local edits)
   get <page>         Show a page and one of its versions
@@ -105,6 +109,49 @@ Exits 3 when not signed in.
 Examples:
   awiki whoami
   awiki whoami --json
+`,
+  profile: `Usage: awiki profile [show]
+       awiki profile set [--name <name>] [--avatar <file> | --no-avatar]
+
+Shows or changes your display name and picture. Your handle never changes.
+Pictures are .png, .jpg or .webp files up to 1 MiB; SVG is not accepted.
+
+Examples:
+  awiki profile --json
+  awiki profile set --name "Alice Chen" --avatar ./me.png --json
+`,
+  password: `Usage: awiki password
+
+Changes your account password. Asks for the current and the new password
+(12+ characters) without echoing them. Without a terminal, reads them from
+stdin, one per line. Your other browsers are signed out; tokens keep working.
+
+Example:
+  printf '%s\n%s\n' "$OLD" "$NEW" | awiki password --json
+`,
+  sessions: `Usage: awiki sessions ls
+       awiki sessions revoke <ses_…>
+       awiki sessions revoke --all
+
+Your signed-in browsers. "revoke --all" signs out every browser (this CLI uses
+a token, so it stays signed in). Needs a token with the tokens scope.
+
+Example:
+  awiki sessions ls --json
+`,
+  invite: `Usage: awiki invite create [--role member|visitor|admin] [--expires 7d] [--note <text>]
+       awiki invite ls [--limit <n>] [--cursor <cursor>]
+       awiki invite revoke <inv_…>
+       awiki invite accept <link> --handle <handle> --name <name>
+
+Admins create single-use invite links (1–30 days, default 7). The link is shown
+once. "accept" creates an account from a link someone sent you; it asks for a
+password (or reads it from stdin), then you sign in with awiki login.
+create, ls and revoke need an admin, and a token with the admin scope.
+
+Examples:
+  awiki invite create --role member --expires 7d --note "Jordan" --json
+  awiki invite accept "https://wiki.example.com/invite#…" --handle jordan --name "Jordan Lee"
 `,
   token: `Usage: awiki token create --name <name> [--scopes <list>] [--space <space>] [--expires-in <30d|12h|90m> | --expires-at <date>]
        awiki token list [--limit <n>] [--cursor <cursor>]

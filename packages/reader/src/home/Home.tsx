@@ -8,6 +8,7 @@ import {
   type PageSummary,
   signOut,
 } from "../shell/api.js";
+import { Avatar } from "./Avatar.js";
 import type { HomeInput } from "./input.js";
 
 /**
@@ -129,7 +130,7 @@ function AccountMenu({ me }: { me: HomeInput["me"] }) {
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
       >
-        {[...me.display_name][0]?.toUpperCase() ?? "?"}
+        <Avatar name={me.display_name} handle={me.handle} url={me.avatar_url} />
       </button>
       {open && (
         <div class="awiki-account-menu" role="menu">
@@ -141,6 +142,9 @@ function AccountMenu({ me }: { me: HomeInput["me"] }) {
             </span>
           </div>
           {error && <p class="err">{error}</p>}
+          <a role="menuitem" href="/account">
+            Account settings
+          </a>
           <button type="button" role="menuitem" onClick={() => void out()}>
             Sign out
           </button>

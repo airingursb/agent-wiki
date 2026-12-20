@@ -21,7 +21,7 @@ import { run } from "../../src/run.js";
  * Call `useRealServer()` at the top of a test file.
  */
 export const SERVER = "http://localhost:7420";
-const PASSWORD = "correct horse battery";
+export const PASSWORD = "correct horse battery";
 
 export let db: Db;
 export const clock = { t: 1_766_000_000_000, now: () => clock.t };
@@ -43,6 +43,7 @@ export function useRealServer(): void {
       async (ctx) => {
         await createUser(ctx, { handle: "alice", displayName: "Alice", passwordHash });
         await createUser(ctx, { handle: "bob", displayName: "Bob", passwordHash });
+        await createUser(ctx, { handle: "root", displayName: "Root", passwordHash, role: "admin" });
       },
       clock,
     );
@@ -55,7 +56,7 @@ export function useRealServer(): void {
 
 export const call = (path: string, init: RequestInit = {}) => app.request(path, init);
 
-export async function tokenFor(handle: string): Promise<string> {
+export async function tokenFor(handle: string, scopes?: string[]): Promise<string> {
   const login = await call("/api/v1/auth/login", {
     method: "POST",
     headers: { "content-type": "application/json", origin: SERVER },
@@ -65,13 +66,13 @@ export async function tokenFor(handle: string): Promise<string> {
   const res = await call("/api/v1/tokens", {
     method: "POST",
     headers: { "content-type": "application/json", origin: SERVER, cookie },
-    body: JSON.stringify({ name: "cli" }),
+    body: JSON.stringify({ name: "cli", ...(scopes ? { scopes } : {}) }),
   });
   return ((await res.json()) as { secret: string }).secret;
 }
 
 /** A fresh CLI home signed in as `handle`, and a runner bound to it. */
-export async function cli(handle: string) {
+export async function cli(handle: string, o: { scopes?: string[]; stdin?: () => string } = {}) {
   const home = await mkdtemp(join(tmpdir(), "awiki-read-"));
   const io: Io = {
     env: { XDG_CONFIG_HOME: join(home, "config"), XDG_STATE_HOME: join(home, "state") },
@@ -87,13 +88,13 @@ export async function cli(handle: string) {
       clock.t += ms;
     },
     now: () => clock.t,
-    readStdin: async () => "",
+    readStdin: async () => o.stdin?.() ?? "",
     log: () => {},
     openUrl: () => {},
     stdoutIsTTY: false,
   };
   const r = (...argv: string[]) => run(argv, io);
-  const login = await r("login", SERVER, "--token", await tokenFor(handle), "--json");
+  const login = await r("login", SERVER, "--token", await tokenFor(handle, o.scopes), "--json");
   expect(login.code).toBe(0);
   return {
     home,

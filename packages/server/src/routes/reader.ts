@@ -42,11 +42,31 @@ import { sameOrigin } from "./login-pages.js";
 
 const DEFAULT_SHELL_DIR = fileURLToPath(new URL("../../../reader/dist/shell", import.meta.url));
 const SHELL_ENTRY = "src/shell/main.tsx";
-const HOME_ENTRY = "src/home/main.tsx";
 const PAGE_REF = /^(pg_[0-9a-hjkmnp-tv-z]{12})(?:@([^/]{1,64}))?$/;
 const ASSET = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(js|css|map)$/;
 
 type ShellAssets = AppPageAssets;
+
+/**
+ * The stylesheets an entry needs: its own and those of every chunk it imports.
+ * Vite moves CSS shared by two entries (home.css) into the shared chunk.
+ */
+export function cssOf(
+  m: Record<string, { css?: string[]; imports?: string[] }>,
+  entry: string,
+): string[] {
+  const css: string[] = [];
+  const seen = new Set<string>();
+  const walk = (key: string) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    const chunk = m[key];
+    for (const i of chunk?.imports ?? []) walk(i);
+    for (const c of chunk?.css ?? []) if (!css.includes(c)) css.push(c);
+  };
+  walk(entry);
+  return css;
+}
 
 export function readerRoutes(
   app: Hono<AppEnv>,
@@ -54,7 +74,7 @@ export function readerRoutes(
   unlockFailures: FixedWindowLimiter,
 ): void {
   const shellDir = deps.config.shellDir ?? DEFAULT_SHELL_DIR;
-  type Manifest = Record<string, { file?: string; css?: string[] }>;
+  type Manifest = Record<string, { file?: string; css?: string[]; imports?: string[] }>;
   let manifest: Promise<Manifest | null> | undefined;
   /** The built files of one Vite entry (`src/shell/main.tsx`, `src/home/main.tsx`). */
   const loadAssets = async (entry: string = SHELL_ENTRY): Promise<ShellAssets | null> => {
@@ -65,10 +85,10 @@ export function readerRoutes(
     // Don't remember a missing build: after `pnpm build` the next request finds it.
     if (!m) manifest = undefined;
     const found = m?.[entry];
-    return found?.file ? { js: found.file, css: found.css ?? [] } : null;
+    return m && found?.file ? { js: found.file, css: cssOf(m, entry) } : null;
   };
 
-  homeRoutes(app, deps, () => loadAssets(HOME_ENTRY));
+  homeRoutes(app, deps, loadAssets);
 
   app.get("/_shell/assets/:file", async (c) => {
     const file = c.req.param("file");

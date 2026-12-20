@@ -22,6 +22,8 @@ export interface ClientOptions {
 export interface RequestOptions {
   query?: Record<string, string | number | undefined>;
   body?: unknown;
+  /** A non-JSON body (an image), sent as-is with its type. */
+  raw?: { data: Uint8Array; type: string };
   /** Send an `Idempotency-Key`, reused across retries. Only for routes that take one. */
   idempotent?: boolean;
 }
@@ -99,9 +101,11 @@ export class ApiClient {
     if (this.options.token) headers.authorization = `Bearer ${this.options.token}`;
     if (this.unlockTokens.length) headers["x-awiki-unlock"] = this.unlockTokens.join(",");
     if (req.body !== undefined) headers["content-type"] = "application/json";
+    if (req.raw) headers["content-type"] = req.raw.type;
     if (req.idempotent) headers["idempotency-key"] = randomUUID();
     const init: RequestInit = { method, headers };
     if (req.body !== undefined) init.body = JSON.stringify(req.body);
+    if (req.raw) init.body = req.raw.data as Uint8Array<ArrayBuffer>;
 
     const sleep = this.options.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
     const random = this.options.random ?? Math.random;

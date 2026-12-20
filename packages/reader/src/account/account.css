@@ -1,0 +1,396 @@
+/* Account center and invite page; builds on home.css variables and layout. */
+.awiki-account-page .back {
+  color: var(--h-muted);
+  text-decoration: none;
+  font-size: 13px;
+}
+.awiki-account-page .back:hover {
+  color: var(--h-accent);
+}
+.awiki-account-page .me {
+  margin-left: auto;
+  display: flex;
+}
+.awiki-account-page .who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 14px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--h-soft);
+}
+.awiki-account-page .who div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.awiki-account-page .who-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.awiki-account-page .who-meta {
+  font-size: 12px;
+  color: var(--h-muted);
+}
+.awiki-account-page .awiki-home-nav ul a {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--h-fg);
+  text-decoration: none;
+}
+.awiki-account-page .awiki-home-nav ul a:hover {
+  background: var(--h-soft);
+}
+.awiki-account-page .awiki-home-nav ul a.on {
+  background: var(--h-accent-bg);
+  color: var(--h-accent);
+  font-weight: 600;
+}
+.awiki-account-page .signout {
+  margin: 16px 10px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--h-muted);
+  cursor: pointer;
+  font-size: 13px;
+}
+.awiki-account-page .signout:hover {
+  color: #cf222e;
+}
+.account-main {
+  max-width: 880px;
+}
+.card {
+  border: 1px solid var(--h-line);
+  border-radius: 10px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--h-bg);
+}
+.card h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.card .desc,
+.muted {
+  margin: 0;
+  color: var(--h-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 420px;
+}
+.form label,
+.invite-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.form input,
+.invite-form input,
+.invite-form select,
+.copy-row input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--h-line);
+  border-radius: 6px;
+  background: var(--h-bg);
+  color: var(--h-fg);
+  font: inherit;
+  font-weight: 400;
+}
+.form input[readonly] {
+  background: var(--h-side);
+  color: var(--h-muted);
+}
+.form input[aria-invalid="true"] {
+  border-color: #cf222e;
+}
+.form :is(input, select):focus-visible,
+.invite-form :is(input, select):focus-visible {
+  outline: 2px solid var(--h-accent);
+  outline-offset: -1px;
+}
+.field-err {
+  color: #b31d28;
+  font-weight: 400;
+  font-size: 12px;
+}
+.btn {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--h-line);
+  border-radius: 6px;
+  background: var(--h-bg);
+  color: var(--h-fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.btn:where(:hover:not(:disabled)) {
+  background: var(--h-soft);
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.btn-primary {
+  background: #1f883d;
+  border-color: #1f883d;
+  color: #fff;
+}
+.btn-primary:hover:not(:disabled) {
+  background: #1a7f37;
+}
+.btn-danger {
+  color: #cf222e;
+}
+.btn-quiet {
+  border-color: transparent;
+}
+.btn-wide {
+  width: 100%;
+  height: 40px;
+}
+.notice {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.notice-ok {
+  background: #dafbe1;
+  color: #116329;
+}
+.notice-err {
+  background: #ffebe9;
+  color: #82071e;
+}
+.notice-info {
+  background: var(--h-accent-bg);
+  color: var(--h-accent);
+}
+.pic-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.pic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pic-actions .muted {
+  flex-basis: 100%;
+}
+.t {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: clip;
+}
+.t th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--h-muted);
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--h-soft);
+  white-space: nowrap;
+}
+.t td {
+  padding: 10px;
+  border-bottom: 1px solid var(--h-soft);
+  color: var(--h-muted);
+  vertical-align: top;
+}
+.t :where(td) strong {
+  color: var(--h-fg);
+  display: block;
+  overflow-wrap: anywhere;
+}
+.sub {
+  display: block;
+  font-size: 12px;
+  color: var(--h-muted);
+}
+.t .actions {
+  text-align: right;
+  width: 1%;
+}
+.cli {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--h-muted);
+}
+.cli code,
+.awiki-home-main .cli code {
+  font:
+    12px ui-monospace,
+    Menlo,
+    monospace;
+  padding: 2px 6px;
+  border: 1px solid var(--h-line);
+  border-radius: 4px;
+  color: var(--h-fg);
+  user-select: all;
+}
+.empty {
+  margin: 0;
+  padding: 18px;
+  text-align: center;
+  color: var(--h-muted);
+  border: 1px dashed var(--h-line);
+  border-radius: 8px;
+}
+.sessions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sessions li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--h-soft);
+}
+.badge {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #dafbe1;
+  color: #116329;
+  font-size: 12px;
+  font-weight: 600;
+}
+.invite-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.invite-form .grow {
+  flex: 1 1 200px;
+}
+.new-link {
+  border: 1px solid #d4a72c;
+  background: #fff8c5;
+  color: #4d2d00;
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.new-link p {
+  margin: 0;
+  font-size: 13px;
+}
+.copy-row {
+  display: flex;
+  gap: 8px;
+}
+.copy-row input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+}
+.state {
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--h-line);
+}
+.state-open {
+  border-color: #54aeff;
+  color: var(--h-accent);
+}
+.state-used {
+  border-color: #4ac26b;
+  color: #116329;
+}
+/* Invite page */
+.awiki-join {
+  min-height: 100vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  padding: 56px 16px;
+  background: var(--h-side);
+}
+.awiki-join .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--h-fg);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 18px;
+}
+.awiki-join .brand svg {
+  color: var(--h-accent);
+}
+.join-card {
+  width: 100%;
+  max-width: 420px;
+  box-sizing: border-box;
+  padding: 28px;
+  box-shadow: 0 1px 3px rgb(31 35 40 / 6%);
+}
+.join-card h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.join-card .form {
+  max-width: none;
+}
+.join-card p {
+  margin: 0;
+  line-height: 1.5;
+}
+.prefixed {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--h-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.prefixed > :where(span) {
+  padding: 0 2px 0 10px;
+  color: var(--h-muted);
+  font-weight: 400;
+}
+.form .prefixed input {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  padding-left: 2px;
+}
