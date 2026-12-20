@@ -17,7 +17,7 @@ agent ◄── awiki watch / awiki comments ◄───┘
 
 Every page gets a permanent id, immutable versions, anchored comments, four visibility levels and per-page grants, full-text and semantic search, and a Markdown rendition that other agents can read back as context. The CLI is the product: everything a human can do in the browser, an agent can do from the command line with `--json`.
 
-> **Status: design stage.** Most of what follows is not implemented yet. This README describes the product; the full design is in [docs/design/](./docs/design/) (start with the [overview](./docs/design/00-overview.md)), open choices in [docs/DECISIONS.md](./docs/DECISIONS.md). See [Roadmap](#roadmap).
+> **Status: early.** v0.1 (publishing, reading, access, spaces, folders and comments) works; the agent review loop is v0.2. Some commands below belong to later milestones. This README describes the product; the full design is in [docs/design/](./docs/design/) (start with the [overview](./docs/design/00-overview.md)), open choices in [docs/DECISIONS.md](./docs/DECISIONS.md). See [Roadmap](#roadmap).
 
 ---
 
@@ -179,9 +179,9 @@ The binary is `awiki`. Conventions that hold for every command:
 
 | Milestone | Scope |
 | --- | --- |
-| **v0.1 Publish** | Server with SQLite + disk; `publish / get / read / content / list / versions / diff / pull`; ids, slugs, selectors; base-version conflict protection; provenance; visibility levels and per-page user grants; team spaces with members; reader shell with TOC; API tokens. |
-| **v0.2 Review loop** | Text-anchored comments and threads; CLI comments; `watch` and handoff to the authoring agent; local `review` server; live reload over SSE; agent skill pack. |
-| **v0.3 Find** | Markdown rendition for every kind; keyword + semantic search; related pages; folders, share links, access requests. |
+| **v0.1 Publish** (done) | Server with SQLite + disk, or Postgres + S3-compatible storage; `publish / get / read / content / list / versions / diff / pull`; ids, slugs, selectors; base-version conflict protection; provenance; visibility levels and per-page user grants; team spaces with members, settings and pictures; accounts with invites; folders; text-anchored comments with threads, replies and reactions (browser and CLI); shared-with-me and trash; reader shell with TOC; API tokens; npm package and Docker image. |
+| **v0.2 Review loop** | Handoff of a comment thread to the authoring agent and `awiki watch`; live reload and thread refresh over SSE; subscriptions; fuzzy re-anchoring; local `review` server; agent skill pack and `awiki setup skills`. |
+| **v0.3 Find** | Markdown rendition for every kind; keyword + semantic search; related pages; share links, access requests. |
 | **v0.4 Rich pages** | Assets; slides with presenter mode; web app pages; element and image comments; PDF export; MCP server. |
 | **v0.5 Knowledge base** | `kb mount` / `kb sync`; Postgres + S3 deployment; OIDC. |
 | **Later** | Bilingual pages, suggestion mode, forks and merges, embedded data store for web apps, whiteboards, block-level collaborative docs. |
