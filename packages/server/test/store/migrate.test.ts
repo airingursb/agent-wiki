@@ -23,6 +23,7 @@ describe("listMigrations", () => {
       "0006_comments.sqlite.sql",
       "0007_avatars.sql",
       "0007_avatars.sqlite.sql",
+      "0008_space_avatars.sql",
     ]);
     expect(pg).toEqual([
       "0001_init.sql",
@@ -36,6 +37,7 @@ describe("listMigrations", () => {
       "0006_comments.pg.sql",
       "0007_avatars.sql",
       "0007_avatars.pg.sql",
+      "0008_space_avatars.sql",
     ]);
     expect(listMigrations("pg").map((m) => m.id)).toEqual([
       "0001_init",
@@ -49,6 +51,7 @@ describe("listMigrations", () => {
       "0006_comments",
       "0007_avatars",
       "0007_avatars",
+      "0008_space_avatars",
     ]);
   });
 

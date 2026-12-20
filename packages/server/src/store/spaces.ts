@@ -39,6 +39,7 @@ export async function createTeamSpace(
     kind: "team",
     owner_id: input.ownerId,
     default_visibility: input.defaultVisibility ?? "private",
+    avatar_sha256: null,
     created_at: now,
   };
   try {

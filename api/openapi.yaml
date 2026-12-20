@@ -1186,6 +1186,114 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Internal" }
+    patch:
+      tags: [spaces]
+      operationId: updateSpace
+      summary: Change a space's title or default visibility
+      description: |
+        Space `admin` (or deployment admin) only; others who can see the space get
+        `403 forbidden`, the rest `404` (D35). A personal space's title follows its owner's
+        display name (D30), so `title` there is `400 invalid_argument`,
+        `details.reason = "personal"`; its owner may change `default_visibility`. The name
+        never changes (D2). `default_visibility` applies to pages published afterwards.
+        CLI `awiki space set <name> --title <t> --default-visibility <v>`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SpacePath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                title: { type: string, minLength: 1, maxLength: 200 }
+                default_visibility: { type: string, enum: [private, internal, public] }
+      responses:
+        "200":
+          description: The space as stored.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /spaces/{space}/avatar:
+    get:
+      tags: [spaces]
+      operationId: getSpaceAvatar
+      summary: A team space's picture
+      description: |
+        Whoever can see the space (`GET /spaces/{space}`); others, personal spaces and spaces
+        without a picture get `404`. Served like a profile picture (D33): stored type,
+        `nosniff`, a CSP that runs nothing, private caching. Use `Space.avatar_url`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SpacePath"
+      responses:
+        "200":
+          description: The image.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+    put:
+      tags: [spaces]
+      operationId: setSpaceAvatar
+      summary: Set a team space's picture
+      description: |
+        Space `admin` only, `write` scope. The raw image as the body, with the same rules as
+        `PUT /me/avatar`: PNG, JPEG or WebP by magic bytes, at most 1 MiB, no SVG. A personal
+        space shows its owner's profile picture instead: `400 invalid_argument`,
+        `details.reason = "personal"` (D35). CLI `awiki space set <name> --avatar <file>`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SpacePath"
+      requestBody:
+        required: true
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: The space with its new `avatar_url`.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Space" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [spaces]
+      operationId: removeSpaceAvatar
+      summary: Remove a team space's picture
+      description: Space `admin` only. Back to the icon. Removing when there is none succeeds. CLI `awiki space set <name> --no-avatar`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SpacePath"
+      responses:
+        "204":
+          description: Removed.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
 
   /spaces/{space}/members:
     get:
@@ -2511,11 +2619,17 @@ components:
     # ── spaces ──
     Space:
       type: object
-      required: [id, name, title, kind, owner, default_visibility, my_role, created_at]
+      required: [id, name, title, kind, owner, default_visibility, my_role, avatar_url, created_at]
       properties:
         id: { $ref: "#/components/schemas/SpaceId" }
         name: { $ref: "#/components/schemas/SpaceName" }
         title: { type: string }
+        avatar_url:
+          type: [string, "null"]
+          description: |
+            A team space's picture (`/api/v1/spaces/{name}/avatar?v=…`, versioned so it can be
+            cached), or a personal space's owner's profile picture; `null` draws an icon or
+            initials (D35).
         kind: { type: string, enum: [personal, team] }
         owner: { $ref: "#/components/schemas/UserRef" }
         default_visibility: { $ref: "#/components/schemas/Visibility" }

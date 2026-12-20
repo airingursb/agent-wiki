@@ -48,6 +48,7 @@ export async function createUser(
     kind: "personal",
     owner_id: user.id,
     default_visibility: "private",
+    avatar_sha256: null,
     created_at: now,
   };
   // Check first: after a failed statement a Postgres transaction is aborted,

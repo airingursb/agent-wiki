@@ -251,6 +251,17 @@ All configurable (`limits.*`, §18.2).
   - CLI: `awiki list --shared`, `awiki list --trash`. The reader's "Move to trash" and "Restore" use the existing routes (`awiki delete`, `awiki restore`).
 - Status: **decided** (#79).
 
+### D35. Space settings and space pictures
+
+- Context: team spaces have routes in the contract (D26) but no way to rename one or change its default visibility, and the reviewed design adds a settings page. People also want a picture per space, like profile pictures (D33).
+- **Recommendation**:
+  - `PATCH /spaces/{space}` changes `title` and `default_visibility`. Space admins (and deployment admins) only. A personal space's title follows its owner's display name (D30), so only `default_visibility` can change there. Names never change (D2).
+  - Team spaces get a picture: `spaces.avatar_sha256` (`0008_space_avatars`), `PUT/DELETE /spaces/{space}/avatar` for space admins, with D33's rules (PNG/JPEG/WebP by magic bytes, ≤ 1 MiB, no SVG, the browser crops to 256×256). It is served from `GET /spaces/{space}/avatar` to whoever can see the space.
+  - A personal space has no picture of its own: `Space.avatar_url` is its owner's profile picture, so changing the profile picture changes both.
+  - Someone who can see a space but isn't its admin gets `403` on these writes. Someone who can't see it gets `404`, as for `GET /spaces/{space}`.
+  - CLI: `awiki space set <name> [--title] [--default-visibility] [--avatar <file> | --no-avatar]`.
+- Status: **decided** (#82).
+
 ## Search and later features
 
 ### D16. CJK tokenisation; embeddings off by default
