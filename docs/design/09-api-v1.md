@@ -57,6 +57,7 @@ Every write accepts `Idempotency-Key: <1–128 printable chars>`. The server sto
 | `GET /tokens` · `POST /tokens` · `DELETE /tokens/:id` | Manage own API tokens | session or token with `tokens` scope |
 | `PATCH /me/profile` · `PUT /me/password` | Display name; password (needs the current one, ends other sessions) | any signed-in actor |
 | `GET /me/sessions` · `DELETE /me/sessions` · `DELETE /me/sessions/:id` | Signed-in browsers; end all others or one (D30) | session or token with `tokens` scope |
+| `GET /spaces/:name/folders` · `POST /spaces/:name/folders` · `PATCH/DELETE /folders/:id` · `PUT/DELETE /folders/:id/pages/:page` | Folders (D31); a folder's pages are `GET /pages?folder=fd_…` | list: role in the space; change: `canCreateIn` (+ `canRead` to add a page) |
 | `GET /invites` · `POST /invites` · `DELETE /invites/:id` | Invite links (D30) | deployment `admin` (token: `admin` scope) |
 | `POST /invites/check` · `POST /invites/accept` | Look up an invite code; create an account from it | none (rate-limited) |
 | `GET /spaces` · `POST /spaces` · `GET /spaces/:name` | Spaces visible to me; create team space | member |
@@ -81,7 +82,7 @@ Every write accepts `Idempotency-Key: <1–128 printable chars>`. The server sto
 | Milestone | Routes |
 | --- | --- |
 | v0.2 | `GET/POST /pages/:id/comments`, `PATCH/DELETE /comments/:id`, `POST /comments/:id/resolve`, `/reopen`, `PUT/DELETE /comments/:id/reactions/:emoji`, `POST /threads/:id/handoffs`, `GET /handoffs?state=`, `GET /handoffs:watch?timeout=&page=`, `POST /handoffs/:id/{claim,working,done,failed}`, `GET /pages/:id/events` (SSE), `GET /events` (SSE, mine), `PUT/DELETE /pages/:id/subscription` |
-| v0.3 | `GET /search?q=&space=&folder=&kind=`, `GET /pages/:id/related`, folders (`/spaces/:name/folders…`), `POST /pages/:id/share-links`, `POST /share-links/:secret/redeem`, `POST /pages/:id/access-requests`, `GET /access-requests?pending=mine`, `POST /access-requests/:id/{approve,reject}`, space members |
+| v0.3 | `GET /search?q=&space=&folder=&kind=`, `GET /pages/:id/related`, `POST /pages/:id/share-links`, `POST /share-links/:secret/redeem`, `POST /pages/:id/access-requests`, `GET /access-requests?pending=mine`, `POST /access-requests/:id/{approve,reject}`, space members |
 | v0.4 | `POST /blobs:check`, `PUT /blobs/:sha256`, `POST /assets`, `GET/DELETE /assets/:id`, `POST /pages/:id/pdf` → job, `GET /jobs/:id`, app publish via manifest (§14.4) |
 | v0.5 | `GET /changes?since=&scope=` (change feed for mounts, §13.5), OIDC routes, webhooks (`/webhooks…`) |
 

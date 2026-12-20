@@ -78,6 +78,7 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 - Context: `UNIQUE (space_id, parent_id, name)` doesn't catch duplicates when `parent_id IS NULL` in either engine.
 - **Recommendation**: check in the folder-create transaction; plus a partial unique index `ON folders (space_id, name) WHERE parent_id IS NULL` (both engines support it).
+- Status: index added in `0005_folders` (D31).
 
 ### D27. Timestamps are integer milliseconds
 
@@ -201,6 +202,19 @@ All configurable (`limits.*`, §18.2).
   - **Not in this decision:** admin user management (disable a user, reset someone's password). It needs its own design; until then an admin can revoke invites but not remove accounts.
 - Why: an invite-only deployment with no invites can't grow beyond its admin, and a shared admin password is worse than any of the above.
 - Status: **proposed** in the accounts contract PR; implementation follows it.
+
+### D31. Folders move into v0.1
+
+- Context: §12.8 planned folders for v0.3. The home page (#60) lists pages by space only, and people asked for folders as soon as there were more than a few pages.
+- **Recommendation**:
+  - **Schema as designed in §6** (`folders`, `folder_items`, migration `0005_folders`), with the D14 partial index for top-level names.
+  - **Rules from §12.8, unchanged:** a folder belongs to a space and nests at most 3 levels; names are 1–24 characters without `/`; folders never change who can open a page.
+  - **Who can do what.** Creating, renaming, moving and deleting folders, and adding or removing pages, all need `canCreateIn` on the folder's space (own personal space, or editor/admin of a team space). Adding a page also needs `canRead` on it; an unreadable page is `404`. Seeing a space's folders needs a role in it (personal space: its owner) or deployment admin. No new permission predicate.
+  - **Listing a folder** is `GET /pages?folder=fd_…`: the same permission filter as every page list, applied before pagination (hard rule 6). Only direct members; subfolders are listed separately.
+  - **Deleting a folder** removes its subfolders and listings, never pages.
+  - **Paths, not ids, in the CLI**: `awiki folder ls|mkdir|add|remove|mv|rm "<a/b/c>" [--space s]`, `awiki publish <file> --folder "<path>"`. The API takes ids; the CLI resolves paths through `GET /spaces/{space}/folders`.
+- Why: folders are the main way people asked to find their own pages; the design was already settled, only the milestone moves.
+- Status: **proposed** in the folders contract PR, stacked on the accounts contract (D30) for the migration number.
 
 ## Search and later features
 

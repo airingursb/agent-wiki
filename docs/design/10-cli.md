@@ -41,7 +41,7 @@ awiki
 ├─ display <page> [--header …] [--toc …] [--comments …] [--present …] [--meta …] [--reset]   [0.2]
 ├─ search "<query>" [--space] [--folder] [--kind] [--limit]                       [0.3]
 ├─ related <page>                                     [0.3]
-├─ folder ls|show|mkdir|add|remove|mv|rm …            [0.3]
+├─ folder ls|mkdir|add|remove|mv|rm "<path>" [--space s] · publish --folder "<path>"   [0.1]  D31
 ├─ share-link <page> [--scope] [--expires-at] [--max-uses]                         [0.3]
 ├─ access pending · access decide <ar_> --approve|--reject [--scope]              [0.3]
 ├─ asset put <file> [--page p] [--alt …] · asset ls · asset get <ast_> [-o] · asset rm <ast_>   [0.4]

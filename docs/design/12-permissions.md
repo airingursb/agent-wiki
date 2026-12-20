@@ -127,6 +127,8 @@ Accounts (D30, v0.1):
 
 ## 12.8 Folders
 
+In v0.1 since D31; API and CLI there.
+
 Folders organise pages without changing who can see them. A folder belongs to a space; a page can be in folders of any space the adder can write to, as long as the adder can read the page. Personal folders (in one's personal space) work like private labels. Listing a folder shows only pages the viewer can read. Max depth 3, names ≤ 24 chars.
 
 ## 12.9 What not-allowed looks like
