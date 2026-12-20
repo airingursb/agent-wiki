@@ -50,6 +50,8 @@ tags:
     description: Publishing, reading and managing pages (§7, §8).
   - name: access
     description: Visibility, password unlock and per-page grants (§12).
+  - name: events
+    description: Event streams (SSE) and page subscriptions (§15, D37).
 
 paths:
   # ───────────────────────────── system ─────────────────────────────
@@ -2021,6 +2023,131 @@ paths:
         "410": { $ref: "#/components/responses/Gone" }
         "500": { $ref: "#/components/responses/Internal" }
 
+  # ───────────────────────────── events ─────────────────────────────
+  /events:
+    get:
+      tags: [events]
+      operationId: streamMyEvents
+      summary: Events relevant to me (SSE)
+      description: |
+        Signed-in users only (tokens need the `read` scope). An event is relevant to me
+        when it is about a page I own or subscribe to, a thread I started or replied in,
+        or names me in `mentions`; events I caused myself are left out. Each event is
+        delivered only if I can read its page at that moment (`canRead`; for a deleted
+        page, `canManage`), so a private title or id never reaches anyone else (hard
+        rule 9). Handoff events join this stream with the handoffs contract.
+
+        With `Accept: text/event-stream`, a stream (`event: <type>`, `id: <seq>`,
+        `data: <Event>`, a `: keep-alive` comment every 25 s, `retry: 3000`). Access is
+        checked again every 60 s; losing it ends the stream with a `stream.closed` event.
+        With `Accept: application/json`, one page of the same events, for clients that poll.
+
+        Resume with `Last-Event-ID` (what `EventSource` sends after a reconnect) or
+        `after`; without either a stream starts at the newest event and a poll returns
+        nothing older than `after=0`. CLI `awiki watch` (handoffs) and `awiki subscribe`.
+      parameters:
+        - $ref: "#/components/parameters/LastEventId"
+        - $ref: "#/components/parameters/EventsAfter"
+        - $ref: "#/components/parameters/EventTypes"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          $ref: "#/components/responses/EventStream"
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/events:
+    get:
+      tags: [events]
+      operationId: streamPageEvents
+      summary: A page's events (SSE)
+      description: |
+        Needs `canRead`, the same as `GET /pages/{page_id}` (session, token with `read`,
+        unlock token, or anonymous for a public page). Every event about the page,
+        including my own, so a second tab sees my comments. Same stream format,
+        resume and 60 s access re-check as `GET /events`. The reader uses it for live
+        reload and thread refresh (§8.8).
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/LastEventId"
+        - $ref: "#/components/parameters/EventsAfter"
+        - $ref: "#/components/parameters/EventTypes"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          $ref: "#/components/responses/EventStream"
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/subscription:
+    get:
+      tags: [events]
+      operationId: getSubscription
+      summary: Whether I follow a page
+      description: "`canRead` and a signed-in user. `404` when I don't follow it."
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+      responses:
+        "200":
+          description: I follow it.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Subscription" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+    put:
+      tags: [events]
+      operationId: putSubscription
+      summary: Follow a page
+      description: |
+        `canRead`, a signed-in user, and the `read` scope for tokens: it changes only what
+        reaches my own `GET /events`. Following again succeeds and keeps `created_at`.
+        Owners can follow their own page too; it changes nothing. CLI `awiki subscribe <page>`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Following.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Subscription" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [events]
+      operationId: deleteSubscription
+      summary: Stop following a page
+      description: |
+        A signed-in user (tokens: `read`). Succeeds when I wasn't following, and for a page
+        I can no longer read, so it is always safe to retry. CLI `awiki unsubscribe <page>`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "204":
+          description: Not following.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
 components:
   securitySchemes:
     bearer:
@@ -2035,6 +2162,23 @@ components:
         Browser session. State-changing requests also need a same-origin `Origin` header (CSRF, §16.3).
 
   parameters:
+    LastEventId:
+      name: Last-Event-ID
+      in: header
+      description: Resume after this event `seq` (sent by `EventSource` on reconnect). Wins over `after`.
+      schema: { type: string, pattern: "^[0-9]{1,15}$" }
+    EventsAfter:
+      name: after
+      in: query
+      description: Only events with a greater `seq`. Polls without it start at 0; streams start at the newest event.
+      schema: { type: integer, minimum: 0 }
+    EventTypes:
+      name: types
+      in: query
+      description: |
+        Comma-separated event types to keep; `comment.*` matches every type in that group.
+        Unknown types are `400 invalid_argument`.
+      schema: { type: string, examples: ["page.published,comment.*"] }
     PageIdPath:
       name: page_id
       in: path
@@ -2101,6 +2245,27 @@ components:
       schema: { type: integer, minimum: 0 }
 
   responses:
+    EventStream:
+      description: |
+        Events, oldest first. As a stream: one SSE message per `Event` (`event:` is its
+        `type`, `id:` its `seq`); the stream ends with `stream.closed` (`data`:
+        `{ "reason": "forbidden" | "not_found" | "gone" | "shutdown" }`) when access is
+        lost or the server stops. As JSON: one page, with `last_seq` to pass as `after`
+        next time (equal to `after` when nothing new arrived).
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content:
+        text/event-stream:
+          schema:
+            type: string
+            description: "SSE messages whose `data` is an `Event` as JSON."
+            examples: ["id: 42\nevent: comment.created\ndata: {\"id\":\"ev_…\",\"seq\":42,…}\n\n"]
+        application/json:
+          schema:
+            type: object
+            required: [items, last_seq]
+            properties:
+              items: { type: array, items: { $ref: "#/components/schemas/Event" } }
+              last_seq: { type: integer, minimum: 0 }
     InvalidArgument:
       description: "`invalid_argument`: bad selector, field or combination."
       headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
@@ -2454,6 +2619,96 @@ components:
       type: string
       enum: ["+1", "-1", heart, tada, laugh, confused, eyes, rocket, check]
     Fraction: { type: number, minimum: 0, maximum: 1 }
+    # ── events (§15, D37) ──
+    EventType:
+      type: string
+      enum:
+        - page.created
+        - page.published
+        - page.updated
+        - page.deleted
+        - page.restored
+        - comment.created
+        - comment.edited
+        - comment.deleted
+        - thread.resolved
+        - thread.reopened
+        - reaction.added
+        - reaction.removed
+    Event:
+      type: object
+      description: |
+        One outbox row (§15.1). `data` holds ids and metadata only, never page or comment
+        bodies and never titles: clients fetch what they need with their own access.
+      required: [id, seq, type, page, actor, created_at, data]
+      properties:
+        id: { type: string, pattern: "^ev_[0-9a-hjkmnp-tv-z]{12}$" }
+        seq: { type: integer, minimum: 1, description: "Order of the outbox; the SSE `id`." }
+        type: { $ref: "#/components/schemas/EventType" }
+        page: { oneOf: [{ $ref: "#/components/schemas/PageId" }, { type: "null" }] }
+        actor:
+          oneOf: [{ $ref: "#/components/schemas/UserId" }, { type: "null" }]
+          description: Who caused it; null for the system.
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        data:
+          oneOf:
+            - $ref: "#/components/schemas/PageEventData"
+            - $ref: "#/components/schemas/CommentEventData"
+            - $ref: "#/components/schemas/ThreadEventData"
+            - $ref: "#/components/schemas/ReactionEventData"
+    PageEventData:
+      type: object
+      description: |
+        `page.*`. `page.created` / `page.published` carry `version`, `note` (written by the
+        author: untrusted), `forced` and `unchanged`; `page.updated` carries `changed`.
+      required: [page]
+      properties:
+        page: { $ref: "#/components/schemas/PageId" }
+        version:
+          type: object
+          required: [id, number]
+          properties:
+            id: { $ref: "#/components/schemas/VersionId" }
+            number: { type: integer, minimum: 1 }
+        note: { type: [string, "null"] }
+        forced: { type: boolean }
+        unchanged: { type: boolean }
+        changed:
+          type: array
+          items:
+            { type: string, enum: [slug, space, visibility, password, link_edit, display, grants] }
+    CommentEventData:
+      type: object
+      description: "`comment.*`. `thread` is the root comment's id; `mentions` are users named with `@handle` in the body."
+      required: [page, thread, comment, parent, mentions]
+      properties:
+        page: { $ref: "#/components/schemas/PageId" }
+        thread: { $ref: "#/components/schemas/CommentId" }
+        comment: { $ref: "#/components/schemas/CommentId" }
+        parent: { oneOf: [{ $ref: "#/components/schemas/CommentId" }, { type: "null" }] }
+        mentions: { type: array, items: { $ref: "#/components/schemas/UserId" } }
+    ThreadEventData:
+      type: object
+      description: "`thread.resolved`, `thread.reopened`."
+      required: [page, thread]
+      properties:
+        page: { $ref: "#/components/schemas/PageId" }
+        thread: { $ref: "#/components/schemas/CommentId" }
+    ReactionEventData:
+      type: object
+      description: "`reaction.added`, `reaction.removed`."
+      required: [page, thread, comment, name]
+      properties:
+        page: { $ref: "#/components/schemas/PageId" }
+        thread: { $ref: "#/components/schemas/CommentId" }
+        comment: { $ref: "#/components/schemas/CommentId" }
+        name: { $ref: "#/components/schemas/ReactionName" }
+    Subscription:
+      type: object
+      required: [page, created_at]
+      properties:
+        page: { $ref: "#/components/schemas/PageId" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
     Rect:
       type: object
       required: [x, y, w, h]
