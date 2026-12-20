@@ -233,7 +233,7 @@ Partial indexes (`WHERE …`) are supported by both SQLite and Postgres.
 ### Organisation
 
 ```sql
-CREATE TABLE folders (                            -- (v0.3)
+CREATE TABLE folders (                            -- 0005, D31 (moved from v0.3)
   id          TEXT PRIMARY KEY,                   -- fd_…
   space_id    TEXT NOT NULL REFERENCES spaces(id),
   parent_id   TEXT REFERENCES folders(id),

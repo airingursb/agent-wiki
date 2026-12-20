@@ -149,6 +149,23 @@ export interface RenditionsTable {
   created_at: number;
 }
 
+export interface FoldersTable {
+  id: string;
+  space_id: string;
+  parent_id: string | null;
+  name: string;
+  depth: number;
+  created_by: string;
+  created_at: number;
+}
+
+export interface FolderItemsTable {
+  folder_id: string;
+  page_id: string;
+  added_by: string;
+  added_at: number;
+}
+
 export interface GrantsTable {
   page_id: string;
   user_id: string;
@@ -207,6 +224,8 @@ export interface Database {
   versions: VersionsTable;
   renditions: RenditionsTable;
   grants: GrantsTable;
+  folders: FoldersTable;
+  folder_items: FolderItemsTable;
   events: EventsTable;
   jobs: JobsTable;
   idempotency_keys: IdempotencyKeysTable;
@@ -321,6 +340,8 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "created_at",
   ],
   grants: ["page_id", "user_id", "scope", "granted_by", "created_at"],
+  folders: ["id", "space_id", "parent_id", "name", "depth", "created_by", "created_at"],
+  folder_items: ["folder_id", "page_id", "added_by", "added_at"],
   events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],
   jobs: [
     "id",

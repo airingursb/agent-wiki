@@ -17,6 +17,8 @@ describe("listMigrations", () => {
       "0003_row_security.sqlite.sql",
       "0004_accounts.sql",
       "0004_accounts.sqlite.sql",
+      "0005_folders.sql",
+      "0005_folders.sqlite.sql",
     ]);
     expect(pg).toEqual([
       "0001_init.sql",
@@ -24,6 +26,8 @@ describe("listMigrations", () => {
       "0003_row_security.pg.sql",
       "0004_accounts.sql",
       "0004_accounts.pg.sql",
+      "0005_folders.sql",
+      "0005_folders.pg.sql",
     ]);
     expect(listMigrations("pg").map((m) => m.id)).toEqual([
       "0001_init",
@@ -31,6 +35,8 @@ describe("listMigrations", () => {
       "0003_row_security",
       "0004_accounts",
       "0004_accounts",
+      "0005_folders",
+      "0005_folders",
     ]);
   });
 

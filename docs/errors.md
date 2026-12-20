@@ -41,7 +41,7 @@ Unexpected server errors are always `internal` with a generic message; stack tra
 | `forbidden` | 403 | no | Authenticated but not allowed; password page locked; token scope missing | `{ need: "read" \| "edit" \| "manage" \| "<scope>", reason?: "password_required" \| "scope" \| "space_restricted" }` | 4 |
 | `not_found` | 404 | no | No such resource, **or** exists but unreadable (§12.9) | `{}` (never confirms existence) | 5 |
 | `gone` | 410 | no | Soft-deleted page, shown only to those who can manage it | `{ deleted_at, purge_at }` | 5 |
-| `conflict` | 409 | no | Stale base version; slug taken or aliased; asset still referenced; review server owned by another session; removing a space's last admin; handle taken at sign-up | `{ reason: "stale_base" \| "slug_taken" \| "slug_aliased" \| "referenced" \| "owned" \| "last_admin" \| "handle_taken", … }` | 6 |
+| `conflict` | 409 | no | Stale base version; slug taken or aliased; asset still referenced; review server owned by another session; removing a space's last admin; handle taken at sign-up; folder name taken | `{ reason: "stale_base" \| "slug_taken" \| "slug_aliased" \| "referenced" \| "owned" \| "last_admin" \| "handle_taken" \| "folder_name_taken", … }` | 6 |
 | `payload_too_large` | 413 | no | Body, upload or bundle over the limit (D18) | `{ limit, size }` | 2 |
 | `idempotency_key_reused` | 422 | no | Same `Idempotency-Key`, different request | `{ key }` | 2 |
 | `rate_limited` | 429 | yes | Over a rate limit; `Retry-After` header set | `{ retry_after_ms }` | 7 |
@@ -59,6 +59,7 @@ Unexpected server errors are always `internal` with a generic message; stack tra
 | `owned` | `owner_session` | `awiki review wait --takeover` |
 | `last_admin` | — | `awiki space members <name> --add <user> --role admin` |
 | `handle_taken` | `field: "handle"` | `awiki invite accept <url> --handle <other>` |
+| `folder_name_taken` | `folder: { id, path }` | `awiki folder ls --space <s>` |
 
 ## 3. CLI exit codes
 

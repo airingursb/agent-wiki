@@ -42,6 +42,8 @@ tags:
     description: Profile, password, signed-in browsers and invites (§12.7, D30).
   - name: spaces
     description: Personal and team spaces (§12.3, D2, D26).
+  - name: folders
+    description: Folders organise pages within a space without changing who can see them (§12.8, D31).
   - name: pages
     description: Publishing, reading and managing pages (§7, §8).
   - name: access
@@ -643,6 +645,175 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Internal" }
 
+  # ───────────────────────────── folders (D31) ─────────────────────────────
+  /spaces/{space}/folders:
+    get:
+      tags: [folders]
+      operationId: listFolders
+      summary: Folders of a space
+      description: |
+        Every folder in the space, parents before children, siblings by name. Visible to
+        those with a role in the space (for a personal space, its owner) and to deployment
+        admins; anyone else gets `404`. Folders never reveal pages: list a folder's pages
+        with `GET /pages?folder=fd_…`. CLI `awiki folder ls [--space s]`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SpacePath"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Folders.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/Folder" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+    post:
+      tags: [folders]
+      operationId: createFolder
+      summary: Create a folder
+      description: |
+        Needs `canCreateIn` on the space (own personal space, or editor/admin of a team
+        space). At most 3 levels (`400 invalid_argument`, `reason: "too_deep"`). A sibling
+        with the same name is `409 conflict`, `reason: "folder_name_taken"`.
+        CLI `awiki folder mkdir "<path>" [--space s]` (creates missing parents, like `mkdir -p`).
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SpacePath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: { $ref: "#/components/schemas/FolderName" }
+                parent_id:
+                  oneOf: [{ $ref: "#/components/schemas/FolderId" }, { type: "null" }]
+                  description: A folder in the same space; null or absent for a top-level folder.
+      responses:
+        "201":
+          description: Created.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Folder" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /folders/{folder_id}:
+    patch:
+      tags: [folders]
+      operationId: updateFolder
+      summary: Rename or move a folder
+      description: |
+        Same permission as creating. `parent_id` moves the folder (and its subfolders)
+        within its space; `null` makes it top-level. A move that would nest deeper than 3
+        levels is `too_deep`, into its own subtree `reason: "cycle"` (both
+        `400 invalid_argument`). CLI `awiki folder mv "<path>" "<new path>"`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/FolderPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                name: { $ref: "#/components/schemas/FolderName" }
+                parent_id: { oneOf: [{ $ref: "#/components/schemas/FolderId" }, { type: "null" }] }
+      responses:
+        "200":
+          description: The folder after the change.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Folder" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [folders]
+      operationId: deleteFolder
+      summary: Delete a folder
+      description: |
+        Removes the folder, its subfolders and their page listings. Pages themselves are
+        untouched. Same permission as creating. CLI `awiki folder rm "<path>"` (asks on a
+        TTY when the folder isn't empty; `--yes` skips it).
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/FolderPath"
+      responses:
+        "204":
+          description: Deleted.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /folders/{folder_id}/pages/{page_id}:
+    put:
+      tags: [folders]
+      operationId: addPageToFolder
+      summary: Put a page in a folder
+      description: |
+        Needs `canCreateIn` on the folder's space and `canRead` on the page (§12.8); the
+        page may live in any space. An unreadable page is `404`. Adding a page that is
+        already there succeeds. Folders never change who can open a page.
+        CLI `awiki folder add "<path>" <page>…`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/FolderPath"
+        - $ref: "#/components/parameters/PageIdPath"
+      responses:
+        "204":
+          description: The page is in the folder.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [folders]
+      operationId: removePageFromFolder
+      summary: Take a page out of a folder
+      description: Needs `canCreateIn` on the folder's space. Removing a page that isn't there succeeds. CLI `awiki folder remove "<path>" <page>…`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/FolderPath"
+        - $ref: "#/components/parameters/PageIdPath"
+      responses:
+        "204":
+          description: The page is not in the folder.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
   # ───────────────────────────── spaces ─────────────────────────────
   /spaces:
     get:
@@ -834,6 +1005,12 @@ paths:
           in: query
           description: Case-insensitive substring of title or slug (full-text search is `/search`, v0.3).
           schema: { type: string, maxLength: 200 }
+        - name: folder
+          in: query
+          description: |
+            Only pages in this folder (not its subfolders), D31. A folder the caller can't see
+            lists nothing, like an unknown space.
+          schema: { $ref: "#/components/schemas/FolderId" }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
@@ -1452,6 +1629,11 @@ components:
       required: true
       description: A page id. Other selector forms go through `/resolve` first.
       schema: { $ref: "#/components/schemas/PageId" }
+    FolderPath:
+      name: folder_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/FolderId" }
     SpacePath:
       name: space
       in: path
@@ -1624,7 +1806,16 @@ components:
           {
             type: string,
             enum:
-              [stale_base, slug_taken, slug_aliased, referenced, owned, last_admin, handle_taken],
+              [
+                stale_base,
+                slug_taken,
+                slug_aliased,
+                referenced,
+                owned,
+                last_admin,
+                handle_taken,
+                folder_name_taken,
+              ],
           }
         base: { $ref: "#/components/schemas/VersionRef" }
         live:
@@ -1825,6 +2016,30 @@ components:
             display_name: { type: string }
         expires_at: { $ref: "#/components/schemas/Timestamp" }
 
+    # ── folders (D31) ──
+    FolderId: { type: string, pattern: "^fd_[0-9a-hjkmnp-tv-z]{12}$" }
+    FolderName:
+      type: string
+      minLength: 1
+      maxLength: 24
+      pattern: "^[^/\\x00-\\x1f]+$"
+      description: 1–24 characters, no `/` (paths join names with `/`) and no control characters; trimmed.
+    Folder:
+      type: object
+      required: [id, space, parent_id, name, path, depth, created_by, created_at]
+      properties:
+        id: { $ref: "#/components/schemas/FolderId" }
+        space: { $ref: "#/components/schemas/SpaceRef" }
+        parent_id: { oneOf: [{ $ref: "#/components/schemas/FolderId" }, { type: "null" }] }
+        name: { $ref: "#/components/schemas/FolderName" }
+        path:
+          type: string
+          examples: ["Reports/Q4 2026"]
+          description: "Names from the top, joined by `/`."
+        depth: { type: integer, minimum: 1, maximum: 3 }
+        created_by: { $ref: "#/components/schemas/UserRef" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+
     # ── spaces ──
     Space:
       type: object
@@ -1987,6 +2202,11 @@ components:
             slug:
               $ref: "#/components/schemas/Slug"
               description: Explicit slug; takes over an alias at that address (D13).
+            folder:
+              $ref: "#/components/schemas/FolderId"
+              description: |
+                Also put the new page in this folder (same rules as `PUT /folders/{id}/pages/{page}`),
+                in the same transaction. CLI `awiki publish <file> --folder "<path>"` (D31).
             visibility:
               $ref: "#/components/schemas/Visibility"
               description: Default the space's `default_visibility`.

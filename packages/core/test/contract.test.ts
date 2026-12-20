@@ -100,6 +100,13 @@ describe("route contract", () => {
     "DELETE /invites/{invite_id}",
     "POST /invites/check",
     "POST /invites/accept",
+    // folders (D31)
+    "GET /spaces/{space}/folders",
+    "POST /spaces/{space}/folders",
+    "PATCH /folders/{folder_id}",
+    "DELETE /folders/{folder_id}",
+    "PUT /folders/{folder_id}/pages/{page_id}",
+    "DELETE /folders/{folder_id}/pages/{page_id}",
   ].sort();
 
   it("has exactly the agreed routes", () => {
