@@ -38,6 +38,8 @@ export type BridgeMessage =
 /** Messages from the shell to the bridge. */
 export type ShellMessage =
   | { type: "scroll-to"; id: string }
+  /** Scroll the page by `dy` CSS pixels (wheel over the TOC rail). Added after v0.1. */
+  | { type: "scroll-by"; dy: number }
   /** Ask the bridge to send `headings` and `height` again, even if unchanged. */
   | { type: "report" };
 
@@ -47,6 +49,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 function isPx(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= LIMITS.px;
+}
+
+/** Largest single `scroll-by` step the bridge honours, in CSS px. */
+export const MAX_SCROLL_STEP = 10_000;
+
+/** A `scroll-by` delta the bridge will act on: finite and at most one screenful-ish step. */
+export function isScrollDelta(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= MAX_SCROLL_STEP;
 }
 
 /** Ids the shell will ever send back: plain characters, no control or whitespace runs. */

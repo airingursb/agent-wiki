@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { activeHeading, showToc, tocItems } from "../display.js";
 import type { ShellInput } from "../input.js";
 import { acceptMessage, type Heading, shellMessage } from "../protocol.js";
+import { Toc } from "./Toc.js";
 
 /**
  * The iframe sandbox (design §8.3). Never add `allow-same-origin`: without it
@@ -32,6 +33,7 @@ export function App({ input }: { input: ShellInput }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [scrollY, setScrollY] = useState(0);
+  const [tocPinned, setTocPinned] = useState(false);
 
   // Layout effect: listen before the browser paints and the frame can load.
   useLayoutEffect(() => {
@@ -55,9 +57,13 @@ export function App({ input }: { input: ShellInput }) {
   const send = (msg: Parameters<typeof shellMessage>[0]) =>
     frame.current?.contentWindow?.postMessage(shellMessage(msg), "*");
   const scrollTo = (id: string) => send({ type: "scroll-to", id });
+  const scrollBy = (dy: number) => send({ type: "scroll-by", dy });
+  const onPinnedChange = useCallback((p: boolean) => setTocPinned(p), []);
 
   return (
-    <div class={`awiki-shell header-${display.header}${tocVisible ? " with-toc" : ""}`}>
+    <div
+      class={`awiki-shell header-${display.header}${tocVisible ? ` with-toc${tocPinned ? " toc-pinned" : ""}` : ""}`}
+    >
       {display.header !== "none" && (
         <header class="awiki-topbar">
           <h1 class="awiki-title" title={page.address ?? undefined}>
@@ -81,17 +87,13 @@ export function App({ input }: { input: ShellInput }) {
         </header>
       )}
       {tocVisible && (
-        <nav class="awiki-toc" aria-label="Contents">
-          <ol>
-            {items.map((item) => (
-              <li key={item.id} class={`depth-${item.depth}${item.id === active ? " active" : ""}`}>
-                <button type="button" onClick={() => scrollTo(item.id)}>
-                  {item.text}
-                </button>
-              </li>
-            ))}
-          </ol>
-        </nav>
+        <Toc
+          items={items}
+          active={active}
+          go={scrollTo}
+          scrollBy={scrollBy}
+          onPinnedChange={onPinnedChange}
+        />
       )}
       <main class="awiki-frame">
         <iframe

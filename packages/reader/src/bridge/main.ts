@@ -13,7 +13,7 @@
  * sets it (it knows the app origin from config). The fallback `*` is safe
  * because the messages carry only data the page itself already has.
  */
-import { PROTOCOL_VERSION } from "../protocol.js";
+import { isScrollDelta, PROTOCOL_VERSION } from "../protocol.js";
 import { collectHeadings, findHeading } from "./headings.js";
 
 export function startBridge(win: Window, parentOrigin: string): void {
@@ -56,6 +56,8 @@ export function startBridge(win: Window, parentOrigin: string): void {
     if (!d || d.awiki !== PROTOCOL_VERSION) return;
     if (d.type === "scroll-to" && typeof d.id === "string") {
       findHeading(doc, d.id)?.scrollIntoView({ block: "start" });
+    } else if (d.type === "scroll-by" && isScrollDelta(d.dy)) {
+      win.scrollBy(0, d.dy);
     } else if (d.type === "report") {
       // The shell may have started listening after our first report.
       lastHeadings = "";
