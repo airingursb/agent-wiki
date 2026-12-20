@@ -1,0 +1,18 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    "group:allNonMajor",
+    "schedule:weekly",
+    ":maintainLockFilesWeekly"
+  ],
+  "prConcurrentLimit": 3,
+  "packageRules": [
+    {
+      "description": "Majors (Node, GitHub Actions, libraries) wait for approval on the dependency dashboard.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    }
+  ]
+}
