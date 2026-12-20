@@ -1,0 +1,30 @@
+/** Stroke icons for home, drawn inline so they follow the text colour. */
+export function Icon({ d, size = 16 }: { d: string; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+
+export const ICONS = {
+  all: "M4 4h10l6 6v10H4zM14 4v6h6",
+  mine: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 8 0 0 1 16 0",
+  space: "M3 21V8l9-5 9 5v13M9 21v-6h6v6",
+  team: "M16 11a4 4 0 1 0-8 0M3 21a9 9 0 0 1 18 0",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M20 20l-3.5-3.5",
+  term: "M4 17l6-5-6-5M12 19h8",
+  shared:
+    "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M19 8v6M22 11h-6",
+  trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
+};

@@ -270,9 +270,13 @@ export const LIST_FLAGS = {
   mine: "boolean",
   owner: "string",
   q: "string",
+  shared: "boolean",
+  trash: "boolean",
   limit: "string",
   cursor: "string",
 } as const;
+
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 export async function list(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const { server } = await serverFor(ctx, stringFlag(args, "server"));
@@ -282,8 +286,14 @@ export async function list(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       details: { field: "owner", reason: "conflict" },
     });
   }
-  const res = await client.request<List<Page & { updated_at: number }>>("GET", "/pages", {
+  const shared = boolFlag(args, "shared");
+  const trash = boolFlag(args, "trash");
+  const res = await client.request<
+    List<Page & { updated_at: number; deleted_at: number | null; purge_at?: number }>
+  >("GET", "/pages", {
     query: {
+      ...(shared ? { shared: "true" } : {}),
+      ...(trash ? { trash: "true" } : {}),
       space: stringFlag(args, "space"),
       kind: stringFlag(args, "kind"),
       owner: boolFlag(args, "mine") ? "me" : stringFlag(args, "owner"),
@@ -293,11 +303,16 @@ export async function list(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     },
   });
   const { items, next_cursor } = res.body;
-  const lines = items.map(
-    (p) => `${p.id}  ${p.address}  v${p.live.number}  ${p.kind}  ${p.visibility}  ${p.title}`,
+  const lines = items.map((p) =>
+    trash
+      ? `${p.id}  ${p.address}  deleted ${day(p.deleted_at ?? 0)}  purged after ${day(p.purge_at ?? 0)}  ${p.title}`
+      : `${p.id}  ${p.address}  v${p.live.number}  ${p.kind}  ${p.visibility}  ${p.title}`,
   );
+  const more = `awiki list${shared ? " --shared" : ""}${trash ? " --trash" : ""} --cursor`;
+  const empty = trash ? "Trash is empty." : shared ? "Nothing shared with you." : "No pages.";
   const human =
-    (lines.length ? wrapUntrusted(lines.join("\n"), "page list") : "No pages.") +
-    (next_cursor ? `\nMore: awiki list --cursor ${next_cursor}` : "");
+    (lines.length ? wrapUntrusted(lines.join("\n"), "page list") : empty) +
+    (lines.length && trash ? "\nRestore one with: awiki restore <page>" : "") +
+    (next_cursor ? `\nMore: ${more} ${next_cursor}` : "");
   return emit(ctx, { items: items.map(pageOut), next_cursor }, human);
 }

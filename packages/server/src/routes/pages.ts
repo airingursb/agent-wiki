@@ -77,10 +77,24 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     return { json: await pageJson(ctx, deps.config, actor, loaded.page, loaded.access), loaded };
   }
 
+  /** `?name=true|false`; anything else is `invalid_argument`. */
+  const flagQuery = (c: Context<AppEnv>, name: string): boolean => {
+    const v = c.req.query(name);
+    if (v === undefined || v === "false") return false;
+    if (v === "true") return true;
+    throw new AwikiError("invalid_argument", `\`${name}\` must be true or false.`, {
+      details: { field: name, reason: "invalid" },
+    });
+  };
+
   app.get(`${P}/pages`, async (c) => {
     const actor = c.get("auth").actor;
     const { limit, cursor } = pageQuery<{ u: number; i: string }>(c);
     const ctx = read();
+    const shared = flagQuery(c, "shared");
+    const trash = flagQuery(c, "trash");
+    // Both are about the signed-in user's own pages (D34).
+    if ((shared || trash) && actor.kind !== "user") return c.json({ items: [], next_cursor: null });
     const kind = c.req.query("kind");
     if (kind !== undefined && !(KINDS as readonly string[]).includes(kind)) {
       throw new AwikiError("invalid_argument", "`kind` must be html, md, slides or app.", {
@@ -133,7 +147,9 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       ...(ownerId ? { ownerId } : {}),
       ...(kind ? { kind: kind as PagesTable["kind"] } : {}),
       ...(q ? { q } : {}),
-      ...(cursor ? { after: { updatedAt: cursor.u, id: cursor.i } } : {}),
+      ...(shared && actor.kind === "user" ? { sharedWith: actor.userId } : {}),
+      ...(trash ? { trash: true } : {}),
+      ...(cursor ? { after: { at: cursor.u, id: cursor.i } } : {}),
     });
     const page = rows.slice(0, limit);
     const items = [];
@@ -145,7 +161,9 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     return c.json({
       items,
       next_cursor:
-        rows.length > limit && last ? encodeCursor({ u: last.updated_at, i: last.id }) : null,
+        rows.length > limit && last
+          ? encodeCursor({ u: (trash ? last.deleted_at : last.updated_at) ?? 0, i: last.id })
+          : null,
     });
   });
 

@@ -101,15 +101,23 @@ Examples:
 
 ${UNTRUSTED}
 `,
-  list: `Usage: awiki list [--space <s>] [--kind <html|md|slides|app>] [--mine | --owner <handle>] [-q <text>] [--limit <n>] [--cursor <c>]
+  list: `Usage: awiki list [--space <s>] [--kind <html|md|slides|app>] [--mine | --owner <handle>] [-q <text>] [--shared] [--trash] [--limit <n>] [--cursor <c>]
 
 Lists pages you can read, most recently updated first.
 
   --q <text>  Match title or slug (also written -q)
+  --shared    Only pages someone shared with you directly (a grant to you),
+              not your own and not ones you see through a space
+  --trash     Your trash instead: deleted pages you can restore, newest
+              deletion first, each with deleted_at and purge_at. They are
+              removed for good 30 days after deletion; bring one back with
+              awiki restore <page>.
 
 Examples:
   awiki list --mine --json
   awiki list --space team --kind slides
+  awiki list --shared --json
+  awiki list --trash
 
 ${UNTRUSTED}
 `,

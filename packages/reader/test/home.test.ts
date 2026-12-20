@@ -2,8 +2,9 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
-import { Home, publishHint, queryFor, updatedLabel } from "../src/home/Home.js";
+import { agentHint, Home, publishHint, queryFor, updatedLabel } from "../src/home/Home.js";
 import { type HomeInput, parseHomeInput } from "../src/home/input.js";
+import { purgeLabel } from "../src/home/Trash.js";
 
 const input: HomeInput = {
   me: { handle: "alice", display_name: "Alice", role: "member", avatar_url: null },
@@ -58,6 +59,28 @@ describe("home helpers", () => {
       "awiki publish report.html --space eng",
     );
     expect(publishHint({ type: "all" })).toBe("awiki publish report.html");
+  });
+
+  it("maps Shared with me and Trash to their API flags and agent commands", () => {
+    expect(queryFor({ type: "shared" }, null, "")).toEqual({ shared: "true" });
+    expect(queryFor({ type: "trash" }, "md", "old")).toEqual({
+      trash: "true",
+      kind: "md",
+      q: "old",
+    });
+    expect(agentHint({ type: "trash" }).cmd).toBe("awiki list --trash");
+    expect(agentHint({ type: "shared" }).cmd).toBe("awiki list --shared");
+    expect(agentHint({ type: "all" })).toEqual({
+      lead: "Agents add pages with",
+      cmd: "awiki publish report.html",
+    });
+  });
+
+  it("says when a deleted page is removed for good", () => {
+    const now = Date.UTC(2026, 11, 20);
+    expect(purgeLabel(now - 1000, now)).toBe("today");
+    expect(purgeLabel(now + 3 * 3600_000, now)).toBe("tomorrow");
+    expect(purgeLabel(now + 12 * 86_400_000, now)).toBe("in 12 days");
   });
 });
 
@@ -154,8 +177,15 @@ describe("Home", () => {
     const navButtons = [
       ...el.querySelectorAll<HTMLButtonElement>(".awiki-home-nav > ul > li > button:first-child"),
     ];
-    expect(navButtons.map((b) => b.textContent)).toEqual(["All pages", "My pages", "alice", "eng"]);
-    act(() => navButtons[3]?.click());
+    expect(navButtons.map((b) => b.textContent)).toEqual([
+      "All pages",
+      "My pages",
+      "Shared with me",
+      "alice",
+      "eng",
+      "Trash",
+    ]);
+    act(() => navButtons[4]?.click());
     await flush();
     expect(urls.at(-1)).toBe("/api/v1/pages?limit=50&space=eng");
     expect(el.querySelector("h1")?.textContent).toBe("eng");
@@ -172,6 +202,79 @@ describe("Home", () => {
     expect(urls.at(-1)).toBe("/api/v1/pages?limit=50&owner=me&kind=md");
     expect(md?.getAttribute("aria-pressed")).toBe("true");
     expect(el.querySelector(".empty")?.textContent).toBe("No pages match.");
+  });
+
+  it("moves a page it manages to the trash, with undo", async () => {
+    const manage = { read: true, edit: true, manage: true };
+    fakeApi(() => ({
+      items: [
+        page(1, { permissions: manage }),
+        page(2, { permissions: { ...manage, manage: false } }),
+      ],
+      next_cursor: null,
+    }));
+    const el = await mount();
+    const buttons = el.querySelectorAll<HTMLButtonElement>('button[title="Move to trash"]');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.getAttribute("aria-label")).toBe("Move Page 1 to the trash");
+    act(() => buttons[0]?.click());
+    await flush();
+    expect(sent.at(-1)).toMatchObject({ method: "DELETE", url: `/api/v1/pages/${page(1).id}` });
+    expect(el.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(el.querySelector(".note")?.textContent).toContain("Moved “Page 1” to the trash.");
+    act(() => el.querySelector<HTMLButtonElement>(".note .undo")?.click());
+    await flush();
+    expect(sent.find((x) => x.url.endsWith("/restore"))).toMatchObject({
+      method: "POST",
+      url: `/api/v1/pages/${page(1).id}/restore`,
+    });
+    expect(el.querySelector(".note")?.textContent).toBe("Restored “Page 1”.");
+  });
+
+  it("shows Shared with me and the Trash, and restores from it", async () => {
+    const deleted = Date.now() - 86_400_000;
+    fakeApi((u) =>
+      u.searchParams.get("trash")
+        ? {
+            items: [
+              page(3, {
+                title: "<b>Old</b>",
+                deleted_at: deleted,
+                purge_at: deleted + 30 * 86_400_000,
+              }),
+            ],
+            next_cursor: null,
+          }
+        : { items: [], next_cursor: null },
+    );
+    const el = await mount();
+    const nav = (label: string) =>
+      [...el.querySelectorAll<HTMLButtonElement>(".awiki-home-nav button")].find(
+        (b) => b.textContent === label,
+      );
+    act(() => nav("Shared with me")?.click());
+    await flush();
+    expect(urls.at(-1)).toBe("/api/v1/pages?limit=50&shared=true");
+    expect(el.querySelector(".empty")?.textContent).toBe("Nothing has been shared with you yet.");
+    expect(el.querySelector(".hint code")?.textContent).toBe("awiki list --shared");
+
+    act(() => nav("Trash")?.click());
+    await flush();
+    await flush();
+    expect(urls.at(-1)).toBe("/api/v1/pages?limit=50&trash=true");
+    expect(el.querySelector("h1")?.textContent).toBe("Trash");
+    const row = el.querySelector("tbody tr");
+    expect(row?.querySelector("a")).toBeNull();
+    expect(row?.querySelector(".deleted-title")?.textContent).toBe("<b>Old</b>");
+    expect(row?.textContent).toContain("in 29 days");
+    act(() => row?.querySelector<HTMLButtonElement>(".restore")?.click());
+    await flush();
+    expect(sent.at(-1)).toMatchObject({
+      method: "POST",
+      url: `/api/v1/pages/${page(3).id}/restore`,
+    });
+    expect(el.querySelectorAll("tbody tr")).toHaveLength(0);
+    expect(el.querySelector(".note")?.textContent).toBe("Restored “<b>Old</b>”.");
   });
 
   it("shows folders, opens one, and files pages into it", async () => {

@@ -256,7 +256,7 @@ for (const engine of ENGINES) {
       }
       const actor = sessionActor(reader.user.id);
       const ids: string[] = [];
-      let after: { updatedAt: number; id: string } | undefined;
+      let after: { at: number; id: string } | undefined;
       for (;;) {
         const rows = await listReadablePages(t.ctx(), actor, {
           spaceId: other.space.id,
@@ -271,7 +271,7 @@ for (const engine of ENGINES) {
         }
         if (rows.length <= 2) break;
         const last = page[page.length - 1];
-        after = { updatedAt: last.updated_at, id: last.id };
+        after = { at: last.updated_at, id: last.id };
       }
       expect(ids.sort()).toEqual(visible.sort());
       const anon = await listReadablePages(t.ctx(), anonymous, {
