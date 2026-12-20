@@ -336,10 +336,9 @@ CREATE TABLE events (                             -- the outbox, §15.1
   created_at  INTEGER NOT NULL
 );
 
-CREATE TABLE subscriptions (                      -- (v0.2)
+CREATE TABLE subscriptions (                      -- (v0.2, 0009; no per-type column, D37)
   user_id     TEXT NOT NULL REFERENCES users(id),
   page_id     TEXT NOT NULL REFERENCES pages(id),
-  events      TEXT NOT NULL,                      -- JSON array of event types
   created_at  INTEGER NOT NULL,
   PRIMARY KEY (user_id, page_id)
 );

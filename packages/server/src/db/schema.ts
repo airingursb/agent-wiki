@@ -227,6 +227,13 @@ export interface JobsTable {
   updated_at: number;
 }
 
+/** People following a page they don't own (0009, D37). */
+export interface SubscriptionsTable {
+  user_id: string;
+  page_id: string;
+  created_at: number;
+}
+
 export interface IdempotencyKeysTable {
   actor_id: string;
   key: string;
@@ -257,6 +264,7 @@ export interface Database {
   folder_items: FolderItemsTable;
   comments: CommentsTable;
   reactions: ReactionsTable;
+  subscriptions: SubscriptionsTable;
   events: EventsTable;
   jobs: JobsTable;
   idempotency_keys: IdempotencyKeysTable;
@@ -402,6 +410,7 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "deleted_at",
   ],
   reactions: ["comment_id", "user_id", "name", "created_at"],
+  subscriptions: ["user_id", "page_id", "created_at"],
   events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],
   jobs: [
     "id",

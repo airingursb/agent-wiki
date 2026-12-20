@@ -275,6 +275,20 @@ All configurable (`limits.*`, §18.2).
   - **One server instance.** v0.2 streams and long polls wake up in process. Several instances (Postgres LISTEN/NOTIFY) stay in v0.5 (§20.5).
   - **MCP stays in v0.4** (§17.3); in v0.2 agents learn the CLI from the skill pack.
 - Status: **decided** (#91).
+
+### D37. Event streams and subscriptions
+
+- Context: §15.1 defines the outbox and §15.2 two SSE streams; the v0.2 review loop (live reload, `awiki watch`) needs both, with rules for what "relevant to me" means and how the outbox stays private (hard rule 9). This is the first of the two v0.2 contracts (D36).
+- **Decisions**:
+  - **Routes**: `GET /events` (signed-in), `GET /pages/{id}/events` (`canRead`), `GET|PUT|DELETE /pages/{id}/subscription`. Both streams answer `text/event-stream`, or one JSON page (`{ items, last_seq }`) with `Accept: application/json` for clients that poll.
+  - **Resume** with `Last-Event-ID` or `?after=<seq>`; a stream without either starts at the newest event. Filter with `?types=` (`comment.*` matches a group). Keep-alive comment every 25 s.
+  - **Payloads are ids and metadata only**, never bodies and never titles (§15.1 allowed titles for readers; leaving them out means no delivery path can leak one). A version `note` is kept and marked untrusted for agents. Event types: `page.created|published|updated|deleted|restored`, `comment.created|edited|deleted` (with `thread`, `parent`, `mentions`), `thread.resolved|reopened`, `reaction.added|removed` (with `thread`). Grant changes stay `page.updated` with `changed: ["grants"]`.
+  - **Relevant to me** (`GET /events`): pages I own or subscribe to, threads I started or replied in, events whose `mentions` name me; never events I caused. Handoff events join with the handoffs contract.
+  - **Permission at delivery, not at write.** Each event is delivered only if the receiver can read the page then (`canRead`; for a deleted page `canManage`, since only managers can restore it). Streams re-check access every 60 s and end with `stream.closed` when it is lost.
+  - **Subscriptions** (`0009_subscriptions`) are a plain `(user, page)` row; the per-type `events` column of the §6 draft is dropped, since `?types=` filters streams. Following needs `canRead`; tokens need only `read`, because it changes nothing but my own stream. Unfollowing always succeeds.
+  - **Tokens** read both streams with the `read` scope.
+- Why: the reader and agents get the same feed, and an event never says more than the receiver could already read.
+- Status: **decided** (#92).
 ### D16. CJK tokenisation; embeddings off by default
 
 - **Recommendation**: SQLite FTS5 with the `trigram` tokenizer for body text (works for CJK and substring search) plus `unicode61` for titles; Postgres `pg_trgm` + `tsvector('simple')`. Embeddings provider default `none`.

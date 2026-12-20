@@ -123,6 +123,12 @@ describe("route contract", () => {
     "POST /comments/{comment_id}/reopen",
     "PUT /comments/{comment_id}/reactions/{name}",
     "DELETE /comments/{comment_id}/reactions/{name}",
+    // v0.2 events contract (D37)
+    "GET /events",
+    "GET /pages/{page_id}/events",
+    "GET /pages/{page_id}/subscription",
+    "PUT /pages/{page_id}/subscription",
+    "DELETE /pages/{page_id}/subscription",
   ].sort();
 
   it("has exactly the agreed routes", () => {
