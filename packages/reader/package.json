@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.json --noEmit && vite build && vite build -c vite.bridge.config.ts"
   },
   "dependencies": {
+    "@awiki/core": "workspace:*",
     "preact": "^11.3.0"
   },
   "devDependencies": {

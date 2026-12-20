@@ -7,6 +7,7 @@ import { render } from "preact";
 import { parseShellInput } from "../input.js";
 import { App } from "./App.js";
 import "./shell.css";
+import "./comments.css";
 
 const root = document.getElementById("awiki-root");
 const raw = document.getElementById("awiki-shell")?.textContent ?? "";

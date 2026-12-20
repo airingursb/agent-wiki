@@ -1,9 +1,11 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { activeHeading, showToc, tocItems } from "../display.js";
 import type { ShellInput } from "../input.js";
-import { acceptMessage, type Heading, shellMessage } from "../protocol.js";
+import { acceptMessage, type Heading, type ShellMessage, shellMessage } from "../protocol.js";
+import { CommentsPanel, SelectionButton } from "./Comments.js";
 import { Share } from "./Share.js";
 import { Toc } from "./Toc.js";
+import { useComments } from "./useComments.js";
 
 /**
  * The iframe sandbox (design §8.3). Never add `allow-same-origin`: without it
@@ -28,6 +30,15 @@ export function App({ input }: { input: ShellInput }) {
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [scrollY, setScrollY] = useState(0);
   const [tocPinned, setTocPinned] = useState(false);
+  // The page's origin is opaque (no allow-same-origin), so "*" is the only
+  // target origin that reaches it. Messages carry only ids, anchors or requests.
+  const send = useCallback(
+    (msg: ShellMessage) => frame.current?.contentWindow?.postMessage(shellMessage(msg), "*"),
+    [],
+  );
+  const comments = useComments(input, send);
+  const onComment = useRef(comments.onBridge);
+  onComment.current = comments.onBridge;
 
   // Layout effect: listen before the browser paints and the frame can load.
   useLayoutEffect(() => {
@@ -36,6 +47,7 @@ export function App({ input }: { input: ShellInput }) {
       if (!msg) return;
       if (msg.type === "headings") setHeadings(msg.items);
       else if (msg.type === "scroll") setScrollY(msg.y);
+      onComment.current(msg);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -46,17 +58,40 @@ export function App({ input }: { input: ShellInput }) {
   const active = activeHeading(headings, scrollY);
   const tocVisible = showToc(display, items.length);
 
-  // The page's origin is opaque (no allow-same-origin), so "*" is the only
-  // target origin that reaches it. Messages carry only a heading id or a request.
-  const send = (msg: Parameters<typeof shellMessage>[0]) =>
-    frame.current?.contentWindow?.postMessage(shellMessage(msg), "*");
+  const openCount = (comments.threads ?? []).filter(
+    (t) => t.state === "open" && (!t.deleted || t.replies.some((r) => !r.deleted)),
+  ).length;
+  const commentsButton = comments.enabled && (
+    <button
+      type="button"
+      class={`awiki-comments-toggle${display.header === "none" ? " floating" : ""}`}
+      aria-pressed={comments.open}
+      title="Comments"
+      onClick={() => comments.setOpen(!comments.open)}
+    >
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M4 5h16v11H9l-5 4z" />
+      </svg>
+      <span>{openCount > 0 ? openCount : ""}</span>
+      <span class="awiki-sr">Comments</span>
+    </button>
+  );
   const scrollTo = (id: string) => send({ type: "scroll-to", id });
   const scrollBy = (dy: number) => send({ type: "scroll-by", dy });
   const onPinnedChange = useCallback((p: boolean) => setTocPinned(p), []);
 
   return (
     <div
-      class={`awiki-shell header-${display.header}${tocVisible ? ` with-toc${tocPinned ? " toc-pinned" : ""}` : ""}`}
+      class={`awiki-shell header-${display.header}${tocVisible ? ` with-toc${tocPinned ? " toc-pinned" : ""}` : ""}${comments.enabled && comments.open ? " with-comments" : ""}`}
     >
       {display.header !== "none" && (
         <header class="awiki-topbar">
@@ -92,8 +127,10 @@ export function App({ input }: { input: ShellInput }) {
             </span>
           )}
           <Share pageId={page.id} visibility={page.visibility} share={input.share} />
+          {commentsButton}
         </header>
       )}
+      {display.header === "none" && !comments.open && commentsButton}
       {tocVisible && (
         <Toc
           items={items}
@@ -111,9 +148,16 @@ export function App({ input }: { input: ShellInput }) {
           sandbox={SANDBOX}
           referrerpolicy="no-referrer"
           // Ask again once loaded, in case the first report raced our listener.
-          onLoad={() => send({ type: "report" })}
+          onLoad={() => {
+            send({ type: "report" });
+            comments.pushHighlights();
+          }}
         />
       </main>
+      {comments.enabled && comments.open && <CommentsPanel s={comments} input={input} />}
+      {comments.enabled && input.viewer.can_comment && (
+        <SelectionButton s={comments} frame={frame.current} />
+      )}
     </div>
   );
 }

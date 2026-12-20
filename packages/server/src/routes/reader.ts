@@ -18,6 +18,10 @@ import { fileURLToPath } from "node:url";
 import {
   type Actor,
   AwikiError,
+  type CommentsMode,
+  canComment,
+  canEdit,
+  canManage,
   isId,
   manageDenial,
   type PageAccess,
@@ -236,10 +240,12 @@ async function shellPage(
 ) {
   const ctx = readCtx(deps.db, deps.clock);
   const canShare = manageDenial(actor, access, "share") === null;
-  const [space, author, owner] = await Promise.all([
+  const display = displayOf(page);
+  const [space, author, owner, me] = await Promise.all([
     getSpace(ctx, page.space_id),
     getUser(ctx, version.author_id),
     canShare ? getUser(ctx, page.owner_id) : Promise.resolve(null),
+    actor.kind === "user" ? getUser(ctx, actor.userId) : Promise.resolve(undefined),
   ]);
   const pass = mintPass(deps, ctx, actor, page, version);
   const input = {
@@ -258,7 +264,14 @@ async function shellPage(
         : { handle: "unknown", display_name: "Unknown user" },
     },
     content_url: pass.url,
-    display: displayOf(page),
+    display,
+    // What the comments panel may offer (D32); the server re-checks every write.
+    viewer: {
+      me: me ? { handle: me.handle, display_name: me.display_name } : null,
+      can_comment: canComment(actor, access, display.comments as CommentsMode),
+      can_edit: canEdit(actor, access),
+      can_manage: canManage(actor, access),
+    },
     // Only for people who may change sharing (§8.2 share menu); others get a plain badge.
     share: canShare
       ? {

@@ -34,3 +34,10 @@ PATCH /api/v1/folders/:folder_id -> awiki folder mv <path> <new path>
 DELETE /api/v1/folders/:folder_id -> awiki folder rm <path>
 PUT /api/v1/folders/:folder_id/pages/:page_id -> awiki folder add <path> <page>
 DELETE /api/v1/folders/:folder_id/pages/:page_id -> awiki folder remove <path> <page>
+POST /api/v1/pages/:page_id/comments -> awiki comment <page> --body <text>
+PATCH /api/v1/comments/:comment_id -> awiki comment edit <cm_> --body <text>
+DELETE /api/v1/comments/:comment_id -> awiki comment --delete <cm_>
+POST /api/v1/comments/:comment_id/resolve -> awiki comment --resolve <cm_>
+POST /api/v1/comments/:comment_id/reopen -> awiki comment --reopen <cm_>
+PUT /api/v1/comments/:comment_id/reactions/:name -> awiki react <cm_> <name>
+DELETE /api/v1/comments/:comment_id/reactions/:name -> awiki react <cm_> <name> --remove

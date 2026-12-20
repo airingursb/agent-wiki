@@ -12,6 +12,14 @@ import {
   sessions,
 } from "./commands/account.js";
 import { LOGIN_FLAGS, LOGOUT_FLAGS, login, logout, WHOAMI_FLAGS, whoami } from "./commands/auth.js";
+import {
+  COMMENT_FLAGS,
+  COMMENTS_FLAGS,
+  comment,
+  comments,
+  REACT_FLAGS,
+  react,
+} from "./commands/comment.js";
 import { FOLDER_FLAGS, folder } from "./commands/folder.js";
 import {
   DELETE_FLAGS,
@@ -70,6 +78,9 @@ const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   sessions: { flags: SESSIONS_FLAGS, run: sessions },
   invite: { flags: INVITE_FLAGS, run: invite },
   folder: { flags: FOLDER_FLAGS, run: folder },
+  comments: { flags: COMMENTS_FLAGS, run: comments },
+  comment: { flags: COMMENT_FLAGS, run: comment },
+  react: { flags: REACT_FLAGS, run: react },
   publish: { flags: PUBLISH_FLAGS, run: publish },
   pull: { flags: PULL_FLAGS, run: pull },
   get: { flags: GET_FLAGS, run: get },

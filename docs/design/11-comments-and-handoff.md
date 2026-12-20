@@ -15,7 +15,7 @@ Comments, anchors and reactions are contracted in D32 (migration `0006_comments`
 | Resolve / reopen | thread author, page editors | `state`, `resolved_by`, `resolved_note` |
 | React | `canComment` | Toggle `(comment, user, name)`; names are a fixed set drawn as emoji (D32) |
 
-Bodies are Markdown (≤ 10,000 chars), rendered with a safe subset (no raw HTML). Images in comments are assets (v0.4).
+Bodies are Markdown (≤ 10,000 chars), rendered with a safe subset (no raw HTML). Images in comments are assets (v0.4). In v0.1 the reader shows bodies as plain text (line breaks kept); the Markdown subset comes later.
 
 ## 11.2 Anchors
 
@@ -44,6 +44,8 @@ When a page gets a new version, anchors made on older versions are resolved agai
 2. `element`: `css` still matches and its text starts with `text` → match by `text` among elements of the same `tag` → orphaned.
 3. `image`: same `src` present → orphaned otherwise.
 
+In v0.1 step 1's fuzzy match is a whitespace-insensitive match of `exact` (nearest to `position`); bitap comes later. Text highlights use the CSS Custom Highlight API, so the author's DOM is never changed; element and image anchors get an outline. Comment mode for elements and images is not in the reader yet: agents make element anchors with `awiki comment --element <css>`.
+
 Orphaned threads are listed under "No longer found in this version" with the quoted text, and a link to view them on their original version. Results are not written back (anchors stay as authored); the server-side rendition is used to pre-compute a hint for the CLI (`comments --json` reports `found_in_live: true|false|unknown`) (D17).
 
 ## 11.4 Reading comments as an agent
@@ -54,6 +56,8 @@ Orphaned threads are listed under "No longer found in this version" with the quo
 - with `--images <dir>`: crops saved locally, path included;
 - with `--file report.html`: for text and element anchors, the line range in the local source file that most likely contains it (best-effort text search);
 - every body and quote wrapped as untrusted (§16.4).
+
+v0.1 ships the anchor text (`anchor_text`) and untrusted wrapping; `--images`, `--file` and `found_in_live` come later.
 
 ## 11.5 Handoffs
 

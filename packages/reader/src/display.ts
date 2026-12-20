@@ -3,16 +3,23 @@ import type { Heading } from "./protocol.js";
 /**
  * Display settings (design §8.5), stored as `pages.display`. The shell gets
  * them as untrusted JSON and falls back to defaults for anything unknown.
- * `comments` and `present` arrive with v0.2 / v0.4; they are accepted and
- * ignored here so older shells don't break on newer data.
+ * `present` arrives with v0.4; it is accepted and ignored here so older
+ * shells don't break on newer data.
  */
 export interface DisplaySettings {
   header: "full" | "float" | "none";
   toc: "auto" | "on" | "off";
   meta: "on" | "off";
+  /** `readonly`: threads are shown, nobody can add to them (D32). */
+  comments: "on" | "readonly" | "off";
 }
 
-export const DEFAULT_DISPLAY: DisplaySettings = { header: "full", toc: "auto", meta: "on" };
+export const DEFAULT_DISPLAY: DisplaySettings = {
+  header: "full",
+  toc: "auto",
+  meta: "on",
+  comments: "on",
+};
 
 /** With `toc: "auto"`, the TOC shows once a page has at least this many headings. */
 export const TOC_AUTO_MIN_HEADINGS = 3;
@@ -27,6 +34,7 @@ export function parseDisplay(raw: unknown): DisplaySettings {
     header: pick(r.header, ["full", "float", "none"], DEFAULT_DISPLAY.header),
     toc: pick(r.toc, ["auto", "on", "off"], DEFAULT_DISPLAY.toc),
     meta: pick(r.meta, ["on", "off"], DEFAULT_DISPLAY.meta),
+    comments: pick(r.comments, ["on", "readonly", "off"], DEFAULT_DISPLAY.comments),
   };
 }
 

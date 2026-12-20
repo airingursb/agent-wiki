@@ -15,11 +15,11 @@ describe("parseDisplay", () => {
     [null, DEFAULT_DISPLAY],
     ["full", DEFAULT_DISPLAY],
     [
-      { header: "none", toc: "off", meta: "off" },
-      { header: "none", toc: "off", meta: "off" },
+      { header: "none", toc: "off", meta: "off", comments: "readonly" },
+      { header: "none", toc: "off", meta: "off", comments: "readonly" },
     ],
     [{ header: "float" }, { ...DEFAULT_DISPLAY, header: "float" }],
-    [{ header: "FULL", toc: 1, meta: true, comments: "off" }, DEFAULT_DISPLAY],
+    [{ header: "FULL", toc: 1, meta: true, comments: "OFF" }, DEFAULT_DISPLAY],
   ])("%j", (raw, expected) => {
     expect(parseDisplay(raw)).toEqual(expected);
   });
