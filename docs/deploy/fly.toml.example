@@ -15,6 +15,7 @@ primary_region = "sin"           # near your Supabase region
   AWIKI_CONTENT_PORT = "8080"                             # one port, routed by Host
   AWIKI_TRUST_PROXY = "1"                                 # Fly's edge appends to X-Forwarded-For
   AWIKI_BLOBS = "s3://awiki?endpoint=https://<ref>.storage.supabase.co/storage/v1/s3&region=<region>"
+  # On Cloudflare R2 instead: AWIKI_BLOBS = "s3://awiki", AWIKI_S3_ENDPOINT = "https://<account-id>.r2.cloudflarestorage.com", AWIKI_S3_REGION = "auto"
   AWIKI_BOOTSTRAP_ADMIN = "alice"
 
 [http_service]

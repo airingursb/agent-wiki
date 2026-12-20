@@ -77,6 +77,33 @@ rclone sync old:awiki new:awiki        # two S3 remotes pointing at the old and 
 
 Then point the settings at the new project, and drop the old schema, role and bucket once the new deployment checks out.
 
+## Blobs on Cloudflare R2 instead of Supabase Storage
+
+The blob store speaks plain S3, so any S3-compatible bucket works. Cloudflare R2 is a good fit: its tokens can be limited to one bucket (Supabase Storage keys reach every bucket in the project), and it charges nothing for egress.
+
+1. In Cloudflare, go to **R2 → Create bucket**, name it `awiki`, and keep it private: no public access, no custom domain.
+2. Go to **R2 → Manage API tokens → Create API token**. Choose **Object Read & Write**, scope it to **the `awiki` bucket only**, then create it. The page shows a token value, an Access Key ID and a Secret Access Key:
+
+   | Shown by Cloudflare | Setting |
+   | --- | --- |
+   | Access Key ID (32 hex characters) | `AWIKI_S3_ACCESS_KEY_ID` |
+   | Secret Access Key (64 hex characters) | `AWIKI_S3_SECRET_ACCESS_KEY` |
+   | Token value | not used: that is for Cloudflare's own API, not S3 |
+
+3. Point the server at the bucket:
+
+   ```sh
+   AWIKI_BLOBS=s3://awiki
+   AWIKI_S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+   AWIKI_S3_REGION=auto
+   ```
+
+   The endpoint is the bucket's **S3 API** address without the trailing `/awiki`. `/api/v1/ready` lists the bucket, so a wrong key, endpoint or scope shows up there as a 503 right after start.
+
+Skip the Storage part of step 2 in that case. Wherever the steps below mention the Storage endpoint, keys or bucket, use the R2 values from this section instead (the settings table and the Fly example note it too).
+
+**Switching an existing deployment.** Blobs are content-addressed, so copying them into the new store keeps every existing page readable. Copy them before restarting the server on the new store. Keys are the same in every store (`aa/bb/<sha256>`, under the URL's prefix if it has one), so you can use `rclone copy` between two S3 remotes, or upload a `disk:` store's `blobs/` files with their relative paths as keys.
+
 ## 3. Settings
 
 | Variable | Value |
@@ -87,8 +114,8 @@ Then point the settings at the new project, and drop the old schema, role and bu
 | `AWIKI_TRUST_PROXY` | `1` (one proxy in front: Fly's edge). Use the number of proxies that append to `X-Forwarded-For` on your host |
 | `AWIKI_DATABASE_URL` | the session pooler string from step 2 (secret) |
 | `AWIKI_DATABASE_CA` | contents of `prod-ca-2021.crt` (secret) |
-| `AWIKI_BLOBS` | `s3://awiki?endpoint=https://<ref>.storage.supabase.co/storage/v1/s3&region=<region>` |
-| `AWIKI_S3_ACCESS_KEY_ID`, `AWIKI_S3_SECRET_ACCESS_KEY` | the Storage S3 keys (secrets) |
+| `AWIKI_BLOBS` | `s3://awiki?endpoint=https://<ref>.storage.supabase.co/storage/v1/s3&region=<region>`. On R2: `s3://awiki` plus `AWIKI_S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com` and `AWIKI_S3_REGION=auto` |
+| `AWIKI_S3_ACCESS_KEY_ID`, `AWIKI_S3_SECRET_ACCESS_KEY` | the Storage S3 keys, or the R2 token's Access Key ID and Secret Access Key (secrets) |
 | `AWIKI_PASS_KEY` | `openssl rand -hex 32` (secret). Required when the container has no persistent disk, or content links break on every restart |
 | `AWIKI_BOOTSTRAP_ADMIN` | your handle, e.g. `alice`. The first start creates this admin and prints a one-time password |
 
@@ -136,7 +163,7 @@ echo '# Hello' > hello.md && npx awiki publish hello.md --json
 
 The published page should open at the printed `/p/pg_…` URL. In Supabase you should now see:
 - tables under the `awiki` schema (Table editor, schema `awiki`);
-- an object under `awiki/` in the bucket, named by its sha256.
+- an object under `awiki/` in the bucket, named by its sha256 (on R2: in the R2 bucket `awiki`, under `aa/bb/<sha256>`).
 
 ## 6. Backups and upgrades
 
@@ -151,7 +178,7 @@ The published page should open at the printed `/p/pg_…` URL. In Supabase you s
 | --- | --- |
 | `self-signed certificate in certificate chain` | `AWIKI_DATABASE_CA` is missing or isn't the certificate from Database settings |
 | `connect ENETUNREACH 2a05:…` | The direct connection is IPv6-only; use the session pooler string |
-| `/ready` is 503, logs show `S3 bucket awiki: HTTP 403` | Wrong S3 keys, region, or endpoint (it must end in `/storage/v1/s3`) |
+| `/ready` is 503, logs show `S3 bucket awiki: HTTP 403` | Wrong S3 keys, region or endpoint. Supabase Storage: the endpoint must end in `/storage/v1/s3`. R2: the endpoint is `https://<account-id>.r2.cloudflarestorage.com` with no path, the region is `auto`, and the token must be scoped to this bucket with Object Read & Write |
 | `S3 … HTTP 404 NoSuchBucket` | Create the bucket, or fix its name in `AWIKI_BLOBS` |
 | `Tenant or user not found` | The pooler user is `postgres.<ref>` (or `awiki_app.<ref>`), not `postgres`; or the pooler host's `aws-<n>` is wrong |
 | `permission denied for database postgres` during migrations | Server older than this guide: upgrade the image (migrations used to need CREATE on the database) |
