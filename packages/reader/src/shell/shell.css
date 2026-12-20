@@ -73,6 +73,29 @@ body,
   border-radius: 8px;
   background: var(--awiki-bg);
 }
+.awiki-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.awiki-home-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -8px;
+  border-radius: 6px;
+  color: var(--awiki-accent);
+  flex-shrink: 0;
+}
+.awiki-home-link:hover,
+.awiki-home-link:focus-visible {
+  background: color-mix(in srgb, var(--awiki-accent) 10%, transparent);
+}
 .awiki-title {
   font-size: 15px;
   font-weight: 600;

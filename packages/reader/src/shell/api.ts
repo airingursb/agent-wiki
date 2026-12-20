@@ -83,3 +83,37 @@ export function putGrant(pageId: string, handle: string, scope: Grant["scope"]):
 export function deleteGrant(pageId: string, handle: string): Promise<void> {
   return call("DELETE", `/pages/${enc(pageId)}/grants/${enc(handle)}`);
 }
+
+export type PageKind = "html" | "md" | "slides" | "app";
+
+export interface PageSummary {
+  id: string;
+  title: string;
+  kind: PageKind;
+  visibility: Visibility;
+  space: { name: string };
+  owner: { handle: string; display_name: string };
+  live: { number: number } | null;
+  updated_at: number;
+}
+
+export interface PageListQuery {
+  space?: string;
+  owner?: "me";
+  kind?: PageKind;
+  q?: string;
+  cursor?: string;
+}
+
+/** One page of `GET /pages`, newest first, already filtered to what the viewer can read. */
+export function listPages(
+  query: PageListQuery,
+): Promise<{ items: PageSummary[]; next_cursor: string | null }> {
+  const params = new URLSearchParams({ limit: "50" });
+  for (const [k, v] of Object.entries(query)) if (v) params.set(k, v);
+  return call("GET", `/pages?${params}`);
+}
+
+export function signOut(): Promise<void> {
+  return call("POST", "/auth/logout", {});
+}

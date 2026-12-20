@@ -18,6 +18,11 @@ writeFileSync(
       isEntry: true,
       css: ["assets/main-def456.css"],
     },
+    "src/home/main.tsx": {
+      file: "assets/home-111aaa.js",
+      isEntry: true,
+      css: ["assets/home-222bbb.css"],
+    },
   }),
 );
 writeFileSync(join(SHELL, "assets", "main-abc123.js"), "console.log('shell')");
@@ -172,6 +177,30 @@ for (const engine of ENGINES) {
         shellInput((await a.call("GET", `/p/${page.id}`, { cookie: o.cookie })).text).share
           .link_edit,
       ).toBe(true);
+    });
+
+    it("serves the home page to signed-in users and sends others to sign in", async () => {
+      const anon = await a.call("GET", "/");
+      expect(anon.status).toBe(303);
+      expect(anon.headers.get("Location")).toBe("/login?next=%2F");
+
+      const o = await owner();
+      const res = await a.call("GET", "/", { cookie: o.cookie });
+      expect(res.status).toBe(200);
+      expect(res.text).toContain('<script type="module" src="/_shell/assets/home-111aaa.js">');
+      expect(res.text).toContain('<link rel="stylesheet" href="/_shell/assets/home-222bbb.css">');
+      const csp = res.headers.get("Content-Security-Policy") ?? "";
+      expect(csp).toContain("script-src 'self'");
+      expect(csp).not.toContain("frame-src"); // the home page embeds no content
+      expect(res.headers.get("X-Frame-Options")).toBe("DENY");
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+      const m = /<script type="application\/json" id="awiki-home">([^<]*)<\/script>/.exec(res.text);
+      const input = JSON.parse(m?.[1] as string);
+      expect(input.me).toMatchObject({ handle: o.handle });
+      expect(input.spaces).toEqual([{ name: o.handle, kind: "personal" }]);
+      // Only the viewer's own data: no other user's handle appears.
+      const other = await owner();
+      expect(res.text).not.toContain(other.handle);
     });
 
     it("describes only public pages to link previews (§8.7)", async () => {
