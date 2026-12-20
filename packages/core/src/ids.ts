@@ -13,6 +13,7 @@ export const ID_PREFIXES = {
   token: "tk",
   user: "usr",
   session: "ses",
+  invite: "inv",
   share_link: "sl",
   access_request: "ar",
   event: "ev",

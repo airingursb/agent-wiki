@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { passKey, type ServerConfig, verifyPass } from "../../src/index.js";
+import { cssOf } from "../../src/routes/reader.js";
 import { ENGINES } from "../store/harness.js";
 import { ORIGIN, useApp } from "./app.js";
 
@@ -370,5 +371,26 @@ describe("reader without a shell build", () => {
     const res = await a.call("GET", `/p/${json.page.id}`, { cookie });
     expect(res.status).toBe(503);
     expect(res.text).toContain("pnpm build");
+  });
+});
+
+describe("cssOf", () => {
+  it("collects stylesheets from imported chunks, once each, imports first", () => {
+    // What Vite wrote when home.css was shared by the home and account entries.
+    const m = {
+      "_home.js": { file: "assets/home.js", imports: ["_rt.js"], css: ["assets/home.css"] },
+      "_rt.js": { file: "assets/rt.js" },
+      "src/account/main.tsx": {
+        file: "assets/a.js",
+        imports: ["_rt.js", "_home.js"],
+        css: ["assets/account.css"],
+      },
+      "src/home/main.tsx": { file: "assets/h.js", imports: ["_rt.js", "_home.js"] },
+      "_loop.js": { imports: ["_loop.js"], css: ["assets/loop.css"] },
+    };
+    expect(cssOf(m, "src/home/main.tsx")).toEqual(["assets/home.css"]);
+    expect(cssOf(m, "src/account/main.tsx")).toEqual(["assets/home.css", "assets/account.css"]);
+    expect(cssOf(m, "_loop.js")).toEqual(["assets/loop.css"]);
+    expect(cssOf(m, "missing")).toEqual([]);
   });
 });

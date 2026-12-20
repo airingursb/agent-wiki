@@ -15,6 +15,8 @@ export interface Io {
   sleep: (ms: number) => Promise<void>;
   now: () => number;
   readStdin: () => Promise<string>;
+  /** Asks for a secret on a terminal without echoing it. Absent when stdin isn't a TTY. */
+  promptSecret?: (label: string) => Promise<string>;
   /** Human progress and instructions; never mixed into `--json` stdout. */
   log: (line: string) => void;
   /** Opens a URL in the user's browser, best effort. */

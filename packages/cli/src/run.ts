@@ -1,6 +1,16 @@
 import { homedir, hostname } from "node:os";
 import { AwikiError, VERSION } from "@awiki/core";
 import { type FlagSpec, parseArgs } from "./args.js";
+import {
+  INVITE_FLAGS,
+  invite,
+  PASSWORD_FLAGS,
+  PROFILE_FLAGS,
+  password,
+  profile,
+  SESSIONS_FLAGS,
+  sessions,
+} from "./commands/account.js";
 import { LOGIN_FLAGS, LOGOUT_FLAGS, login, logout, WHOAMI_FLAGS, whoami } from "./commands/auth.js";
 import {
   DELETE_FLAGS,
@@ -54,6 +64,10 @@ const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   logout: { flags: LOGOUT_FLAGS, run: logout },
   whoami: { flags: WHOAMI_FLAGS, run: whoami },
   token: { flags: TOKEN_FLAGS, run: token },
+  profile: { flags: PROFILE_FLAGS, run: profile },
+  password: { flags: PASSWORD_FLAGS, run: password },
+  sessions: { flags: SESSIONS_FLAGS, run: sessions },
+  invite: { flags: INVITE_FLAGS, run: invite },
   publish: { flags: PUBLISH_FLAGS, run: publish },
   pull: { flags: PULL_FLAGS, run: pull },
   get: { flags: GET_FLAGS, run: get },
@@ -88,6 +102,7 @@ export function defaultIo(): Io {
       return Buffer.concat(chunks).toString("utf8");
     },
     log: (line) => process.stderr.write(`${line}\n`),
+    ...(process.stdin.isTTY ? { promptSecret } : {}),
     openUrl: () => {},
     stdoutIsTTY: process.stdout.isTTY === true,
     print: (text) => process.stdout.write(text),
@@ -140,4 +155,33 @@ export async function run(argv: string[], io: Io = defaultIo()): Promise<RunResu
     const { stderr, code } = renderError(err, json);
     return { code, stdout: "", stderr };
   }
+}
+
+/** Reads one line from the terminal without echoing it (passwords). */
+function promptSecret(label: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const stdin = process.stdin;
+    process.stderr.write(label);
+    let value = "";
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding("utf8");
+    const done = (err?: Error) => {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.off("data", onData);
+      process.stderr.write("\n");
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const onData = (chunk: string) => {
+      for (const ch of chunk) {
+        if (ch === "\r" || ch === "\n") return done();
+        if (ch === "\u0003") return done(new AwikiError("invalid_argument", "Cancelled."));
+        if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1);
+        else value += ch;
+      }
+    };
+    stdin.on("data", onData);
+  });
 }

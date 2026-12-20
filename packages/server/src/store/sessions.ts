@@ -7,6 +7,8 @@ import { hashSecret, randomSecret } from "./secrets.js";
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** Extend at most once an hour, so reads don't write on every request. */
 const SLIDE_EVERY_MS = 60 * 60 * 1000;
+/** Record activity for "Signed-in browsers" at most once a minute (D30). */
+const SEEN_EVERY_MS = 60 * 1000;
 
 /** Creates a session. The plaintext secret goes in the cookie and is never stored. */
 export async function createSession(
@@ -55,18 +57,54 @@ export async function lookupSession(
     .executeTakeFirst();
   if (!user) return null;
   let renewed = false;
+  const set: { expires_at?: number; last_seen_at?: number } = {};
   if (session.expires_at - now < SESSION_TTL_MS - SLIDE_EVERY_MS) {
-    session.expires_at = now + SESSION_TTL_MS;
+    session.expires_at = set.expires_at = now + SESSION_TTL_MS;
     renewed = true;
-    await ctx.q
-      .updateTable("sessions")
-      .set({ expires_at: session.expires_at })
-      .where("id", "=", session.id)
-      .execute();
+  }
+  if (session.last_seen_at === null || now - session.last_seen_at >= SEEN_EVERY_MS) {
+    session.last_seen_at = set.last_seen_at = now;
+  }
+  if (Object.keys(set).length > 0) {
+    await ctx.q.updateTable("sessions").set(set).where("id", "=", session.id).execute();
   }
   return { session, user, renewed };
 }
 
 export async function deleteSession(ctx: Ctx, id: string): Promise<void> {
   await ctx.q.deleteFrom("sessions").where("id", "=", id).execute();
+}
+
+/** A user's unexpired sessions, most recently used first. */
+export function listSessions(ctx: Ctx, userId: string) {
+  return ctx.q
+    .selectFrom("sessions")
+    .selectAll()
+    .where("user_id", "=", userId)
+    .where("expires_at", ">", ctx.now())
+    .orderBy((eb) => eb.fn.coalesce("last_seen_at", "created_at"), "desc")
+    .orderBy("id")
+    .execute();
+}
+
+/** Ends one of `userId`'s sessions. False when it isn't theirs (or is gone). */
+export async function deleteUserSession(ctx: Ctx, userId: string, id: string): Promise<boolean> {
+  const r = await ctx.q
+    .deleteFrom("sessions")
+    .where("id", "=", id)
+    .where("user_id", "=", userId)
+    .executeTakeFirst();
+  return Number(r.numDeletedRows) > 0;
+}
+
+/** Ends every session of `userId` except `keepId`; returns how many ended. */
+export async function deleteOtherSessions(
+  ctx: Ctx,
+  userId: string,
+  keepId: string | null,
+): Promise<number> {
+  let q = ctx.q.deleteFrom("sessions").where("user_id", "=", userId);
+  if (keepId) q = q.where("id", "!=", keepId);
+  const r = await q.executeTakeFirst();
+  return Number(r.numDeletedRows);
 }

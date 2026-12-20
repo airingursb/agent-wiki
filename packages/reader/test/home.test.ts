@@ -6,7 +6,7 @@ import { Home, publishHint, queryFor, updatedLabel } from "../src/home/Home.js";
 import { type HomeInput, parseHomeInput } from "../src/home/input.js";
 
 const input: HomeInput = {
-  me: { handle: "alice", display_name: "Alice", role: "member" },
+  me: { handle: "alice", display_name: "Alice", role: "member", avatar_url: null },
   spaces: [
     { name: "alice", kind: "personal" },
     { name: "eng", kind: "team" },

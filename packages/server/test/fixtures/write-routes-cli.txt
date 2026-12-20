@@ -19,3 +19,13 @@ DELETE /api/v1/pages/:page_id/grants/:user -> awiki ungrant <page> <user>
 POST /login -> awiki login <url> (browser form behind the device flow)
 POST /login/cli -> awiki login <url> (approval form for the device flow)
 POST /p/:page_id/unlock -> awiki get <page> --password <password> (password form in the reader)
+PATCH /api/v1/me/profile -> awiki profile set --name <name>
+PUT /api/v1/me/password -> awiki password
+PUT /api/v1/me/avatar -> awiki profile set --avatar <file>
+DELETE /api/v1/me/avatar -> awiki profile set --no-avatar
+DELETE /api/v1/me/sessions -> awiki sessions revoke --all
+DELETE /api/v1/me/sessions/:session_id -> awiki sessions revoke <ses_>
+POST /api/v1/invites -> awiki invite create
+DELETE /api/v1/invites/:invite_id -> awiki invite revoke <inv_>
+POST /api/v1/invites/check -> awiki invite accept <link> (the join page checks the code first)
+POST /api/v1/invites/accept -> awiki invite accept <link> --handle <h> --name <n>
