@@ -1,0 +1,359 @@
+/**
+ * Comments, threads and reactions (§11.1, D32, api/openapi.yaml › comments).
+ * Who may do what is decided in `core/permissions.ts`: `canRead` to see,
+ * `commentDenial` to comment, reply and react, `canEdit` / `canManage` for
+ * resolving and moderating. Bodies and anchors are stored as given and shown
+ * as text; the server never re-anchors (§11.3).
+ */
+import {
+  type Actor,
+  API_PREFIX,
+  AwikiError,
+  type CommentsMode,
+  canEdit,
+  canManage,
+  commentDenial,
+  hasScope,
+  isId,
+  isReactionName,
+  MAX_ANCHOR_BYTES,
+  MAX_COMMENT_BODY,
+  parseAnchor,
+  type ReactionName,
+} from "@awiki/core";
+import type { Context, Hono } from "hono";
+import type { CommentsTable } from "../db/schema.js";
+import { requireUser } from "../http/auth.js";
+import { encodeCursor, jsonBody, pageQuery } from "../http/body.js";
+import { commentJson, commentsJson } from "../http/comment-json.js";
+import type { AppDeps, AppEnv } from "../http/env.js";
+import { idempotentWrite } from "../http/idempotent.js";
+import { displayOf } from "../http/page-json.js";
+import {
+  denialError,
+  type LoadedPage,
+  loadPage,
+  parseVersionSelector,
+  resolveVersion,
+} from "../http/pages.js";
+import { FixedWindowLimiter } from "../http/rate-limit.js";
+import {
+  addReaction,
+  createComment,
+  deleteComment,
+  editComment,
+  getComment,
+  listThreads,
+  removeReaction,
+  setThreadState,
+} from "../store/comments.js";
+import type { Ctx } from "../store/context.js";
+import { readCtx, transaction } from "../store/tx.js";
+import { rawJson } from "./pages.js";
+
+/** New comments per user: generous for people, a brake for runaway agents. */
+export const COMMENTS_PER_MINUTE = 30;
+
+function commentNotFound(id: string): AwikiError {
+  return new AwikiError("not_found", `No comment ${id} that you can see.`, {
+    hint: "List a page's comments with `awiki comments <page>`.",
+  });
+}
+
+/** Can this actor comment on the page? Throws the reason when not. */
+function assertCanComment(actor: Actor, loaded: LoadedPage) {
+  const mode = displayOf(loaded.page).comments as CommentsMode;
+  const denial = commentDenial(actor, loaded.access, mode);
+  if (!denial) return;
+  if (denial.code === "forbidden" && denial.reason === "comments_off") {
+    throw new AwikiError("forbidden", "Comments are turned off on this page.", {
+      hint: "Its owner or an editor can turn them on in the page's display settings.",
+      details: { need: "comment", reason: "comments_off" },
+    });
+  }
+  throw denialError(denial, loaded.page);
+}
+
+function body(raw: Record<string, unknown>): string {
+  const v = raw.body;
+  if (typeof v !== "string" || v.trim() === "" || v.length > MAX_COMMENT_BODY) {
+    throw new AwikiError(
+      "invalid_argument",
+      `\`body\` must be 1–${MAX_COMMENT_BODY} characters of Markdown.`,
+      {
+        details: { field: "body", reason: v === undefined ? "missing" : "invalid" },
+      },
+    );
+  }
+  return v;
+}
+
+function onlyKeys(raw: Record<string, unknown>, allowed: string[]) {
+  for (const k of Object.keys(raw)) {
+    if (!allowed.includes(k)) {
+      throw new AwikiError("invalid_argument", `Unknown field \`${k}\`.`, {
+        details: { field: k, reason: "unknown" },
+      });
+    }
+  }
+}
+
+export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
+  const P = API_PREFIX;
+  const read = () => readCtx(deps.db, deps.clock);
+  const posting = new FixedWindowLimiter(
+    { limit: COMMENTS_PER_MINUTE, windowMs: 60_000 },
+    deps.clock,
+  );
+  const viewer = (c: Context<AppEnv>) => {
+    const a = c.get("auth").actor;
+    return a.kind === "user" ? a.userId : null;
+  };
+
+  /** The comment (not deleted unless allowed) and its page, readable by the actor; else 404. */
+  async function loadComment(
+    ctx: Ctx,
+    actor: Actor,
+    id: string,
+    o: { allowDeleted?: boolean } = {},
+  ): Promise<{ comment: CommentsTable; loaded: LoadedPage }> {
+    const comment = isId("comment", id) ? await getComment(ctx, id) : undefined;
+    if (!comment || (comment.deleted_at !== null && !o.allowDeleted)) throw commentNotFound(id);
+    const loaded = await loadPage(ctx, actor, comment.page_id, "read").catch(() => {
+      throw commentNotFound(id);
+    });
+    return { comment, loaded };
+  }
+
+  app.get(`${P}/pages/:page_id/comments`, async (c) => {
+    const actor = c.get("auth").actor;
+    const ctx = read();
+    const loaded = await loadPage(ctx, actor, c.req.param("page_id"), "read");
+    const state = c.req.query("state") ?? "all";
+    if (state !== "open" && state !== "resolved" && state !== "all") {
+      throw new AwikiError("invalid_argument", "`state` must be open, resolved or all.", {
+        details: { field: "state", reason: "invalid" },
+      });
+    }
+    const { limit, cursor } = pageQuery<{ c: number; i: string }>(c);
+    const threads = await listThreads(ctx, loaded.page.id, {
+      limit,
+      ...(state === "all" ? {} : { state }),
+      ...(cursor ? { after: { createdAt: cursor.c, id: cursor.i } } : {}),
+    });
+    const shown = threads.slice(0, limit);
+    const toJson = await commentsJson(
+      ctx,
+      shown.flatMap((t) => [t.root, ...t.replies]),
+      viewer(c),
+    );
+    const last = shown[shown.length - 1]?.root;
+    return c.json({
+      items: shown.map((t) => ({ ...toJson(t.root), replies: t.replies.map(toJson) })),
+      next_cursor:
+        threads.length > limit && last ? encodeCursor({ c: last.created_at, i: last.id }) : null,
+    });
+  });
+
+  app.post(`${P}/pages/:page_id/comments`, async (c) => {
+    const auth = requireUser(c);
+    const { raw, body: b } = await rawJson(c);
+    onlyKeys(b, ["body", "anchor", "version", "parent_id"]);
+    const text = body(b);
+    const parentId = b.parent_id;
+    if (parentId !== undefined && (typeof parentId !== "string" || !isId("comment", parentId))) {
+      throw new AwikiError("invalid_argument", "`parent_id` must be a comment id (cm_…).", {
+        details: { field: "parent_id", reason: "pattern" },
+      });
+    }
+    if (parentId !== undefined && (b.anchor !== undefined || b.version !== undefined)) {
+      throw new AwikiError("invalid_argument", "Replies take no `anchor` or `version`.", {
+        hint: "Anchors belong to the thread's first comment.",
+        details: { field: b.anchor !== undefined ? "anchor" : "version", reason: "reply" },
+      });
+    }
+    let anchor: string | undefined;
+    if (b.anchor !== undefined) {
+      const parsed = parseAnchor(b.anchor);
+      anchor = parsed ? JSON.stringify(parsed) : undefined;
+      if (!anchor || new TextEncoder().encode(anchor).length > MAX_ANCHOR_BYTES) {
+        throw new AwikiError("invalid_argument", "`anchor` is not a valid anchor.", {
+          hint: "See Anchor in the API description: page, text, element, image or slide, at most 4 KiB.",
+          details: { field: "anchor", reason: "invalid" },
+        });
+      }
+    }
+    if (b.version !== undefined && typeof b.version !== "string") {
+      throw new AwikiError("invalid_argument", "`version` must be 3, v3 or a version id.", {
+        details: { field: "version", reason: "pattern" },
+      });
+    }
+    const version = typeof b.version === "string" ? parseVersionSelector(b.version) : undefined;
+    const pageId = c.req.param("page_id");
+    // Checked before the idempotency record, so a refused request is not replayed.
+    const ctx = read();
+    const loaded = await loadPage(ctx, auth.actor, pageId, "read");
+    assertCanComment(auth.actor, loaded);
+    posting.check(auth.user.id);
+    posting.hit(auth.user.id);
+    return idempotentWrite(
+      c,
+      deps,
+      { actorId: auth.user.id, route: `POST /pages/${pageId}/comments`, rawBody: raw },
+      async (tx) => {
+        let parent: CommentsTable | undefined;
+        if (typeof parentId === "string") {
+          parent = await getComment(tx, parentId);
+          if (!parent || parent.page_id !== loaded.page.id) throw commentNotFound(parentId);
+        }
+        const v = parent ? undefined : await resolveVersion(tx, loaded.page, version);
+        const row = await createComment(tx, {
+          pageId: loaded.page.id,
+          authorId: auth.user.id,
+          tokenId: auth.token?.id ?? null,
+          body: text,
+          ...(parent ? { parent } : {}),
+          ...(anchor ? { anchor } : {}),
+          ...(v ? { anchorVersionId: v.id } : {}),
+        });
+        return { status: 201, body: await commentJson(tx, row, auth.user.id) };
+      },
+    );
+  });
+
+  app.patch(`${P}/comments/:comment_id`, async (c) => {
+    const auth = requireUser(c);
+    const b = await jsonBody(c);
+    onlyKeys(b, ["body"]);
+    const text = body(b);
+    const out = await transaction(
+      deps.db,
+      async (tx) => {
+        const { comment, loaded } = await loadComment(tx, auth.actor, c.req.param("comment_id"));
+        if (comment.author_id !== auth.user.id) {
+          throw new AwikiError("forbidden", "Only its author can edit a comment.", {
+            details: { need: "author" },
+          });
+        }
+        assertCanComment(auth.actor, loaded);
+        return commentJson(tx, await editComment(tx, comment, text), auth.user.id);
+      },
+      deps.clock,
+    );
+    return c.json(out);
+  });
+
+  app.delete(`${P}/comments/:comment_id`, async (c) => {
+    const auth = requireUser(c);
+    await transaction(
+      deps.db,
+      async (tx) => {
+        const { comment, loaded } = await loadComment(tx, auth.actor, c.req.param("comment_id"), {
+          allowDeleted: true,
+        });
+        const mine = comment.author_id === auth.user.id && hasScope(auth.actor, "comment");
+        if (!mine && !canManage(auth.actor, loaded.access)) {
+          throw new AwikiError(
+            "forbidden",
+            "Only its author or the page's managers can delete it.",
+            {
+              details: { need: "manage" },
+            },
+          );
+        }
+        await deleteComment(tx, comment);
+      },
+      deps.clock,
+    );
+    return c.body(null, 204);
+  });
+
+  async function changeState(c: Context<AppEnv>, resolve: boolean) {
+    const auth = requireUser(c);
+    let note: string | null = null;
+    if (resolve && c.req.header("content-type")?.includes("json")) {
+      const b = await jsonBody(c).catch(() => ({}) as Record<string, unknown>);
+      onlyKeys(b, ["note"]);
+      if (b.note !== undefined && b.note !== null) {
+        if (typeof b.note !== "string" || b.note.length > 500) {
+          throw new AwikiError("invalid_argument", "`note` is at most 500 characters.", {
+            details: { field: "note", reason: "invalid" },
+          });
+        }
+        note = b.note.trim() || null;
+      }
+    }
+    const out = await transaction(
+      deps.db,
+      async (tx) => {
+        const { comment, loaded } = await loadComment(
+          tx,
+          auth.actor,
+          c.req.param("comment_id") ?? "",
+          { allowDeleted: true },
+        );
+        const root = comment.parent_id === null ? comment : await getComment(tx, comment.thread_id);
+        if (!root) throw commentNotFound(comment.thread_id);
+        const author = root.author_id === auth.user.id && hasScope(auth.actor, "comment");
+        if (!author && !canEdit(auth.actor, loaded.access)) {
+          throw new AwikiError(
+            "forbidden",
+            "Only the thread's author or the page's editors can resolve it.",
+            { details: { need: "edit" } },
+          );
+        }
+        const next = await setThreadState(
+          tx,
+          root,
+          resolve ? { state: "resolved", by: auth.user.id, note } : { state: "open" },
+        );
+        return commentJson(tx, next, auth.user.id);
+      },
+      deps.clock,
+    );
+    return c.json(out);
+  }
+  app.post(`${P}/comments/:comment_id/resolve`, (c) => changeState(c, true));
+  app.post(`${P}/comments/:comment_id/reopen`, (c) => changeState(c, false));
+
+  function reactionName(c: Context<AppEnv>): ReactionName {
+    const name = c.req.param("name") ?? "";
+    if (!isReactionName(name)) {
+      throw new AwikiError("not_found", `No reaction named "${name}".`, {
+        hint: "Reactions are +1, -1, heart, tada, laugh, confused, eyes, rocket and check.",
+      });
+    }
+    return name;
+  }
+
+  app.put(`${P}/comments/:comment_id/reactions/:name`, async (c) => {
+    const auth = requireUser(c);
+    const name = reactionName(c);
+    await transaction(
+      deps.db,
+      async (tx) => {
+        const { comment, loaded } = await loadComment(tx, auth.actor, c.req.param("comment_id"));
+        assertCanComment(auth.actor, loaded);
+        await addReaction(tx, comment.id, auth.user.id, name);
+      },
+      deps.clock,
+    );
+    return c.body(null, 204);
+  });
+
+  app.delete(`${P}/comments/:comment_id/reactions/:name`, async (c) => {
+    const auth = requireUser(c);
+    const name = reactionName(c);
+    await transaction(
+      deps.db,
+      async (tx) => {
+        const { comment } = await loadComment(tx, auth.actor, c.req.param("comment_id"), {
+          allowDeleted: true,
+        });
+        await removeReaction(tx, comment.id, auth.user.id, name);
+      },
+      deps.clock,
+    );
+    return c.body(null, 204);
+  });
+}

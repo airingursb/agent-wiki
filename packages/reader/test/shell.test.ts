@@ -60,8 +60,10 @@ const input: ShellInput = {
     author: { handle: "alice", display_name: "<b>Alice</b>" },
   },
   content_url: "https://content.example.net/c/pass/index.html",
-  display: DEFAULT_DISPLAY,
+  // Comments have their own tests (comments-panel.test.ts); keep these requests about sharing.
+  display: { ...DEFAULT_DISPLAY, comments: "off" },
   share: null,
+  viewer: { me: null, can_comment: false, can_edit: false, can_manage: false },
 };
 
 // happy-dom never loads iframes; it logs a harmless NotSupportedError per mount.
@@ -95,14 +97,12 @@ describe("App", () => {
 
   it("hides the top bar with header=none and the meta line with meta=off", () => {
     expect(
-      mount({ ...input, display: { ...DEFAULT_DISPLAY, header: "none" } }).querySelector(
+      mount({ ...input, display: { ...input.display, header: "none" } }).querySelector(
         ".awiki-topbar",
       ),
     ).toBeNull();
     expect(
-      mount({ ...input, display: { ...DEFAULT_DISPLAY, meta: "off" } }).querySelector(
-        ".awiki-meta",
-      ),
+      mount({ ...input, display: { ...input.display, meta: "off" } }).querySelector(".awiki-meta"),
     ).toBeNull();
   });
 

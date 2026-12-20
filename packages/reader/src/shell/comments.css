@@ -1,0 +1,310 @@
+/* Comments panel (D32). Width is shared with the frame's right margin. */
+:root {
+  --awiki-comments: 360px;
+  --awiki-hl: #ffd64d;
+}
+.awiki-comments-toggle {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 28px;
+  min-width: 32px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--awiki-muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+.awiki-comments-toggle:hover,
+.awiki-comments-toggle:focus-visible,
+.awiki-comments-toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--awiki-fg) 8%, transparent);
+  color: var(--awiki-fg);
+}
+.awiki-comments-toggle.floating {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 5;
+  background: var(--awiki-bg);
+  border: 1px solid var(--awiki-line);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+}
+.with-comments .awiki-frame {
+  margin-right: var(--awiki-comments);
+}
+.awiki-comments {
+  position: fixed;
+  top: var(--awiki-bar);
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  width: var(--awiki-comments);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--awiki-bg);
+  border-left: 1px solid var(--awiki-line);
+}
+.header-none .awiki-comments,
+.header-float .awiki-comments {
+  top: 0;
+}
+.awiki-comments-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid var(--awiki-line);
+}
+.awiki-c-tabs {
+  display: flex;
+  gap: 4px;
+}
+.awiki-c-tabs button {
+  all: unset;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--awiki-muted);
+}
+.awiki-c-tabs button[aria-selected="true"] {
+  color: var(--awiki-fg);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--awiki-fg) 6%, transparent);
+}
+.awiki-c-count {
+  font-weight: 400;
+  color: var(--awiki-muted);
+}
+.awiki-comments-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.awiki-thread {
+  border: 1px solid var(--awiki-line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.awiki-thread.active {
+  border-color: color-mix(in srgb, var(--awiki-hl) 80%, #000);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--awiki-hl) 35%, transparent);
+  cursor: default;
+}
+.awiki-thread.resolved {
+  opacity: 0.8;
+}
+.awiki-quote {
+  margin: 0 0 8px;
+  padding: 2px 0 2px 8px;
+  border-left: 3px solid var(--awiki-hl);
+  color: var(--awiki-muted);
+  font-size: 13px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+.awiki-comment + .awiki-comment {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--awiki-line);
+}
+.awiki-comment.deleted {
+  color: var(--awiki-muted);
+  font-style: italic;
+}
+.awiki-comment-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.awiki-comment-head time,
+.awiki-c-muted {
+  color: var(--awiki-muted);
+  font-size: 12px;
+}
+.awiki-comment-tools {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+.awiki-comment-body {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.awiki-c-link {
+  all: unset;
+  font-size: 12px;
+  color: var(--awiki-muted);
+  cursor: pointer;
+}
+.awiki-c-link:hover,
+.awiki-c-link:focus-visible {
+  color: var(--awiki-accent);
+  text-decoration: underline;
+}
+.awiki-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.awiki-reaction {
+  all: unset;
+  font-size: 12px;
+  padding: 1px 8px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.awiki-reaction.mine {
+  border-color: var(--awiki-accent);
+  background: color-mix(in srgb, var(--awiki-accent) 10%, transparent);
+}
+.awiki-reaction.add {
+  color: var(--awiki-muted);
+}
+.awiki-react-add {
+  position: relative;
+}
+.awiki-react-pick {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  background: var(--awiki-bg);
+  border: 1px solid var(--awiki-line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 14%);
+}
+.awiki-react-pick button {
+  all: unset;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+}
+.awiki-react-pick button:hover {
+  background: color-mix(in srgb, var(--awiki-fg) 8%, transparent);
+}
+.awiki-thread-actions,
+.awiki-composer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+.awiki-composer textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  margin-top: 8px;
+  padding: 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--awiki-bg);
+  border: 1px solid var(--awiki-line);
+  border-radius: 8px;
+  resize: vertical;
+}
+.awiki-composer textarea:focus {
+  outline: 2px solid var(--awiki-accent);
+  outline-offset: -1px;
+}
+.awiki-c-btn {
+  all: unset;
+  padding: 4px 12px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.awiki-c-btn.primary {
+  background: var(--awiki-accent);
+  border-color: var(--awiki-accent);
+  color: #fff;
+}
+.awiki-c-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.awiki-c-btn:focus-visible {
+  outline: 2px solid var(--awiki-accent);
+  outline-offset: 2px;
+}
+.awiki-page-comment {
+  align-self: flex-start;
+}
+.awiki-c-hint,
+.awiki-c-empty {
+  margin: 0;
+  color: var(--awiki-muted);
+  font-size: 13px;
+}
+.awiki-c-error {
+  margin: 6px 0 0;
+  color: #c0362c;
+  font-size: 13px;
+}
+.awiki-resolved-note {
+  margin: 8px 0 0;
+}
+.awiki-orphans h3 {
+  margin: 8px 0;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--awiki-muted);
+}
+.awiki-orphans .awiki-thread + .awiki-thread {
+  margin-top: 10px;
+}
+.awiki-select-comment {
+  all: unset;
+  position: fixed;
+  z-index: 6;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--awiki-fg);
+  color: var(--awiki-bg);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 20%);
+}
+@media (max-width: 720px) {
+  .with-comments .awiki-frame {
+    margin-right: 0;
+  }
+  .awiki-comments {
+    top: auto;
+    left: 0;
+    width: auto;
+    height: 70vh;
+    border-left: 0;
+    border-top: 1px solid var(--awiki-line);
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -8px 24px rgb(0 0 0 / 14%);
+  }
+}
+.awiki-thread > a.awiki-c-muted {
+  display: inline-block;
+  margin-bottom: 8px;
+}

@@ -5,7 +5,8 @@
  *   <script src="…/bridge.js" data-parent-origin="https://wiki.example.com"></script>
  *
  * It runs inside the sandboxed iframe, next to author scripts, and only
- * reports facts about the page to the shell: headings, height, scroll. The
+ * reports facts about the page to the shell: headings, height, scroll, the
+ * reader's text selection and where comment anchors are (D32). The
  * shell treats everything it sends as untrusted (author code can post the
  * same messages), so the bridge holds no secrets and has no authority.
  *
@@ -14,6 +15,7 @@
  * because the messages carry only data the page itself already has.
  */
 import { isScrollDelta, PROTOCOL_VERSION } from "../protocol.js";
+import { startComments } from "./comments.js";
 import { collectHeadings, findHeading } from "./headings.js";
 
 export function startBridge(win: Window, parentOrigin: string): void {
@@ -25,6 +27,7 @@ export function startBridge(win: Window, parentOrigin: string): void {
     parent.postMessage({ awiki: PROTOCOL_VERSION, ...msg }, parentOrigin);
   };
 
+  const comments = startComments(win, post);
   let lastHeadings = "";
   let lastHeight = -1;
   const report = () => {
@@ -38,6 +41,7 @@ export function startBridge(win: Window, parentOrigin: string): void {
     if (height !== lastHeight) {
       lastHeight = height;
       post({ type: "height", px: height });
+      comments.onResize();
     }
   };
 
@@ -63,6 +67,8 @@ export function startBridge(win: Window, parentOrigin: string): void {
       lastHeadings = "";
       lastHeight = -1;
       report();
+    } else {
+      comments.handle(d);
     }
   });
   win.addEventListener("scroll", () => schedule(() => post({ type: "scroll", y: win.scrollY })), {

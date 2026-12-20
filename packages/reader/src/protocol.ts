@@ -7,6 +7,7 @@
  * shell therefore validates every field here, keeps only what it needs, and
  * never performs a write because of a message (D11).
  */
+import { type Anchor, parseAnchor, type TextAnchor } from "@awiki/core/anchors";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -17,7 +18,24 @@ export const LIMITS = {
   headingId: 200,
   /** Largest document height or offset accepted, in CSS px. */
   px: 10_000_000,
+  /** Comment threads the shell asks the bridge to find. */
+  threads: 500,
 } as const;
+
+/** A box in the iframe's viewport, in CSS px. */
+export interface ViewRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A thread the shell asks the bridge to find and highlight (§11.3). */
+export interface HighlightItem {
+  id: string;
+  anchor: Anchor;
+  resolved: boolean;
+}
 
 export interface Heading {
   id: string;
@@ -33,7 +51,13 @@ export type BridgeMessage =
   | { type: "ready" }
   | { type: "headings"; items: Heading[] }
   | { type: "height"; px: number }
-  | { type: "scroll"; y: number };
+  | { type: "scroll"; y: number }
+  /** The reader selected text (anchor) or cleared the selection (null). Added with comments (D32). */
+  | { type: "selection"; anchor: TextAnchor | null; rect: ViewRect | null }
+  /** Where the highlighted threads are now: `top` in document px; `missing` are orphaned. */
+  | { type: "anchors"; found: { id: string; top: number }[]; missing: string[] }
+  /** The reader clicked a highlight. */
+  | { type: "thread-click"; id: string };
 
 /** Messages from the shell to the bridge. */
 export type ShellMessage =
@@ -41,7 +65,13 @@ export type ShellMessage =
   /** Scroll the page by `dy` CSS pixels (wheel over the TOC rail). Added after v0.1. */
   | { type: "scroll-by"; dy: number }
   /** Ask the bridge to send `headings` and `height` again, even if unchanged. */
-  | { type: "report" };
+  | { type: "report" }
+  /** Find these threads in the page and highlight the open ones (replaces the last list). */
+  | { type: "highlight"; items: HighlightItem[] }
+  /** Scroll to a thread's highlight and emphasise it; null clears the emphasis. */
+  | { type: "focus"; id: string | null }
+  /** Drop the reader's text selection (after a comment is posted or cancelled). */
+  | { type: "clear-selection" };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -107,9 +137,65 @@ export function parseBridgeMessage(data: unknown): BridgeMessage | null {
       }
       return { type: "headings", items: out };
     }
+    case "selection":
+      return parseSelection(data);
+    case "anchors":
+      return parseAnchors(data);
+    case "thread-click":
+      return isCommentId(data.id) ? { type: "thread-click", id: data.id } : null;
     default:
       return null;
   }
+}
+
+const COMMENT_ID = /^cm_[0-9a-hjkmnp-tv-z]{12}$/;
+
+export function isCommentId(v: unknown): v is string {
+  return typeof v === "string" && COMMENT_ID.test(v);
+}
+
+function isCoord(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= LIMITS.px;
+}
+
+function parseRect(v: unknown): ViewRect | null {
+  if (!isRecord(v)) return null;
+  const { x, y, w, h } = v;
+  return isCoord(x) && isCoord(y) && isPx(w) && isPx(h) ? { x, y, w, h } : null;
+}
+
+function parseSelection(data: Record<string, unknown>): BridgeMessage | null {
+  if (data.anchor === null) return { type: "selection", anchor: null, rect: null };
+  const anchor = parseAnchor(data.anchor);
+  const rect = parseRect(data.rect);
+  if (anchor?.type !== "text" || !rect) return null;
+  return { type: "selection", anchor, rect };
+}
+
+function parseAnchors(data: Record<string, unknown>): BridgeMessage | null {
+  const { found, missing } = data;
+  if (!Array.isArray(found) || !Array.isArray(missing)) return null;
+  if (found.length + missing.length > LIMITS.threads) return null;
+  const f: { id: string; top: number }[] = [];
+  for (const item of found) {
+    if (!isRecord(item) || !isCommentId(item.id) || !isPx(item.top)) return null;
+    f.push({ id: item.id, top: item.top });
+  }
+  if (!missing.every(isCommentId)) return null;
+  return { type: "anchors", found: f, missing: missing as string[] };
+}
+
+/** Validates a shell message on the bridge side (the parent is trusted less than fully). */
+export function parseHighlightItems(v: unknown): HighlightItem[] | null {
+  if (!Array.isArray(v) || v.length > LIMITS.threads) return null;
+  const out: HighlightItem[] = [];
+  for (const item of v) {
+    if (!isRecord(item) || !isCommentId(item.id) || typeof item.resolved !== "boolean") return null;
+    const anchor = parseAnchor(item.anchor);
+    if (!anchor) return null;
+    out.push({ id: item.id, anchor, resolved: item.resolved });
+  }
+  return out;
 }
 
 /** Minimal shape of a `message` event, so tests can build them without a browser. */

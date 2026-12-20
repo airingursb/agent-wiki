@@ -31,6 +31,31 @@ export interface ShellInput {
    * re-checks every change. Absent or null: the visibility badge is a plain label.
    */
   share: ShareInput | null;
+  /** Who is reading and what the comments panel may offer; the server re-checks every write. */
+  viewer: ViewerInput;
+}
+
+export interface ViewerInput {
+  me: { handle: string; display_name: string } | null;
+  can_comment: boolean;
+  can_edit: boolean;
+  can_manage: boolean;
+}
+
+const NO_VIEWER: ViewerInput = { me: null, can_comment: false, can_edit: false, can_manage: false };
+
+function parseViewer(raw: unknown): ViewerInput {
+  if (typeof raw !== "object" || raw === null) return NO_VIEWER;
+  const r = raw as Record<string, unknown>;
+  const me = r.me as Record<string, unknown> | null | undefined;
+  const handle = str(me?.handle, 64);
+  const name = str(me?.display_name, 200);
+  return {
+    me: handle !== null && name !== null ? { handle, display_name: name } : null,
+    can_comment: r.can_comment === true,
+    can_edit: r.can_edit === true,
+    can_manage: r.can_manage === true,
+  };
 }
 
 export interface ShareInput {
@@ -105,6 +130,7 @@ export function parseShellInput(raw: unknown): ShellInput | null {
     content_url: contentUrl,
     display: parseDisplay(r.display),
     share: parseShare(r.share),
+    viewer: parseViewer(r.viewer),
   };
 }
 

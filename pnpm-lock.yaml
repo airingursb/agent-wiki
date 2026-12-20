@@ -54,6 +54,9 @@ importers:
 
   packages/reader:
     dependencies:
+      '@awiki/core':
+        specifier: workspace:*
+        version: link:../core
       preact:
         specifier: ^11.3.0
         version: 11.3.0

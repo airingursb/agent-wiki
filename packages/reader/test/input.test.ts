@@ -25,7 +25,19 @@ describe("parseShellInput", () => {
       ...valid,
       display: { ...DEFAULT_DISPLAY, toc: "on" },
       share: null,
+      viewer: { me: null, can_comment: false, can_edit: false, can_manage: false },
     });
+  });
+
+  it("reads the viewer block strictly: only `true` grants anything", () => {
+    const me = { handle: "bob", display_name: "Bob" };
+    expect(
+      parseShellInput({
+        ...valid,
+        viewer: { me, can_comment: true, can_edit: "yes", can_manage: 1 },
+      })?.viewer,
+    ).toEqual({ me, can_comment: true, can_edit: false, can_manage: false });
+    expect(parseShellInput({ ...valid, viewer: { me: { handle: 3 } } })?.viewer.me).toBeNull();
   });
 
   it("keeps the share block only when it is well formed", () => {
