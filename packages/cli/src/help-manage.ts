@@ -63,6 +63,42 @@ ${PAGE}
 Examples:
   awiki delete pg_7f3k2m9qx0ab --yes --json
 `,
+  display: `Usage: awiki display <page> [--header full|float|none] [--toc auto|on|off]
+                     [--comments on|readonly|off] [--present auto|on|off]
+                     [--meta on|off] [--reset]
+
+Changes how the reader shows a page, without a new version. Only the settings
+you pass change. Needs edit access.
+
+  --header <h>    full, float (a small floating bar) or none
+  --toc <t>       auto (shown with 3+ headings), on or off
+  --comments <c>  on, readonly (threads shown, no new comments) or off (no
+                  comments from anyone, including \`awiki comment\`)
+  --present <p>   auto (on for slides), on or off
+  --meta <m>      on or off: the author and date line
+  --reset         Put every setting back to its default; flags given with
+                  --reset still apply
+
+${PAGE}
+
+Examples:
+  awiki display ./deck.html --header none --toc off --json
+  awiki display pg_7f3k2m9qx0ab --comments readonly
+  awiki display awiki://team/plan --reset
+`,
+  open: `Usage: awiki open <page> [--print]
+
+Opens a page in the reader. Prints its URL; when stdout is a terminal it also
+opens the URL in your browser (--print only prints). A version in the selector
+(pg_…@v3) opens that version. Checks that you can read the page first.
+
+${PAGE}
+
+Examples:
+  awiki open ./report.html
+  awiki open pg_7f3k2m9qx0ab@v2 --print
+  awiki open awiki://team/plan --json
+`,
   restore: `Usage: awiki restore <page>
 
 Brings back a deleted page within 30 days. Pass the page id, a /p/ URL or the
