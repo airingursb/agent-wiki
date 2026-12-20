@@ -18,12 +18,14 @@ import { normalizeServer } from "../config.js";
 import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js";
 import { notSignedIn } from "../credentials.js";
 import { collectProvenance, PROVENANCE_MODES, type ProvenanceMode } from "../provenance.js";
+import { folderSpace, resolveFolder } from "./folder.js";
 
 export const PUBLISH_FLAGS = {
   stdin: "boolean",
   title: "string",
   slug: "string",
   space: "string",
+  folder: "string",
   note: "string",
   kind: "string",
   visibility: "string",
@@ -86,6 +88,17 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const client = await clientFor(ctx, target.server);
   if (!client.hasToken) throw notSignedIn(target.server);
   const base = target.page ? await baseVersionId(client, target, args, force) : null;
+  // Resolve --folder before writing anything, so a typo fails fast (D31).
+  const folderPath = stringFlag(args, "folder");
+  const folderId = folderPath
+    ? (
+        await resolveFolder(
+          client,
+          await folderSpace(client, stringFlag(args, "space")),
+          folderPath,
+        )
+      ).folder.id
+    : null;
 
   if (boolFlag(args, "dry-run")) {
     const plan = {
@@ -132,11 +145,18 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     const body: Record<string, unknown> = { ...fields, force };
     if (base) body.base_version = base;
     result = await sendWithConflictHelp(client, target.page, body, file, base);
+    if (folderId) {
+      await client.request(
+        "PUT",
+        `/folders/${folderId}/pages/${encodeURIComponent(result.page.id)}`,
+      );
+    }
   } else {
     const slug = stringFlag(args, "slug");
     if (slug) fields.slug = slug;
     const space = stringFlag(args, "space");
     if (space) fields.space = space;
+    if (folderId) fields.folder = folderId;
     result = (
       await client.request<PublishResult>("POST", "/pages", { body: fields, idempotent: true })
     ).body;

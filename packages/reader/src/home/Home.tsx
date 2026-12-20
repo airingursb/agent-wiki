@@ -1,4 +1,4 @@
-import { Fragment } from "preact";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   ApiError,
@@ -6,9 +6,9 @@ import {
   type PageKind,
   type PageListQuery,
   type PageSummary,
-  signOut,
 } from "../shell/api.js";
-import { Avatar } from "./Avatar.js";
+import { AccountMenu } from "./AccountMenu.js";
+import { FolderActions, FolderNav, PageFolderMenu, useFolders } from "./Folders.js";
 import type { HomeInput } from "./input.js";
 
 /**
@@ -17,7 +17,11 @@ import type { HomeInput } from "./input.js";
  * by permission before paginating (AGENTS.md hard rule 6). Titles and names are
  * rendered as text.
  */
-export type View = { type: "all" } | { type: "mine" } | { type: "space"; name: string };
+export type View =
+  | { type: "all" }
+  | { type: "mine" }
+  | { type: "space"; name: string }
+  | { type: "folder"; id: string; space: string; path: string };
 
 const KINDS: { value: PageKind | null; label: string }[] = [
   { value: null, label: "All" },
@@ -41,6 +45,7 @@ export function queryFor(view: View, kind: PageKind | null, q: string): PageList
   const query: PageListQuery = {};
   if (view.type === "mine") query.owner = "me";
   if (view.type === "space") query.space = view.name;
+  if (view.type === "folder") query.folder = view.id;
   if (kind) query.kind = kind;
   const text = q.trim();
   if (text) query.q = text.slice(0, 200);
@@ -62,14 +67,19 @@ export function updatedLabel(ms: number, now: number = Date.now()): string {
 }
 
 /** The command an agent runs to add a page here. */
-export function publishHint(view: View): string {
-  return view.type === "space"
-    ? `awiki publish report.html --space ${view.name}`
-    : "awiki publish report.html";
+export function publishHint(view: View, personal?: string): string {
+  if (view.type === "space") return `awiki publish report.html --space ${view.name}`;
+  if (view.type === "folder") {
+    const space = view.space === personal ? "" : ` --space ${view.space}`;
+    return `awiki publish report.html --folder "${view.path}"${space}`;
+  }
+  return "awiki publish report.html";
 }
 
 function sameView(a: View, b: View): boolean {
-  return a.type === b.type && (a.type !== "space" || a.name === (b as { name: string }).name);
+  if (a.type === "space" && b.type === "space") return a.name === b.name;
+  if (a.type === "folder" && b.type === "folder") return a.id === b.id;
+  return a.type === b.type && a.type !== "space" && a.type !== "folder";
 }
 
 function Icon({ d, size = 16 }: { d: string; size?: number }) {
@@ -99,61 +109,6 @@ const ICONS = {
   term: "M4 17l6-5-6-5M12 19h8",
 };
 
-function AccountMenu({ me }: { me: HomeInput["me"] }) {
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [open]);
-  const out = async () => {
-    try {
-      await signOut();
-      location.assign("/login");
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't sign out. Try again.");
-    }
-  };
-  return (
-    <div class="awiki-account" ref={box}>
-      <button
-        type="button"
-        class="awiki-avatar"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`Account: ${me.display_name}`}
-        onClick={() => setOpen(!open)}
-        onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
-      >
-        <Avatar name={me.display_name} handle={me.handle} url={me.avatar_url} />
-      </button>
-      {open && (
-        <div class="awiki-account-menu" role="menu">
-          <div class="who">
-            <strong>{me.display_name}</strong>
-            <span class="who-handle">
-              @{me.handle}
-              {me.role === "admin" ? " · Admin" : ""}
-            </span>
-          </div>
-          {error && <p class="err">{error}</p>}
-          <a role="menuitem" href="/account">
-            Account settings
-          </a>
-          <button type="button" role="menuitem" onClick={() => void out()}>
-            Sign out
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function Home({ input }: { input: HomeInput }) {
   const [view, setView] = useState<View>({ type: "all" });
   const [kind, setKind] = useState<PageKind | null>(null);
@@ -164,6 +119,17 @@ export function Home({ input }: { input: HomeInput }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
+  const { folders, reload: reloadFolders } = useFolders(input.spaces.map((s) => s.name));
+  const [note, setNote] = useState<string | null>(null);
+  // A note is about the view it was made in.
+  useEffect(() => setNote(null), [view]);
+  const personal = input.spaces.find((s) => s.kind === "personal")?.name;
+  const editable = new Set(input.spaces.filter((s) => s.can_edit).map((s) => s.name));
+  const targets = input.spaces.flatMap((s) => (s.can_edit ? (folders[s.name] ?? []) : []));
+  const openFolder =
+    view.type === "folder"
+      ? ((folders[view.space] ?? []).find((f) => f.id === view.id) ?? null)
+      : null;
 
   // Search waits for a pause in typing; view and kind apply at once.
   useEffect(() => {
@@ -194,10 +160,10 @@ export function Home({ input }: { input: HomeInput }) {
     void load(false);
   }, [query]);
 
-  const nav = (v: View, label: string, icon: string) => {
+  const nav = (v: View, label: string, icon: string, children?: ComponentChildren) => {
     const on = sameView(view, v);
     return (
-      <li>
+      <li key={label}>
         <button
           type="button"
           class={on ? "on" : undefined}
@@ -207,11 +173,19 @@ export function Home({ input }: { input: HomeInput }) {
           <Icon d={icon} />
           <span>{label}</span>
         </button>
+        {children}
       </li>
     );
   };
 
-  const heading = view.type === "all" ? "All pages" : view.type === "mine" ? "My pages" : view.name;
+  const heading =
+    view.type === "all"
+      ? "All pages"
+      : view.type === "mine"
+        ? "My pages"
+        : view.type === "space"
+          ? view.name
+          : (openFolder?.name ?? view.path.split("/").pop());
 
   return (
     <div class="awiki-home">
@@ -255,21 +229,51 @@ export function Home({ input }: { input: HomeInput }) {
             <>
               <h2>Spaces</h2>
               <ul>
-                {input.spaces.map((s) => (
-                  <Fragment key={s.name}>
-                    {nav(
-                      { type: "space", name: s.name },
-                      s.name,
-                      s.kind === "personal" ? ICONS.space : ICONS.team,
-                    )}
-                  </Fragment>
-                ))}
+                {input.spaces.map((s) =>
+                  nav(
+                    { type: "space", name: s.name },
+                    s.name,
+                    s.kind === "personal" ? ICONS.space : ICONS.team,
+                    <FolderNav
+                      space={s.name}
+                      folders={folders[s.name] ?? []}
+                      canEdit={s.can_edit}
+                      openId={view.type === "folder" ? view.id : null}
+                      onOpen={(f) =>
+                        setView({ type: "folder", id: f.id, space: s.name, path: f.path })
+                      }
+                      onChanged={() => reloadFolders(s.name)}
+                    />,
+                  ),
+                )}
               </ul>
             </>
           )}
         </nav>
         <main class="awiki-home-main">
-          <h1>{heading}</h1>
+          {view.type === "folder" && (
+            <p class="crumbs">
+              {view.space}
+              {view.path.includes("/") ? ` / ${view.path.split("/").slice(0, -1).join(" / ")}` : ""}
+            </p>
+          )}
+          <div class="head-row">
+            <h1>{heading}</h1>
+            {view.type === "folder" && openFolder && (
+              <FolderActions
+                folder={openFolder}
+                canEdit={editable.has(view.space)}
+                onRenamed={async (f) => {
+                  await reloadFolders(view.space);
+                  setView({ type: "folder", id: f.id, space: view.space, path: f.path });
+                }}
+                onDeleted={async () => {
+                  await reloadFolders(view.space);
+                  setView({ type: "space", name: view.space });
+                }}
+              />
+            )}
+          </div>
           <fieldset class="kinds">
             <legend class="sr-only">Type</legend>
             {KINDS.map((k) => (
@@ -284,6 +288,11 @@ export function Home({ input }: { input: HomeInput }) {
             ))}
             <span class="sort">Newest first</span>
           </fieldset>
+          {note && (
+            <p class="note" role="status">
+              {note}
+            </p>
+          )}
           {error && (
             <p class="err" role="alert">
               {error}
@@ -299,6 +308,9 @@ export function Home({ input }: { input: HomeInput }) {
                     <th scope="col">Updated</th>
                     <th scope="col">Version</th>
                     <th scope="col">Owner</th>
+                    <th scope="col">
+                      <span class="sr-only">Folders</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -325,6 +337,17 @@ export function Home({ input }: { input: HomeInput }) {
                       </td>
                       <td>{p.live ? `v${p.live.number}` : "—"}</td>
                       <td>{p.owner.handle === input.me.handle ? "You" : p.owner.display_name}</td>
+                      <td class="row-actions">
+                        <PageFolderMenu
+                          page={p}
+                          targets={targets}
+                          current={editable.has(openFolder?.space.name ?? "") ? openFolder : null}
+                          onChanged={(text) => {
+                            setNote(text);
+                            if (view.type === "folder") void load(false);
+                          }}
+                        />
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -343,7 +366,7 @@ export function Home({ input }: { input: HomeInput }) {
           <p class="hint">
             <Icon d={ICONS.term} />
             <span>Agents add pages with</span>
-            <code>{publishHint(view)}</code>
+            <code>{publishHint(view, personal)}</code>
           </p>
         </main>
       </div>

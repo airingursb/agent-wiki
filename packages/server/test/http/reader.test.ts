@@ -198,7 +198,7 @@ for (const engine of ENGINES) {
       const m = /<script type="application\/json" id="awiki-home">([^<]*)<\/script>/.exec(res.text);
       const input = JSON.parse(m?.[1] as string);
       expect(input.me).toMatchObject({ handle: o.handle });
-      expect(input.spaces).toEqual([{ name: o.handle, kind: "personal" }]);
+      expect(input.spaces).toEqual([{ name: o.handle, kind: "personal", can_edit: true }]);
       // Only the viewer's own data: no other user's handle appears.
       const other = await owner();
       expect(res.text).not.toContain(other.handle);

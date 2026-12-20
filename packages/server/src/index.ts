@@ -8,6 +8,7 @@ import { loginLimiter } from "./http/login-limiter.js";
 import { accountRoutes } from "./routes/accounts.js";
 import { authRoutes } from "./routes/auth.js";
 import { contentAccessRoutes, unlockLimiter } from "./routes/content-access.js";
+import { folderRoutes } from "./routes/folders.js";
 import { grantRoutes } from "./routes/grants.js";
 import { inviteLimiter, inviteRoutes } from "./routes/invites.js";
 import { loginPages } from "./routes/login-pages.js";
@@ -54,6 +55,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     tokenRoutes(app, deps);
     accountRoutes(app, deps, failures);
     inviteRoutes(app, deps, inviteLimiter(deps.clock));
+    folderRoutes(app, deps);
     pageRoutes(app, deps);
     versionRoutes(app, deps);
     grantRoutes(app, deps);

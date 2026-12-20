@@ -99,6 +99,7 @@ export interface PageSummary {
 
 export interface PageListQuery {
   space?: string;
+  folder?: string;
   owner?: "me";
   kind?: PageKind;
   q?: string;
@@ -116,4 +117,49 @@ export function listPages(
 
 export function signOut(): Promise<void> {
   return call("POST", "/auth/logout", {});
+}
+
+/** A folder (D31). Names are user-written: render as text. */
+export interface Folder {
+  id: string;
+  space: { id: string; name: string };
+  parent_id: string | null;
+  name: string;
+  path: string;
+  depth: number;
+}
+
+/** Every folder of a space, parents first (one request covers 200). */
+export async function listFolders(space: string): Promise<Folder[]> {
+  const out: Folder[] = [];
+  let cursor = "";
+  do {
+    const page = await call<{ items: Folder[]; next_cursor: string | null }>(
+      "GET",
+      `/spaces/${enc(space)}/folders?limit=200${cursor ? `&cursor=${enc(cursor)}` : ""}`,
+    );
+    out.push(...page.items);
+    cursor = page.next_cursor ?? "";
+  } while (cursor);
+  return out;
+}
+
+export function createFolder(space: string, name: string, parentId: string | null) {
+  return call<Folder>("POST", `/spaces/${enc(space)}/folders`, { name, parent_id: parentId });
+}
+
+export function updateFolder(id: string, change: { name?: string; parent_id?: string | null }) {
+  return call<Folder>("PATCH", `/folders/${enc(id)}`, change);
+}
+
+export function deleteFolder(id: string): Promise<void> {
+  return call("DELETE", `/folders/${enc(id)}`);
+}
+
+export function addToFolder(folderId: string, pageId: string): Promise<void> {
+  return call("PUT", `/folders/${enc(folderId)}/pages/${enc(pageId)}`);
+}
+
+export function removeFromFolder(folderId: string, pageId: string): Promise<void> {
+  return call("DELETE", `/folders/${enc(folderId)}/pages/${enc(pageId)}`);
 }

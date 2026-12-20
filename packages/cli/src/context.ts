@@ -17,6 +17,8 @@ export interface Io {
   readStdin: () => Promise<string>;
   /** Asks for a secret on a terminal without echoing it. Absent when stdin isn't a TTY. */
   promptSecret?: (label: string) => Promise<string>;
+  /** Asks a yes/no question on a terminal. Absent when stdin isn't a TTY. */
+  confirm?: (question: string) => Promise<boolean>;
   /** Human progress and instructions; never mixed into `--json` stdout. */
   log: (line: string) => void;
   /** Opens a URL in the user's browser, best effort. */

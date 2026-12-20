@@ -15,6 +15,7 @@ Commands:
   password           Change your password
   sessions           List or sign out your signed-in browsers
   invite             Invite people (admins); accept an invite link
+  folder             Organise pages in folders (ls, mkdir, add, remove, mv, rm)
   publish <file>     Publish a page, or a new version of a bound file
   pull <page>        Bring a local file up to the live version (merges local edits)
   get <page>         Show a page and one of its versions
@@ -167,6 +168,41 @@ Examples:
   awiki token list
   awiki token revoke tk_7f3k2m9qx0ab
 `,
+  folder: `Usage: awiki folder ls [<path>] [--space <space>]
+       awiki folder mkdir <path>
+       awiki folder add <path> <page>…
+       awiki folder remove <path> <page>…
+       awiki folder mv <path> <new path>
+       awiki folder rm <path> [--yes]
+
+Folders organise pages inside a space, at most 3 levels deep. <path> joins
+names with "/", like "Reports/Q4 2026"; names are 1–24 characters and match
+without regard to case. Folders never change who can open a page: a folder
+only lists the pages you can read.
+
+  ls       Without a path, the folder tree. With one, its subfolders and pages.
+  mkdir    Creates the folder and any missing parents.
+  add      Puts pages in the folder (any page you can read, from any space).
+  remove   Takes pages out of the folder. The pages stay.
+  mv       Renames or moves a folder with everything in it.
+  rm       Deletes a folder, its subfolders and their listings. Pages stay.
+           Asks first on a terminal when it isn't empty; --yes skips that,
+           and is required without a terminal.
+
+  --space <space>  Space to work in (default: your personal space). Changing
+                   folders needs editor or admin in a team space.
+
+<page> is a page id (pg_…), an awiki://space/slug address, a /p/<id> URL, or
+a local file you published or pulled before.
+
+Examples:
+  awiki folder mkdir "Reports/Q4 2026" --json
+  awiki folder add "Reports/Q4 2026" ./summary.html pg_7f3k2m9qx0ab
+  awiki publish ./plan.md --folder "Reports/Q4 2026"
+  awiki folder ls "Reports" --json
+  awiki folder mv "Reports/Q4 2026" "Archive/Q4 2026"
+  awiki folder rm "Archive" --yes
+`,
   publish: `Usage: awiki publish <file.html|file.md> [options]
        cat out.html | awiki publish --stdin [--page <page>] [options]
 
@@ -179,6 +215,9 @@ Options:
   --title <text>       Page title (default: from the page, then the file name)
   --note <text>        One line: what changed
   --space <space>      Space for a new page (default: your personal space)
+  --folder <path>      Also put the page in this folder, like "Reports/Q4". It
+                       must exist (awiki folder mkdir); it is looked up in
+                       --space, or your personal space
   --slug <slug>        Address for a new page (default: from the title)
   --visibility <v>     private, internal or public
   --kind <kind>        html, md or slides (default: detected)

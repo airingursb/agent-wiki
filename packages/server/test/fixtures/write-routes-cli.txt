@@ -29,3 +29,8 @@ POST /api/v1/invites -> awiki invite create
 DELETE /api/v1/invites/:invite_id -> awiki invite revoke <inv_>
 POST /api/v1/invites/check -> awiki invite accept <link> (the join page checks the code first)
 POST /api/v1/invites/accept -> awiki invite accept <link> --handle <h> --name <n>
+POST /api/v1/spaces/:space/folders -> awiki folder mkdir <path>
+PATCH /api/v1/folders/:folder_id -> awiki folder mv <path> <new path>
+DELETE /api/v1/folders/:folder_id -> awiki folder rm <path>
+PUT /api/v1/folders/:folder_id/pages/:page_id -> awiki folder add <path> <page>
+DELETE /api/v1/folders/:folder_id/pages/:page_id -> awiki folder remove <path> <page>
