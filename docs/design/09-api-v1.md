@@ -55,6 +55,7 @@ Every write accepts `Idempotency-Key: <1–128 printable chars>`. The server sto
 | `POST /auth/cli/poll` | CLI polls until the user approves in the browser → token | poll token |
 | `GET /me` | Current actor, scopes | any |
 | `GET /tokens` · `POST /tokens` · `DELETE /tokens/:id` | Manage own API tokens | session or token with `tokens` scope |
+| `PUT/DELETE /me/avatar` · `GET /users/:user/avatar` | Profile picture (D33) | signed-in |
 | `PATCH /me/profile` · `PUT /me/password` | Display name; password (needs the current one, ends other sessions) | any signed-in actor |
 | `GET /me/sessions` · `DELETE /me/sessions` · `DELETE /me/sessions/:id` | Signed-in browsers; end all others or one (D30) | session or token with `tokens` scope |
 | `GET /spaces/:name/folders` · `POST /spaces/:name/folders` · `PATCH/DELETE /folders/:id` · `PUT/DELETE /folders/:id/pages/:page` | Folders (D31); a folder's pages are `GET /pages?folder=fd_…` | list: role in the space; change: `canCreateIn` (+ `canRead` to add a page) |

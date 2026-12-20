@@ -230,6 +230,16 @@ All configurable (`limits.*`, §18.2).
 - Why: highlight comments are the review loop people use most; the handoff machinery can follow without blocking it.
 - Status: **proposed** in the comments contract PR, stacked on the folders contract (D31) for the migration number.
 
+### D33. Profile pictures
+
+- Context: the account center needs a picture; D30 left only the display name editable.
+- **Recommendation**:
+  - `users.avatar_sha256` points at a blob (`0007_avatars`), stored like page bodies. NULL means the reader draws initials on a colour picked from the handle.
+  - Upload is the raw image to `PUT /me/avatar`: PNG, JPEG or WebP by magic bytes, ≤ 1 MiB. **No SVG** (it can carry script). The browser crops and scales to 256×256 before sending, so the server needs no image library (no new dependency).
+  - Served from `GET /users/{user}/avatar` to signed-in users only, with `nosniff` and `default-src 'none'`. `UserRef.avatar_url` includes a version so it can be cached.
+  - CLI: `awiki profile set --avatar <file>` / `--no-avatar`.
+- Status: **decided**.
+
 ## Search and later features
 
 ### D16. CJK tokenisation; embeddings off by default

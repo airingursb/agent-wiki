@@ -39,6 +39,7 @@ export async function createUser(
     role: input.role ?? "member",
     created_at: now,
     disabled_at: null,
+    avatar_sha256: null,
   };
   const space: SpacesTable = {
     id: newId("space"),
