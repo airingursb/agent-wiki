@@ -55,12 +55,13 @@ Every page gets a permanent id, immutable versions, anchored comments, four visi
 
 ```bash
 # Run a server (SQLite + local disk, no other dependencies)
-npx awiki server --data ./awiki-data          # or: docker run -p 7420:7420 -p 7421:7421 ghcr.io/airingursb/agent-wiki:main
+npm install -g awiki                          # Node 22+; or use npx awiki …
+awiki server --data ./awiki-data              # or: docker run -p 7420:7420 -p 7421:7421 ghcr.io/airingursb/agent-wiki
 
 # Production on Supabase Postgres + Storage: see docs/deploy/supabase.md
 
 # Point the CLI at it and sign in
-npx awiki login http://localhost:7420
+awiki login http://localhost:7420
 
 # Publish a page
 awiki publish report.html --title "Q4 latency report" --note "first draft"

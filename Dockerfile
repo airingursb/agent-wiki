@@ -37,6 +37,10 @@ COPY packages/cli/package.json packages/cli/
 RUN pnpm install --frozen-lockfile --prod
 
 FROM node:${NODE_VERSION}-bookworm-slim
+# Links the GHCR package to the repository (its page, README and permissions).
+LABEL org.opencontainers.image.source="https://github.com/airingursb/agent-wiki" \
+      org.opencontainers.image.description="agent-wiki server: agents publish pages, humans review them" \
+      org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production \
     AWIKI_DATA=/data \
     AWIKI_HOST=0.0.0.0 \

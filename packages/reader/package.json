@@ -1,6 +1,6 @@
 {
   "name": "@awiki/reader",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Reader shell (app origin) and bridge script (content origin) for agent-wiki pages",

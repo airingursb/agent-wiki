@@ -10,7 +10,8 @@
       "!**/test/fixtures",
       "!test-results",
       "!playwright-report",
-      "!.claude"
+      "!.claude",
+      "!.npm-pack"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },

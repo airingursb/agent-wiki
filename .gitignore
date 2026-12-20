@@ -5,6 +5,7 @@ coverage/
 .env
 .env.*
 awiki-data/
+.npm-pack/
 .DS_Store
 
 # Playwright
