@@ -54,33 +54,36 @@ async function all<T>(path: string): Promise<T[]> {
   return out;
 }
 
+/** PUTs a picture's raw bytes (D33, D35); the server checks the type again. */
+export async function uploadPicture<T>(url: string, image: Blob): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": image.type || "application/octet-stream" },
+      body: image,
+    });
+  } catch {
+    throw new ApiError("network", "Couldn't reach the server. Check your connection.", null);
+  }
+  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok) {
+    const e = (data?.error ?? {}) as Record<string, string>;
+    throw new ApiError(
+      e.code ?? "internal",
+      e.message ?? `Upload failed (${res.status}).`,
+      e.hint ?? null,
+    );
+  }
+  return data as unknown as T;
+}
+
 export const api = {
   setName: (display_name: string) => call<MeReply>("PATCH", "/me/profile", { display_name }),
   setPassword: (current_password: string, new_password: string) =>
     call<void>("PUT", "/me/password", { current_password, new_password }),
-  async setAvatar(image: Blob): Promise<MeReply> {
-    let res: Response;
-    try {
-      res = await fetch("/api/v1/me/avatar", {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "Content-Type": image.type || "application/octet-stream" },
-        body: image,
-      });
-    } catch {
-      throw new ApiError("network", "Couldn't reach the server. Check your connection.", null);
-    }
-    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!res.ok) {
-      const e = (data?.error ?? {}) as Record<string, string>;
-      throw new ApiError(
-        e.code ?? "internal",
-        e.message ?? `Upload failed (${res.status}).`,
-        e.hint ?? null,
-      );
-    }
-    return data as unknown as MeReply;
-  },
+  setAvatar: (image: Blob) => uploadPicture<MeReply>("/api/v1/me/avatar", image),
   removeAvatar: () => call<void>("DELETE", "/me/avatar"),
   tokens: () => all<TokenRow>("/tokens"),
   revokeToken: (id: string) => call<void>("DELETE", `/tokens/${encodeURIComponent(id)}`),

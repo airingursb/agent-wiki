@@ -54,6 +54,7 @@ import {
   versions,
 } from "./commands/read.js";
 import { SERVER_FLAGS, server } from "./commands/server.js";
+import { SPACE_FLAGS, space } from "./commands/space.js";
 import { TOKEN_FLAGS, token } from "./commands/token.js";
 import type { Ctx, Io, Output } from "./context.js";
 import { COMMAND_HELP, MAIN_HELP } from "./help.js";
@@ -78,6 +79,7 @@ const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   sessions: { flags: SESSIONS_FLAGS, run: sessions },
   invite: { flags: INVITE_FLAGS, run: invite },
   folder: { flags: FOLDER_FLAGS, run: folder },
+  space: { flags: SPACE_FLAGS, run: space },
   comments: { flags: COMMENTS_FLAGS, run: comments },
   comment: { flags: COMMENT_FLAGS, run: comment },
   react: { flags: REACT_FLAGS, run: react },

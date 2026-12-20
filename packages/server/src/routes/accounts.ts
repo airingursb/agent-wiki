@@ -8,7 +8,7 @@ import { hashPassword, verifyPassword } from "../auth/password.js";
 import { clearSessionCookie, requireScope, requireUser } from "../http/auth.js";
 import { encodeCursor, field, jsonBody, pageQuery } from "../http/body.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
-import { MAX_AVATAR_BYTES, sniffImage } from "../http/image.js";
+import { readPicture, servePicture } from "../http/image.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { meJson } from "../http/serialize.js";
 import { recordBlob } from "../store/blobs.js";
@@ -96,25 +96,7 @@ export function accountRoutes(
 
   app.put(`${P}/me/avatar`, async (c) => {
     const auth = requireScope(c, "write");
-    const length = Number(c.req.header("Content-Length") ?? "0");
-    if (length > MAX_AVATAR_BYTES) {
-      throw new AwikiError("payload_too_large", "The picture is larger than 1 MiB.", {
-        hint: "Use a smaller image; 256×256 is plenty.",
-        details: { limit: MAX_AVATAR_BYTES, size: length },
-      });
-    }
-    const bytes = new Uint8Array(await c.req.arrayBuffer());
-    if (bytes.length > MAX_AVATAR_BYTES) {
-      throw new AwikiError("payload_too_large", "The picture is larger than 1 MiB.", {
-        details: { limit: MAX_AVATAR_BYTES, size: bytes.length },
-      });
-    }
-    if (!sniffImage(bytes)) {
-      throw new AwikiError("invalid_argument", "The picture must be a PNG, JPEG or WebP image.", {
-        hint: "SVG and other formats are not accepted.",
-        details: { field: "body", reason: "image_type" },
-      });
-    }
+    const bytes = await readPicture(c);
     const ref = await deps.blobs.put(bytes);
     await transaction(
       deps.db,
@@ -139,14 +121,9 @@ export function accountRoutes(
     if (!auth.user) throw notFound;
     const user = await findUser(readCtx(deps.db, deps.clock), c.req.param("user").slice(0, 64));
     if (!user?.avatar_sha256 || user.disabled_at !== null) throw notFound;
-    const bytes = await deps.blobs.get(user.avatar_sha256);
-    const type = bytes && sniffImage(bytes);
-    if (!bytes || !type) throw notFound;
-    c.header("Content-Type", type);
-    c.header("X-Content-Type-Options", "nosniff");
-    c.header("Content-Security-Policy", "default-src 'none'; sandbox");
-    c.header("Cache-Control", "private, max-age=86400");
-    return c.body(bytes as Uint8Array<ArrayBuffer>);
+    const served = servePicture(c, await deps.blobs.get(user.avatar_sha256));
+    if (!served) throw notFound;
+    return served;
   });
 
   app.get(`${P}/me/sessions`, async (c) => {

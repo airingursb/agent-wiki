@@ -8,6 +8,13 @@ export default defineConfig({
     emptyOutDir: true,
     manifest: true,
     target: "es2022",
-    rollupOptions: { input: ["src/shell/main.tsx", "src/home/main.tsx", "src/account/main.tsx"] },
+    rollupOptions: {
+      input: [
+        "src/shell/main.tsx",
+        "src/home/main.tsx",
+        "src/account/main.tsx",
+        "src/space/main.tsx",
+      ],
+    },
   },
 });
