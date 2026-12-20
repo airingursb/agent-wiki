@@ -94,6 +94,7 @@ The binary is `awiki`. Conventions that hold for every command:
 | `awiki publish <dir> --app` | Publish a built web app (Vite/React/…) as a sandboxed page. `--entry --spa` |
 | `awiki pull <page>` | Fetch the latest version locally without clobbering local edits. |
 | `awiki get <page>` | Metadata. |
+| `awiki open <page>` | Open the page in the browser (`--print` only prints the URL). |
 | `awiki read <page>` | The Markdown rendition, for agents. `--section <heading> --data --check --version` |
 | `awiki content <page>` | Raw source of a version. |
 | `awiki list` / `awiki search "<query>"` | List / search pages you can see (title, body and semantic hits, deduplicated). `--space --folder --kind --limit` |
@@ -122,7 +123,7 @@ The binary is `awiki`. Conventions that hold for every command:
 | `awiki access pending` / `awiki access decide <id> --approve\|--reject` | Handle access requests. |
 | `awiki folder ls\|mkdir\|add\|remove\|mv\|rm` | Personal and space folders. |
 | `awiki space ls\|create\|show\|set\|members` | Team spaces: create one, change its title, picture and default visibility (`set --avatar`), add and remove members. |
-| `awiki display <page>` | Toggle reader chrome without republishing: `--header --toc --comments --present`. |
+| `awiki display <page>` | Change reader chrome without republishing: `--header --toc --comments --present --meta`, or `--reset`. |
 
 ### Assets, export, knowledge base
 

@@ -29,7 +29,9 @@ Commands:
   diff <page>        Diff two versions
   list               List pages you can read
   resolve <page>     Turn any page reference into its id, address and URL
+  open <page>        Open a page in the browser (or print its URL)
   share <page>       Change visibility, password or link editing
+  display <page>     Change the reader chrome: header, TOC, comments, meta
   grant <page> <u>   Give someone read or edit access (ungrant removes it)
   mv <page>          Rename a page or move it to another space
   delete <page>      Move a page to the trash (--yes); restore <page> brings it back

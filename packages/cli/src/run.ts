@@ -20,6 +20,7 @@ import {
   REACT_FLAGS,
   react,
 } from "./commands/comment.js";
+import { DISPLAY_FLAGS, display, OPEN_FLAGS, open } from "./commands/display.js";
 import { FOLDER_FLAGS, folder } from "./commands/folder.js";
 import {
   DELETE_FLAGS,
@@ -69,7 +70,7 @@ export interface RunResult {
 
 type Command = (ctx: Ctx, args: ReturnType<typeof parseArgs>) => Promise<Output>;
 
-const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
+export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   login: { flags: LOGIN_FLAGS, run: login },
   logout: { flags: LOGOUT_FLAGS, run: logout },
   whoami: { flags: WHOAMI_FLAGS, run: whoami },
@@ -92,7 +93,9 @@ const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   content: { flags: CONTENT_FLAGS, run: content },
   diff: { flags: DIFF_FLAGS, run: diff },
   list: { flags: LIST_FLAGS, run: list },
+  open: { flags: OPEN_FLAGS, run: open },
   share: { flags: SHARE_FLAGS, run: share },
+  display: { flags: DISPLAY_FLAGS, run: display },
   grant: { flags: GRANT_FLAGS, run: grant },
   ungrant: { flags: UNGRANT_FLAGS, run: ungrant },
   mv: { flags: MV_FLAGS, run: mv },

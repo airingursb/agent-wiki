@@ -98,6 +98,7 @@ export async function cli(handle: string, o: { scopes?: string[]; stdin?: () => 
   expect(login.code).toBe(0);
   return {
     home,
+    io,
     r,
     j: async (...argv: string[]) => {
       const res = await r(...argv, "--json");
