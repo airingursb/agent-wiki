@@ -42,6 +42,20 @@ export interface SessionsTable {
   created_at: number;
   expires_at: number;
   user_agent: string | null;
+  last_seen_at: number | null;
+}
+
+export interface InvitesTable {
+  id: string;
+  secret_hash: string;
+  role: "admin" | "member" | "visitor";
+  note: string | null;
+  created_by: string;
+  created_at: number;
+  expires_at: number;
+  used_by: string | null;
+  used_at: number | null;
+  revoked_at: number | null;
 }
 
 export interface TokensTable {
@@ -184,6 +198,7 @@ export interface Database {
   users: UsersTable;
   spaces: SpacesTable;
   sessions: SessionsTable;
+  invites: InvitesTable;
   tokens: TokensTable;
   cli_logins: CliLoginsTable;
   space_members: SpaceMembersTable;
@@ -211,7 +226,27 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "disabled_at",
   ],
   spaces: ["id", "name", "title", "kind", "owner_id", "default_visibility", "created_at"],
-  sessions: ["id", "user_id", "secret_hash", "created_at", "expires_at", "user_agent"],
+  sessions: [
+    "id",
+    "user_id",
+    "secret_hash",
+    "created_at",
+    "expires_at",
+    "user_agent",
+    "last_seen_at",
+  ],
+  invites: [
+    "id",
+    "secret_hash",
+    "role",
+    "note",
+    "created_by",
+    "created_at",
+    "expires_at",
+    "used_by",
+    "used_at",
+    "revoked_at",
+  ],
   tokens: [
     "id",
     "user_id",

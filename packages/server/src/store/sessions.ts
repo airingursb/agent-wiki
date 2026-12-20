@@ -23,6 +23,7 @@ export async function createSession(
     created_at: now,
     expires_at: now + SESSION_TTL_MS,
     user_agent: userAgent?.slice(0, 500) ?? null,
+    last_seen_at: null,
   };
   await ctx.q.insertInto("sessions").values(session).execute();
   return { session, secret };

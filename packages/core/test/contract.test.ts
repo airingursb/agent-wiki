@@ -89,9 +89,20 @@ describe("route contract", () => {
     "GET /pages/{page_id}/grants",
     "PUT /pages/{page_id}/grants/{user}",
     "DELETE /pages/{page_id}/grants/{user}",
+    // accounts (D30)
+    "PATCH /me/profile",
+    "PUT /me/password",
+    "GET /me/sessions",
+    "DELETE /me/sessions",
+    "DELETE /me/sessions/{session_id}",
+    "GET /invites",
+    "POST /invites",
+    "DELETE /invites/{invite_id}",
+    "POST /invites/check",
+    "POST /invites/accept",
   ].sort();
 
-  it("has exactly the v0.1 routes", () => {
+  it("has exactly the agreed routes", () => {
     const methods = ["get", "put", "post", "patch", "delete"];
     const routes: string[] = [];
     for (const [path, item] of Object.entries(spec.paths as Record<string, object>)) {

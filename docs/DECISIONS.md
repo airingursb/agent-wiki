@@ -188,6 +188,20 @@ All configurable (`limits.*`, §18.2).
 - **Recommendation**: v0.1 includes per-page user grants and team-space creation (membership management via CLI by space admins); share links, access requests and folders stay in v0.3. Update the README roadmap in the PR that adopts this.
 - Why: without grants, the only way to share a private page is to make it internal or public, which defeats the point of private; grants are one table and three routes.
 
+### D30. Accounts: invites, password change, signed-in browsers
+
+- Context: v0.1 has one account, the bootstrap admin. The account center and invite sign-up in the reviewed UI design need people to join, change their password and see where they are signed in. §18.2 already sets `signup = invite` as the default; nothing defined an invite.
+- **Recommendation**:
+  - **Invites.** Deployment admins create single-use links with a role (`member` default, `visitor`, `admin`), a lifetime of 1–30 days (default 7) and an optional note. The link is `<public_url>/invite#<code>`: the 32-byte code sits in the fragment so it never reaches logs or `Referer`, and is stored only as its sha256 (`invites` table, `inv_` ids). Checking and accepting take the code in a POST body, are rate-limited like sign-in, and answer the same `404` for unknown, used, expired and revoked codes. Accepting creates the user and their personal space, and signs a browser in.
+  - **Handles are chosen by the invitee** and never change (D2). A taken handle is `409 conflict`, `reason: "handle_taken"`.
+  - **Account passwords are at least 12 characters** (page passwords keep their own 8-character minimum). Changing one needs the current password and ends the user's other browser sessions; API tokens stay, since they are revoked separately.
+  - **Signed-in browsers.** `GET /me/sessions` lists sessions with `last_seen_at` (new column, written at most once a minute) so people can end one, or all but the current one.
+  - **Profile.** Only the display name is editable (`PATCH /me/profile`).
+  - **CLI parity (hard rule 1):** `awiki invite create|ls|revoke|accept`, `awiki password`, `awiki sessions ls|revoke`, `awiki profile set --name`.
+  - **Not in this decision:** admin user management (disable a user, reset someone's password). It needs its own design; until then an admin can revoke invites but not remove accounts.
+- Why: an invite-only deployment with no invites can't grow beyond its admin, and a shared admin password is worse than any of the above.
+- Status: **proposed** in the accounts contract PR; implementation follows it.
+
 ## Search and later features
 
 ### D16. CJK tokenisation; embeddings off by default

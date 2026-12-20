@@ -61,7 +61,7 @@ These are the invariants that make the product work. A PR that breaks one is wro
 ## Conventions
 
 - **Language.** Code, identifiers, comments, commit messages and docs in English. Chinese docs, if added, live next to their English source as `*.zh-CN.md`.
-- **IDs.** Prefixed, opaque, URL-safe: `pg_` page, `v_` version, `cm_` comment, `ast_` asset, `sp_` space, `fd_` folder, `ho_` handoff, `tk_` token. Generate in `core/ids.ts`.
+- **IDs.** Prefixed, opaque, URL-safe: `pg_` page, `v_` version, `cm_` comment, `ast_` asset, `sp_` space, `fd_` folder, `ho_` handoff, `tk_` token, `ses_` browser session, `inv_` invite. Generate in `core/ids.ts`.
 - **API.** REST under `/api/v1`, JSON only, cursor pagination (`?cursor=&limit=`). Breaking changes go to `/api/v2`. The CLI and MCP use the same typed client from `core`.
 - **Errors.** Typed error codes (`conflict`, `not_found`, `forbidden`, `invalid_argument`, …), each with a human hint. Never return stack traces.
 - **Provenance.** Every write records actor, token, host, cwd, source path, git commit and agent session id when available.

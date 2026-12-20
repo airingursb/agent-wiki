@@ -56,7 +56,7 @@ erDiagram
 
 ## 6.4 Tables (draft of `0001_init.sql`)
 
-This was the starting point for the schema issue (#5). The contract is now `packages/server/migrations/` (`0001_init.sql`, `0002_events.{sqlite,pg}.sql`); where it differs from the SQL below (`BIGINT` timestamps, `CHECK` constraints, extra indexes, the `cli_logins` table for `awiki login`), the migration wins. Tables marked *(v0.2)*, *(v0.3)*, *(v0.4)* can be left out of the first migration. Tables are grouped by topic here; in the migration file, create them in dependency order (Postgres checks foreign keys at `CREATE`): `users`, `spaces`, `sessions`, `tokens`, `space_members`, `pages`, `versions`, then the rest.
+This was the starting point for the schema issue (#5). The contract is now `packages/server/migrations/` (`0001_init.sql`, `0002_events.{sqlite,pg}.sql`, …, `0004_accounts.sql`); where it differs from the SQL below (`BIGINT` timestamps, `CHECK` constraints, extra indexes, the `cli_logins` table for `awiki login`), the migration wins. Tables marked *(v0.2)*, *(v0.3)*, *(v0.4)* can be left out of the first migration. Tables are grouped by topic here; in the migration file, create them in dependency order (Postgres checks foreign keys at `CREATE`): `users`, `spaces`, `sessions`, `tokens`, `space_members`, `pages`, `versions`, then the rest.
 
 ### Identity
 
@@ -78,7 +78,21 @@ CREATE TABLE sessions (                           -- browser sessions
   secret_hash  TEXT NOT NULL UNIQUE,              -- sha256 of the cookie value
   created_at   INTEGER NOT NULL,
   expires_at   INTEGER NOT NULL,
-  user_agent   TEXT
+  user_agent   TEXT,
+  last_seen_at INTEGER                            -- 0004, D30; written at most once a minute
+);
+
+CREATE TABLE invites (                            -- 0004, D30: single-use sign-up links
+  id           TEXT PRIMARY KEY,                  -- inv_…
+  secret_hash  TEXT NOT NULL UNIQUE,              -- sha256 of the code in the link
+  role         TEXT NOT NULL,                     -- admin | member | visitor
+  note         TEXT,                              -- admins only
+  created_by   TEXT NOT NULL REFERENCES users(id),
+  created_at   INTEGER NOT NULL,
+  expires_at   INTEGER NOT NULL,
+  used_by      TEXT REFERENCES users(id),
+  used_at      INTEGER,
+  revoked_at   INTEGER
 );
 
 CREATE TABLE tokens (                             -- API tokens for CLI, MCP, CI
