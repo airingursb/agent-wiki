@@ -120,7 +120,7 @@ The binary is `awiki`. Conventions that hold for every command:
 | `awiki share-link <page>` | One-time redeemable link. `--expires-at --max-uses` |
 | `awiki access pending` / `awiki access decide <id> --approve\|--reject` | Handle access requests. |
 | `awiki folder ls\|mkdir\|add\|remove\|mv\|rm` | Personal and space folders. |
-| `awiki space create\|ls\|members` | Spaces. |
+| `awiki space ls\|create\|show\|set\|members` | Team spaces: create one, change its title, picture and default visibility (`set --avatar`), add and remove members. |
 | `awiki display <page>` | Toggle reader chrome without republishing: `--header --toc --comments --present`. |
 
 ### Assets, export, knowledge base

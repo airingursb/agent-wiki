@@ -105,6 +105,9 @@ body,
   align-items: center;
   justify-content: center;
 }
+.awiki-pic-square {
+  border-radius: 22%;
+}
 .awiki-pic-initial {
   color: #fff;
   font-weight: 700;

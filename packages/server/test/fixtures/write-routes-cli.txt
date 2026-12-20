@@ -41,3 +41,9 @@ POST /api/v1/comments/:comment_id/resolve -> awiki comment --resolve <cm_>
 POST /api/v1/comments/:comment_id/reopen -> awiki comment --reopen <cm_>
 PUT /api/v1/comments/:comment_id/reactions/:name -> awiki react <cm_> <name>
 DELETE /api/v1/comments/:comment_id/reactions/:name -> awiki react <cm_> <name> --remove
+POST /api/v1/spaces -> awiki space create <name>
+PATCH /api/v1/spaces/:space -> awiki space set <name> --title <t> --default-visibility <v>
+PUT /api/v1/spaces/:space/avatar -> awiki space set <name> --avatar <file>
+DELETE /api/v1/spaces/:space/avatar -> awiki space set <name> --no-avatar
+PUT /api/v1/spaces/:space/members/:user -> awiki space members <name> --add <user> --role <r>
+DELETE /api/v1/spaces/:space/members/:user -> awiki space members <name> --remove <user>

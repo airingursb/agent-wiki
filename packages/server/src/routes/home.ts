@@ -4,10 +4,11 @@ import { type AppPageAssets, appPageHtml, setAppPageHeaders } from "../http/app-
 import type { AppDeps, AppEnv } from "../http/env.js";
 import { htmlPage } from "../http/html.js";
 import { avatarUrl } from "../http/serialize.js";
-import { listSpacesForUser } from "../store/spaces.js";
+import { getSpaceByName, listSpacesForUser } from "../store/spaces.js";
 import { readCtx } from "../store/tx.js";
 import { getUser } from "../store/users.js";
-import { spaceAccessFor } from "./folders.js";
+import { canSeeFolders, spaceAccessFor } from "./folders.js";
+import { canManageSpace, spaceAvatarUrl, spaceJson } from "./spaces.js";
 
 /**
  * `/`: the signed-in home page (page list by space, design §8.1). The page
@@ -17,6 +18,7 @@ import { spaceAccessFor } from "./folders.js";
  */
 const HOME_ENTRY = "src/home/main.tsx";
 const ACCOUNT_ENTRY = "src/account/main.tsx";
+const SPACE_ENTRY = "src/space/main.tsx";
 
 const NOT_BUILT =
   "<h1>The reader is not built</h1><p>Run <code>pnpm build</code>, then reload.</p>";
@@ -50,11 +52,17 @@ export function homeRoutes(
       // decides which buttons show; the API checks every change again.
       spaces: (
         await Promise.all(
-          spaces.map(async (s) => ({
-            name: s.name,
-            kind: s.kind,
-            can_edit: canCreateIn(actor, await spaceAccessFor(ctx, actor, s)),
-          })),
+          spaces.map(async (s) => {
+            const access = await spaceAccessFor(ctx, actor, s);
+            return {
+              name: s.name,
+              title: s.title,
+              kind: s.kind,
+              avatar_url: await spaceAvatarUrl(ctx, s),
+              can_edit: canCreateIn(actor, access),
+              can_manage: canManageSpace(actor, access),
+            };
+          }),
         )
       ).sort((a, b) =>
         a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "personal" ? -1 : 1,
@@ -90,6 +98,46 @@ export function homeRoutes(
     };
     setAppPageHeaders(c);
     return c.html(appPageHtml({ title: "Account", assets, inputId: "awiki-account", input }));
+  });
+
+  // Space settings (D35): the page reads and changes everything through the API.
+  app.get("/spaces/:space/settings", async (c) => {
+    const { actor } = c.get("auth");
+    const name = c.req.param("space").slice(0, 64);
+    const next = `/login?next=${encodeURIComponent(`/spaces/${name}/settings`)}`;
+    if (actor.kind !== "user") return c.redirect(next, 303);
+    const ctx = readCtx(deps.db, deps.clock);
+    const [user, space, assets] = await Promise.all([
+      getUser(ctx, actor.userId),
+      getSpaceByName(ctx, name),
+      loadAssets(SPACE_ENTRY),
+    ]);
+    if (!user) return c.redirect(next, 303);
+    const access = space ? await spaceAccessFor(ctx, actor, space) : null;
+    if (!space || !access || !canSeeFolders(actor, access)) {
+      return htmlPage(
+        c,
+        "Space not found",
+        `<h1>Space not found</h1><p>There is no space here that you can see. Ask one of its admins to add you.</p><p><a href="/">Go to your pages</a></p>`,
+        404,
+      );
+    }
+    if (!assets) return htmlPage(c, "Reader not built", NOT_BUILT, 503);
+    const input = {
+      me: {
+        id: user.id,
+        handle: user.handle,
+        display_name: user.display_name,
+        role: user.role,
+        avatar_url: avatarUrl(user.id, user.avatar_sha256),
+      },
+      space: await spaceJson(ctx, space, access.role),
+      can_manage: canManageSpace(actor, access),
+    };
+    setAppPageHeaders(c);
+    return c.html(
+      appPageHtml({ title: `${space.name} settings`, assets, inputId: "awiki-space", input }),
+    );
   });
 
   // Accepting an invite (D30). The code is in the URL fragment, which the

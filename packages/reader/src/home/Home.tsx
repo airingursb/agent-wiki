@@ -13,6 +13,7 @@ import { FolderActions, FolderNav, useFolders } from "./Folders.js";
 import { ICONS, Icon } from "./icons.js";
 import type { HomeInput } from "./input.js";
 import { KIND_TAG, PageTable } from "./PageTable.js";
+import { NewSpace, SpaceGear, SpaceIcon } from "./Spaces.js";
 import { TrashTable } from "./Trash.js";
 
 /**
@@ -146,19 +147,26 @@ export function Home({ input }: { input: HomeInput }) {
     void load(false);
   }, [query]);
 
-  const nav = (v: View, label: string, icon: string, children?: ComponentChildren) => {
+  const nav = (
+    v: View,
+    label: string,
+    icon: string | ComponentChildren,
+    children?: ComponentChildren,
+    extra?: ComponentChildren,
+  ) => {
     const on = sameView(view, v);
     return (
-      <li key={label}>
+      <li key={label} class={extra ? "has-extra" : undefined}>
         <button
           type="button"
           class={on ? "on" : undefined}
           aria-current={on ? "page" : undefined}
           onClick={() => setView(v)}
         >
-          <Icon d={icon} />
+          {typeof icon === "string" ? <Icon d={icon} /> : icon}
           <span>{label}</span>
         </button>
+        {extra}
         {children}
       </li>
     );
@@ -174,7 +182,8 @@ export function Home({ input }: { input: HomeInput }) {
           : view.type === "trash"
             ? "Trash"
             : view.type === "space"
-              ? view.name
+              ? (input.spaces.find((s) => s.name === view.name && s.kind === "team")?.title ??
+                view.name)
               : (openFolder?.name ?? view.path.split("/").pop());
   const hint = agentHint(view, personal);
   const drop = (id: string) => setItems((prev) => prev?.filter((x) => x.id !== id) ?? prev);
@@ -239,13 +248,22 @@ export function Home({ input }: { input: HomeInput }) {
           </ul>
           {input.spaces.length > 0 && (
             <>
-              <h2>Spaces</h2>
+              <div class="nav-head">
+                <h2>Spaces</h2>
+                {input.me.role !== "visitor" && (
+                  <NewSpace
+                    onCreated={(name) =>
+                      location.assign(`/spaces/${encodeURIComponent(name)}/settings#members`)
+                    }
+                  />
+                )}
+              </div>
               <ul>
                 {input.spaces.map((s) =>
                   nav(
                     { type: "space", name: s.name },
-                    s.name,
-                    s.kind === "personal" ? ICONS.space : ICONS.team,
+                    s.kind === "team" && s.title ? s.title : s.name,
+                    <SpaceIcon kind={s.kind} url={s.avatar_url} />,
                     <FolderNav
                       space={s.name}
                       folders={folders[s.name] ?? []}
@@ -255,6 +273,10 @@ export function Home({ input }: { input: HomeInput }) {
                         setView({ type: "folder", id: f.id, space: s.name, path: f.path })
                       }
                       onChanged={() => reloadFolders(s.name)}
+                    />,
+                    <SpaceGear
+                      name={s.name}
+                      label={s.kind === "team" && s.title ? s.title : s.name}
                     />,
                   ),
                 )}

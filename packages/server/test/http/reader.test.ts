@@ -24,6 +24,7 @@ writeFileSync(
       isEntry: true,
       css: ["assets/home-222bbb.css"],
     },
+    "src/space/main.tsx": { file: "assets/space-333ccc.js", isEntry: true },
   }),
 );
 writeFileSync(join(SHELL, "assets", "main-abc123.js"), "console.log('shell')");
@@ -198,10 +199,80 @@ for (const engine of ENGINES) {
       const m = /<script type="application\/json" id="awiki-home">([^<]*)<\/script>/.exec(res.text);
       const input = JSON.parse(m?.[1] as string);
       expect(input.me).toMatchObject({ handle: o.handle });
-      expect(input.spaces).toEqual([{ name: o.handle, kind: "personal", can_edit: true }]);
+      expect(input.spaces).toEqual([
+        {
+          name: o.handle,
+          title: expect.any(String),
+          kind: "personal",
+          avatar_url: null,
+          can_edit: true,
+          can_manage: true,
+        },
+      ]);
       // Only the viewer's own data: no other user's handle appears.
       const other = await owner();
       expect(res.text).not.toContain(other.handle);
+    });
+
+    it("serves space settings to whoever can see the space (D35)", async () => {
+      const anon = await a.call("GET", "/spaces/eng/settings");
+      expect(anon.status).toBe(303);
+      expect(anon.headers.get("Location")).toBe("/login?next=%2Fspaces%2Feng%2Fsettings");
+
+      const o = await owner();
+      const viewer = await owner();
+      const outsider = await owner();
+      const made = await a.call("POST", "/api/v1/spaces", {
+        cookie: o.cookie,
+        origin: ORIGIN,
+        body: { name: "eng", title: "Engineering" },
+      });
+      expect(made.status).toBe(201);
+      await a.call("PUT", `/api/v1/spaces/eng/members/${viewer.handle}`, {
+        cookie: o.cookie,
+        origin: ORIGIN,
+        body: { role: "viewer" },
+      });
+      const settingsInput = (html: string) =>
+        JSON.parse(
+          /<script type="application\/json" id="awiki-space">([^<]*)<\/script>/.exec(
+            html,
+          )?.[1] as string,
+        );
+
+      const admin = await a.call("GET", "/spaces/eng/settings", { cookie: o.cookie });
+      expect(admin.status).toBe(200);
+      expect(admin.text).toContain("/_shell/assets/space-333ccc.js");
+      expect(admin.headers.get("X-Frame-Options")).toBe("DENY");
+      expect(settingsInput(admin.text)).toMatchObject({
+        me: { handle: o.handle },
+        space: { name: "eng", title: "Engineering", kind: "team", my_role: "admin" },
+        can_manage: true,
+      });
+      const ro = await a.call("GET", "/spaces/eng/settings", { cookie: viewer.cookie });
+      expect(settingsInput(ro.text)).toMatchObject({
+        space: { my_role: "viewer" },
+        can_manage: false,
+      });
+      // Outsiders learn nothing, not even the title.
+      const hidden = await a.call("GET", "/spaces/eng/settings", { cookie: outsider.cookie });
+      expect(hidden.status).toBe(404);
+      expect(hidden.text).not.toContain("Engineering");
+      expect((await a.call("GET", "/spaces/nope/settings", { cookie: o.cookie })).status).toBe(404);
+
+      // Home lists the team space with its title and the viewer's rights.
+      const home = await a.call("GET", "/", { cookie: viewer.cookie });
+      const m = /<script type="application\/json" id="awiki-home">([^<]*)<\/script>/.exec(
+        home.text,
+      );
+      expect(JSON.parse(m?.[1] as string).spaces[1]).toEqual({
+        name: "eng",
+        title: "Engineering",
+        kind: "team",
+        avatar_url: null,
+        can_edit: false,
+        can_manage: false,
+      });
     });
 
     it("describes only public pages to link previews (§8.7)", async () => {

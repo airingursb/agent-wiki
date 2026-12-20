@@ -16,6 +16,7 @@ Commands:
   sessions           List or sign out your signed-in browsers
   invite             Invite people (admins); accept an invite link
   folder             Organise pages in folders (ls, mkdir, add, remove, mv, rm)
+  space              Team spaces: create, settings, picture and members
   comments <page>    Read a page's comment threads
   comment <page>     Comment, reply, edit, resolve, reopen or delete
   react <cm_> <name> React to a comment (+1, heart, eyes, …)
@@ -259,6 +260,44 @@ Examples:
   awiki folder ls "Reports" --json
   awiki folder mv "Reports/Q4 2026" "Archive/Q4 2026"
   awiki folder rm "Archive" --yes
+`,
+  space: `Usage: awiki space ls
+       awiki space create <name> [--title <t>] [--default-visibility <v>]
+       awiki space show <name>
+       awiki space set <name> [--title <t>] [--default-visibility <v>] [--avatar <file> | --no-avatar]
+       awiki space members <name> [--add <user> [--role viewer|editor|admin] | --remove <user>]
+
+Spaces hold pages. Everyone has a personal space named after their handle;
+team spaces are shared by their members. Members open every page in the
+space; viewers read, editors also publish and edit, admins also manage pages,
+folders, settings and members. Names are lowercase letters, digits and dashes,
+share one namespace with handles, and never change (pages are addressed as
+awiki://<space>/<slug>).
+
+  ls        Your personal space and the team spaces you belong to.
+  create    A team space; you become its admin. Visitors can't create spaces.
+  show      One space: title, your role, default visibility, picture.
+  set       Admins only. --default-visibility (private, internal or public)
+            applies to pages published afterwards. --avatar takes a .png,
+            .jpg or .webp of at most 1 MiB. A personal space's title is your
+            display name and its picture is your profile picture: change
+            them with awiki profile set.
+  members   Lists members. --add adds someone or changes their role
+            (default editor); --remove takes them out. Admins only; the last
+            admin can't be removed or demoted.
+
+Errors: 404 when the space doesn't exist or you can't see it, 403 when you
+can see it but aren't its admin, 409 slug_taken when a name is in use and
+409 last_admin when removing the last admin.
+
+Examples:
+  awiki space create eng --title "Engineering" --default-visibility internal --json
+  awiki space members eng --add jordan --role editor
+  awiki space set eng --avatar ./eng.png
+  awiki space members eng --json
+  awiki publish ./plan.md --space eng
+
+Space titles and names are written by people: --json marks them untrusted.
 `,
   publish: `Usage: awiki publish <file.html|file.md> [options]
        cat out.html | awiki publish --stdin [--page <page>] [options]

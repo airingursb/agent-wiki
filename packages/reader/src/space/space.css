@@ -1,0 +1,127 @@
+/* Space settings (D35); builds on home.css and account.css. */
+.awiki-space-page .awiki-home-nav ul a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.awiki-space-page .me {
+  display: flex;
+  margin-left: auto;
+  text-decoration: none;
+}
+.role-note {
+  margin: -6px 0 0;
+  color: var(--h-muted);
+  font-size: 13px;
+}
+.member-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.member-add label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.member-add select,
+.members select,
+.handle-input {
+  height: 34px;
+  border: 1px solid var(--h-line);
+  border-radius: 6px;
+  background: var(--h-bg);
+  color: var(--h-fg);
+  font: inherit;
+  font-weight: 400;
+}
+.member-add select,
+.members select {
+  padding: 0 8px;
+}
+.handle-input {
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  color: var(--h-muted);
+}
+.handle-input input {
+  width: 180px;
+  height: 100%;
+  padding: 0 10px 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--h-fg);
+  font: inherit;
+}
+.handle-input:focus-within {
+  outline: 2px solid var(--h-accent);
+  outline-offset: -1px;
+}
+.handle-input input:focus {
+  outline: none;
+}
+.vis-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.vis-options legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+.form .vis-option {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--h-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.form .vis-option:hover {
+  border-color: var(--h-muted);
+}
+.form .vis-option.on {
+  border-color: var(--h-accent);
+  background: var(--h-accent-bg);
+}
+.form .vis-option input {
+  height: auto;
+  margin: 2px 0 0;
+}
+.vis-option > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.vis-options:disabled .vis-option {
+  cursor: default;
+  opacity: 0.8;
+}
+.role-help {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--h-muted);
+  font-size: 12px;
+}
+.role-help strong {
+  color: var(--h-fg);
+}
+.members .person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

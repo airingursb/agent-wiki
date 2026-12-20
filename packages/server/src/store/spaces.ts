@@ -209,3 +209,31 @@ async function assertNotLastAdmin(ctx: Ctx, spaceId: string): Promise<void> {
     });
   }
 }
+
+/** Every space, for deployment admins (`GET /spaces`). */
+export function listAllSpaces(ctx: Ctx) {
+  return ctx.q.selectFrom("spaces").selectAll().orderBy("name").execute();
+}
+
+/** Changes a space's title or default visibility (D35). */
+export async function updateSpace(
+  ctx: Ctx,
+  spaceId: string,
+  change: { title?: string; default_visibility?: SpacesTable["default_visibility"] },
+): Promise<void> {
+  if (Object.keys(change).length === 0) return;
+  await ctx.q.updateTable("spaces").set(change).where("id", "=", spaceId).execute();
+}
+
+/** A team space's picture, or null for none (D35). */
+export async function setSpaceAvatar(
+  ctx: Ctx,
+  spaceId: string,
+  sha256: string | null,
+): Promise<void> {
+  await ctx.q
+    .updateTable("spaces")
+    .set({ avatar_sha256: sha256 })
+    .where("id", "=", spaceId)
+    .execute();
+}

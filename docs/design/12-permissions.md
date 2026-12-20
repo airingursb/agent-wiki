@@ -37,6 +37,8 @@ type Actor =
 
 A personal space has exactly one admin, its owner, and no other members. The owner's role comes from `spaces.owner_id`, not from a `space_members` row; personal spaces have no member rows. A page's **owner** can always manage it. Space roles apply to every page in the space regardless of visibility; visibility only widens access beyond members.
 
+**Settings (D35).** Space admins and deployment admins change a team space's title, picture and default visibility, and its members, at `/spaces/<name>/settings` or with `awiki space set` and `awiki space members`. Other members see the same page read-only; people outside the space get 404. A space always keeps at least one admin. A personal space's title and picture are its owner's name and profile picture; only its default visibility changes there. Anyone signed in, except visitors, can create a team space from the home sidebar or with `awiki space create`, and becomes its admin.
+
 ## 12.4 The three predicates
 
 All access decisions go through `core/permissions.ts` (AGENTS.md hard rule 6). The inputs are plain data so the functions are pure:

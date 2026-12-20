@@ -15,6 +15,7 @@ import { inviteLimiter, inviteRoutes } from "./routes/invites.js";
 import { loginPages } from "./routes/login-pages.js";
 import { pageRoutes } from "./routes/pages.js";
 import { readerRoutes } from "./routes/reader.js";
+import { spaceRoutes } from "./routes/spaces.js";
 import { tokenRoutes } from "./routes/tokens.js";
 import { versionRoutes } from "./routes/versions.js";
 
@@ -57,6 +58,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     accountRoutes(app, deps, failures);
     inviteRoutes(app, deps, inviteLimiter(deps.clock));
     folderRoutes(app, deps);
+    spaceRoutes(app, deps);
     commentRoutes(app, deps);
     pageRoutes(app, deps);
     versionRoutes(app, deps);

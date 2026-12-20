@@ -10,8 +10,19 @@ export interface HomeInput {
     role: "admin" | "member" | "visitor";
     avatar_url: string | null;
   };
-  /** `can_edit`: the viewer may add folders here (the API checks again). */
-  spaces: { name: string; kind: "personal" | "team"; can_edit: boolean }[];
+  /**
+   * `can_edit`: the viewer may add folders here; `can_manage`: may change its
+   * settings (D35). The API checks both again. `title` and `avatar_url` are
+   * optional so older pages still parse.
+   */
+  spaces: {
+    name: string;
+    title?: string;
+    kind: "personal" | "team";
+    avatar_url?: string | null;
+    can_edit: boolean;
+    can_manage?: boolean;
+  }[];
 }
 
 const ROLES = ["admin", "member", "visitor"] as const;
@@ -33,7 +44,16 @@ export function parseHomeInput(raw: unknown): HomeInput | null {
     const sp = s as Record<string, unknown> | null;
     const spaceName = str(sp?.name, 64);
     const kind = sp?.kind === "personal" || sp?.kind === "team" ? sp.kind : null;
-    if (spaceName && kind) spaces.push({ name: spaceName, kind, can_edit: sp?.can_edit === true });
+    if (!spaceName || !kind) continue;
+    const title = str(sp?.title, 200);
+    spaces.push({
+      name: spaceName,
+      ...(title ? { title } : {}),
+      kind,
+      ...(typeof sp?.avatar_url === "string" ? { avatar_url: sp.avatar_url.slice(0, 200) } : {}),
+      can_edit: sp?.can_edit === true,
+      ...(sp?.can_manage === true ? { can_manage: true } : {}),
+    });
   }
   const avatar = typeof me?.avatar_url === "string" ? me.avatar_url.slice(0, 200) : null;
   return { me: { handle, display_name: name, role, avatar_url: avatar }, spaces };

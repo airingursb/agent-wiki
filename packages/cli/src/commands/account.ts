@@ -47,7 +47,7 @@ interface Invite {
   used_by: { handle: string } | null;
 }
 
-async function signedIn(ctx: Ctx, args: ParsedArgs) {
+export async function signedIn(ctx: Ctx, args: ParsedArgs) {
   const { server } = await serverFor(ctx, stringFlag(args, "server"));
   const client = await clientFor(ctx, server);
   if (!client.hasToken) throw notSignedIn(server);
@@ -60,6 +60,19 @@ const IMAGE_TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
 };
+
+/** A picture file for `--avatar` (D33, D35); the server checks the bytes again. */
+export async function pictureFile(
+  ctx: Ctx,
+  file: string,
+): Promise<{ data: Uint8Array; type: string }> {
+  const path = resolve(ctx.io.cwd, file);
+  const type = IMAGE_TYPES[path.slice(path.lastIndexOf(".")).toLowerCase()];
+  if (!type) {
+    throw new AwikiError("invalid_argument", "The picture must be a .png, .jpg or .webp file.");
+  }
+  return { data: new Uint8Array(await readFile(path)), type };
+}
 
 /**
  * A secret from the terminal (no echo), or the next line of stdin when it
@@ -112,13 +125,7 @@ export async function profile(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     done.push(`name set to ${name}`);
   }
   if (avatar) {
-    const path = resolve(ctx.io.cwd, avatar);
-    const type = IMAGE_TYPES[path.slice(path.lastIndexOf(".")).toLowerCase()];
-    if (!type) {
-      throw new AwikiError("invalid_argument", "The picture must be a .png, .jpg or .webp file.");
-    }
-    const data = new Uint8Array(await readFile(path));
-    await client.request("PUT", "/me/avatar", { raw: { data, type } });
+    await client.request("PUT", "/me/avatar", { raw: await pictureFile(ctx, avatar) });
     done.push("picture updated");
   }
   if (noAvatar) {

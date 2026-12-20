@@ -1,0 +1,158 @@
+/* Spaces in the home sidebar and the new-space dialog (D35). */
+.awiki-home-nav .nav-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 4px 6px 10px;
+}
+.awiki-home-nav .nav-head h2 {
+  margin: 0;
+}
+.awiki-home-nav li.has-extra {
+  position: relative;
+}
+.awiki-home-nav li.has-extra > button {
+  padding-right: 30px;
+}
+.awiki-home-nav .space-new,
+.awiki-home-nav .space-gear {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--h-muted);
+  cursor: pointer;
+}
+.awiki-home-nav .space-gear {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  opacity: 0;
+}
+.awiki-home-nav .space-new:hover,
+.awiki-home-nav .space-gear:hover {
+  background: var(--h-soft);
+  color: var(--h-fg);
+}
+.awiki-home-nav .space-gear:focus-visible {
+  opacity: 1;
+}
+.awiki-home-nav li.has-extra:hover > .space-gear,
+.awiki-home-nav li.has-extra > button.on ~ .space-gear {
+  opacity: 1;
+}
+@media (hover: none) {
+  .awiki-home-nav .space-gear {
+    opacity: 1;
+  }
+}
+.awiki-space-pic {
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.awiki-space-pic.round {
+  border-radius: 50%;
+}
+
+.awiki-modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 16px 16px;
+  background: rgb(0 0 0 / 0.35);
+}
+.awiki-modal {
+  width: 100%;
+  max-width: 440px;
+  box-sizing: border-box;
+  padding: 20px 22px;
+  border: 1px solid var(--h-line);
+  border-radius: 10px;
+  background: var(--h-bg);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.2);
+}
+/* The dialog sits inside the sidebar: undo the sidebar's heading and button styles. */
+.awiki-modal-back .awiki-modal h2 {
+  margin: 0;
+  color: var(--h-fg);
+  font-size: 17px;
+  font-weight: 600;
+}
+.awiki-modal .form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.awiki-modal label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.awiki-modal :is(input, select) {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--h-line);
+  border-radius: 6px;
+  background: var(--h-bg);
+  color: var(--h-fg);
+  font: inherit;
+  font-weight: 400;
+}
+.awiki-modal input[aria-invalid="true"] {
+  border-color: #cf222e;
+}
+.awiki-modal .muted {
+  margin: 0;
+  color: var(--h-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.awiki-modal .field-err {
+  margin: 0;
+  color: #b31d28;
+  font-size: 12px;
+  font-weight: 400;
+}
+.awiki-modal .modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.awiki-modal .btn {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--h-line);
+  border-radius: 6px;
+  background: var(--h-bg);
+  color: var(--h-fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.awiki-modal .btn-quiet {
+  border-color: transparent;
+}
+.awiki-modal .btn-primary {
+  background: #1f883d;
+  border-color: #1f883d;
+  color: #fff;
+}
+.awiki-modal .btn:disabled {
+  opacity: 0.55;
+}
