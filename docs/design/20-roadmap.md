@@ -4,11 +4,15 @@ Each milestone says what it adds and how we know it is done. No dates or estimat
 
 ## 20.1 v0.1 Publish
 
-Detail and acceptance list in §21.
+Detail and acceptance list in §21. Shipped with more than first planned: accounts and invites (D30), folders (D31), comments with threads, replies, reactions and text anchors in the browser and CLI (D32), profile and space pictures (D33, D35), shared-with-me and trash (D34), space settings (D35), and a release pipeline for npm and the Docker image.
 
 ## 20.2 v0.2 Review loop
 
-**Adds**: comments with `page`/`text` anchors, replies, resolve/reopen, reactions, mentions (in-app); re-anchoring in the browser; CLI `comments`/`comment`/`react`; handoffs and `watch`; local `review` server; SSE for pages and for me; subscriptions; `display`; skills pack and `setup skills`.
+**Already in v0.1**: comments with `page`/`text` anchors, replies, resolve/reopen, reactions; whitespace-tolerant re-anchoring in the browser; CLI `comments`/`comment`/`react`.
+
+**Adds** (milestone v0.2 on GitHub; choices in D36): `awiki display` and `awiki open`; comment, thread, reaction and mention events; SSE for pages and for me, with resume and an access re-check; subscriptions; live reload and thread refresh in the reader; handoffs and `watch` (§11.5, §11.6); fuzzy re-anchoring and `found_in_live` (§11.3, §11.4); the local `review` server (§11.7); the skills pack and `setup skills` (§17.2).
+
+Order: the events contract, then comment events and SSE (with subscriptions and live reload on top); the handoffs contract, then the handoff lifecycle, `watch` and the reader's hand-off action. Re-anchoring and `review` are independent tracks. The skills pack comes once `watch` and `review` exist, and an acceptance sweep closes the milestone.
 
 **Done when**:
 1. A person selects text in v1 and comments; the agent sees it via `awiki comments --json` with the anchor in words.
@@ -19,7 +23,7 @@ Detail and acceptance list in §21.
 
 ## 20.3 v0.3 Find and share
 
-**Adds**: search (title/body/semantic), related pages, folders, team space members, share links, access requests, notifications list, `links` metadata, hooks.
+**Adds**: search (title/body/semantic), related pages, share links, access requests, notifications list, `links` metadata, hooks. (Folders and team space members shipped in v0.1.)
 
 **Done when**:
 1. Search never returns, counts or hints at pages the actor can't read (property test + snapshot of a mixed-permission fixture).

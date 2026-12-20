@@ -201,7 +201,7 @@ All configurable (`limits.*`, §18.2).
   - **CLI parity (hard rule 1):** `awiki invite create|ls|revoke|accept`, `awiki password`, `awiki sessions ls|revoke`, `awiki profile set --name`.
   - **Not in this decision:** admin user management (disable a user, reset someone's password). It needs its own design; until then an admin can revoke invites but not remove accounts.
 - Why: an invite-only deployment with no invites can't grow beyond its admin, and a shared admin password is worse than any of the above.
-- Status: **proposed** in the accounts contract PR; implementation follows it.
+- Status: **decided** (contract #63, implementation #72).
 
 ### D31. Folders move into v0.1
 
@@ -215,7 +215,7 @@ All configurable (`limits.*`, §18.2).
   - **Sibling names compare without case** ("Reports" and "reports" clash), so a path typed in any case finds one folder. The database's unique index is the case-sensitive backstop.
   - **Paths, not ids, in the CLI**: `awiki folder ls|mkdir|add|remove|mv|rm "<a/b/c>" [--space s]`, `awiki publish <file> --folder "<path>"`. The API takes ids; the CLI resolves paths through `GET /spaces/{space}/folders`.
 - Why: folders are the main way people asked to find their own pages; the design was already settled, only the milestone moves.
-- Status: **proposed** in the folders contract PR, stacked on the accounts contract (D30) for the migration number.
+- Status: **decided** (contract #68, implementation #74).
 
 ### D32. Comments: threads, anchors and reactions first; handoffs next
 
@@ -229,7 +229,7 @@ All configurable (`limits.*`, §18.2).
   - **Who does what** (§11.1): `canComment` to comment, reply and react; the author edits; the author or `canManage` deletes (soft); the thread author or `canEdit` resolves and reopens.
   - **Untrusted** (hard rule 8): the CLI and MCP wrap bodies, quotes and names with `core/untrusted.ts` when handing them to an agent.
 - Why: highlight comments are the review loop people use most; the handoff machinery can follow without blocking it.
-- Status: **proposed** in the comments contract PR, stacked on the folders contract (D31) for the migration number.
+- Status: **decided** (contract #67, implementation #76). Handoffs, watch and SSE are milestone v0.2 (D36).
 
 ### D33. Profile pictures
 
@@ -264,6 +264,17 @@ All configurable (`limits.*`, §18.2).
 
 ## Search and later features
 
+
+### D36. v0.2 scope and the choices made when planning it
+
+- Context: v0.1 shipped more than §21 planned: accounts and invites (D30), folders (D31), text-anchored comments with threads and reactions (D32), profile and space pictures (D33, D35), shared-with-me and trash (D34), space settings (D35). v0.2 is planned from what is left of the review loop (§20.2), as the issues in milestone v0.2.
+- **Decisions**:
+  - **Two contracts.** Page events, my events and subscriptions come first; handoffs and watch follow, so SSE and live reload can start before the handoff state machine is settled.
+  - **Handoff token scope.** Claiming and updating a handoff needs a token with the `comment` scope (and being the handoff's target user). `handoff done --version` only links a version already published with `write`.
+  - **No job runner yet.** Handoff expiry (claims after 10 minutes, pending handoffs after 7 days) is computed when handoffs are read; §4.5's job queue waits until something needs it.
+  - **One server instance.** v0.2 streams and long polls wake up in process. Several instances (Postgres LISTEN/NOTIFY) stay in v0.5 (§20.5).
+  - **MCP stays in v0.4** (§17.3); in v0.2 agents learn the CLI from the skill pack.
+- Status: **decided** (#91).
 ### D16. CJK tokenisation; embeddings off by default
 
 - **Recommendation**: SQLite FTS5 with the `trigram` tokenizer for body text (works for CJK and substring search) plus `unicode61` for titles; Postgres `pg_trgm` + `tsvector('simple')`. Embeddings provider default `none`.
