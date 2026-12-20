@@ -26,6 +26,7 @@ import {
 import type { Context, Hono } from "hono";
 import { contentOrigin } from "../config.js";
 import type { PagesTable, VersionsTable } from "../db/schema.js";
+import { type AppPageAssets, appPageHtml, setAppPageHeaders } from "../http/app-page.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
 import { escapeHtml, htmlPage } from "../http/html.js";
 import { displayOf } from "../http/page-json.js";
@@ -36,29 +37,16 @@ import { getSpace } from "../store/spaces.js";
 import { readCtx } from "../store/tx.js";
 import { getUser } from "../store/users.js";
 import { mintPass, unlockPage } from "./content-access.js";
+import { homeRoutes } from "./home.js";
 import { sameOrigin } from "./login-pages.js";
 
 const DEFAULT_SHELL_DIR = fileURLToPath(new URL("../../../reader/dist/shell", import.meta.url));
 const SHELL_ENTRY = "src/shell/main.tsx";
+const HOME_ENTRY = "src/home/main.tsx";
 const PAGE_REF = /^(pg_[0-9a-hjkmnp-tv-z]{12})(?:@([^/]{1,64}))?$/;
 const ASSET = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(js|css|map)$/;
 
-interface ShellAssets {
-  js: string;
-  css: string[];
-}
-
-/**
- * Embeds JSON in a `<script type="application/json">`: `<`, `>` and `&` are
- * escaped so no value can close the element or start a comment, and U+2028/9
- * for old parsers.
- */
-export function scriptJson(value: unknown): string {
-  return JSON.stringify(value).replace(
-    /[<>&\u2028\u2029]/g,
-    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
-}
+type ShellAssets = AppPageAssets;
 
 export function readerRoutes(
   app: Hono<AppEnv>,
@@ -66,23 +54,21 @@ export function readerRoutes(
   unlockFailures: FixedWindowLimiter,
 ): void {
   const shellDir = deps.config.shellDir ?? DEFAULT_SHELL_DIR;
-  let assets: Promise<ShellAssets | null> | undefined;
-  const loadAssets = () => {
-    assets ??= readFile(join(shellDir, ".vite", "manifest.json"), "utf8")
-      .then((text) => {
-        const entry = (JSON.parse(text) as Record<string, { file?: string; css?: string[] }>)[
-          SHELL_ENTRY
-        ];
-        return entry?.file ? { js: entry.file, css: entry.css ?? [] } : null;
-      })
-      .catch(() => null)
-      .then((found) => {
-        // Don't remember a missing build: after `pnpm build` the next request finds it.
-        if (!found) assets = undefined;
-        return found;
-      });
-    return assets;
+  type Manifest = Record<string, { file?: string; css?: string[] }>;
+  let manifest: Promise<Manifest | null> | undefined;
+  /** The built files of one Vite entry (`src/shell/main.tsx`, `src/home/main.tsx`). */
+  const loadAssets = async (entry: string = SHELL_ENTRY): Promise<ShellAssets | null> => {
+    manifest ??= readFile(join(shellDir, ".vite", "manifest.json"), "utf8")
+      .then((text) => JSON.parse(text) as Manifest)
+      .catch(() => null);
+    const m = await manifest;
+    // Don't remember a missing build: after `pnpm build` the next request finds it.
+    if (!m) manifest = undefined;
+    const found = m?.[entry];
+    return found?.file ? { js: found.file, css: found.css ?? [] } : null;
   };
+
+  homeRoutes(app, deps, () => loadAssets(HOME_ENTRY));
 
   app.get("/_shell/assets/:file", async (c) => {
     const file = c.req.param("file");
@@ -269,31 +255,6 @@ async function shellPage(
     page.visibility === "public"
       ? `<meta property="og:title" content="${title}"><meta property="og:type" content="article">`
       : "";
-  const css = shell.css
-    .map((f) => `<link rel="stylesheet" href="/_shell/${escapeHtml(f)}">`)
-    .join("");
-  c.header(
-    "Content-Security-Policy",
-    [
-      "default-src 'none'",
-      "script-src 'self'",
-      "style-src 'self'",
-      "img-src 'self' data:",
-      "connect-src 'self'",
-      `frame-src ${contentOrigin(deps.config)}`,
-      "form-action 'self'",
-      "frame-ancestors 'none'",
-      "base-uri 'none'",
-    ].join("; "),
-  );
-  c.header("X-Frame-Options", "DENY");
-  // Not no-referrer: under it browsers send `Origin: null` on same-origin form
-  // posts, and the forms' origin check would refuse every real submission.
-  c.header("Referrer-Policy", "same-origin");
-  c.header("X-Content-Type-Options", "nosniff");
-  // The pass inside expires; never cache the page.
-  c.header("Cache-Control", "no-store");
-  return c.html(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title} · agent-wiki</title>${og}${css}<script type="module" src="/_shell/${escapeHtml(shell.js)}"></script></head><body><div id="awiki-root"></div><script type="application/json" id="awiki-shell">${scriptJson(input)}</script></body></html>`,
-  );
+  setAppPageHeaders(c, { frameSrc: contentOrigin(deps.config) });
+  return c.html(appPageHtml({ title, assets: shell, inputId: "awiki-shell", input, head: og }));
 }
