@@ -26,6 +26,8 @@ The shell is a Preact app (`packages/reader`) served from the app origin. It nev
 
 Display settings (§8.5) can hide the top bar, TOC or comments so a page looks like a standalone site.
 
+**Share menu.** The visibility badge in the top bar opens a menu for people who pass `canManage(actor, page, "share")`; everyone else sees a plain label. The shell input carries a `share` block (`link_edit`, owner) only for them. The menu offers the four visibilities (password asks for the password before switching), `link_edit` (only for `internal` and `public`), the page's grants (add by handle, change read/edit, remove with undo), a copy-link button, and the equivalent `awiki share` command. Every change is saved at once through `PATCH /pages/:id` and the grant routes, which re-check permissions; a refused change rolls back with the error shown in the menu. Below 720 px it opens as a bottom sheet.
+
 **TOC.** Built from the bridge's `headings`; the page keeps the full width by default:
 
 - **Rail (default).** A 36 px strip at the left edge with one tick per heading: top-level headings longer than nested ones, the current section longest and in the accent colour.

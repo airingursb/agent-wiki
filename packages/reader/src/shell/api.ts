@@ -1,0 +1,85 @@
+import type { Visibility } from "../input.js";
+
+/**
+ * The few API calls the shell makes, with the viewer's session cookie. They run
+ * only on a click in the shell, never because of a message from the page (D11).
+ * The server checks the Origin header and permissions on every write.
+ */
+export class ApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly hint: string | null,
+  ) {
+    super(message);
+  }
+}
+
+export interface Grant {
+  user: { handle: string; display_name: string };
+  scope: "read" | "edit";
+}
+
+export interface PageSharing {
+  visibility: Visibility;
+  link_edit: boolean;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1${path}`, {
+      method,
+      credentials: "same-origin",
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? null : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError("network", "Couldn't reach the server. Check your connection.", null);
+  }
+  if (res.status === 204) return undefined as T;
+  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok) {
+    const e = (data?.error ?? {}) as Record<string, unknown>;
+    throw new ApiError(
+      typeof e.code === "string" ? e.code : "internal",
+      typeof e.message === "string" ? e.message : `Request failed (${res.status}).`,
+      typeof e.hint === "string" ? e.hint : null,
+    );
+  }
+  return data as T;
+}
+
+const enc = encodeURIComponent;
+
+export async function updateSharing(
+  pageId: string,
+  change: { visibility?: Visibility; password?: string; link_edit?: boolean },
+): Promise<PageSharing> {
+  // The reply is the page itself (`Page` in api/openapi.yaml).
+  const page = await call<PageSharing>("PATCH", `/pages/${enc(pageId)}`, change);
+  return { visibility: page.visibility, link_edit: page.link_edit };
+}
+
+export async function listGrants(pageId: string): Promise<Grant[]> {
+  const out: Grant[] = [];
+  let cursor: string | null = null;
+  do {
+    const q: string = cursor ? `?limit=100&cursor=${enc(cursor)}` : "?limit=100";
+    const r: { items: Grant[]; next_cursor: string | null } = await call(
+      "GET",
+      `/pages/${enc(pageId)}/grants${q}`,
+    );
+    out.push(...r.items);
+    cursor = r.next_cursor;
+  } while (cursor && out.length < 1000);
+  return out;
+}
+
+export function putGrant(pageId: string, handle: string, scope: Grant["scope"]): Promise<Grant> {
+  return call("PUT", `/pages/${enc(pageId)}/grants/${enc(handle)}`, { scope });
+}
+
+export function deleteGrant(pageId: string, handle: string): Promise<void> {
+  return call("DELETE", `/pages/${enc(pageId)}/grants/${enc(handle)}`);
+}

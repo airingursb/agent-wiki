@@ -143,6 +143,37 @@ for (const engine of ENGINES) {
       expect(login.text).toContain(`value="/p/${page.id}@2"`);
     });
 
+    it("gives the share menu's data only to people who may change sharing", async () => {
+      const o = await owner();
+      const { page } = await publish(o.token, {
+        content: "<p>x</p>",
+        title: "Team notes",
+        visibility: "internal",
+      });
+      const mine = shellInput((await a.call("GET", `/p/${page.id}`, { cookie: o.cookie })).text);
+      expect(mine.share).toEqual({
+        link_edit: false,
+        owner: { handle: o.handle, display_name: expect.any(String) },
+      });
+
+      // A signed-in member can read an internal page but not change its sharing.
+      const reader = await owner();
+      const theirs = await a.call("GET", `/p/${page.id}`, { cookie: reader.cookie });
+      expect(theirs.status).toBe(200);
+      expect(shellInput(theirs.text).share).toBeNull();
+
+      await a.call("PATCH", `/api/v1/pages/${page.id}`, {
+        token: o.token,
+        body: { visibility: "public", link_edit: true },
+      });
+      const anon = await a.call("GET", `/p/${page.id}`);
+      expect(shellInput(anon.text).share).toBeNull();
+      expect(
+        shellInput((await a.call("GET", `/p/${page.id}`, { cookie: o.cookie })).text).share
+          .link_edit,
+      ).toBe(true);
+    });
+
     it("describes only public pages to link previews (§8.7)", async () => {
       const o = await owner();
       const { page } = await publish(o.token, {

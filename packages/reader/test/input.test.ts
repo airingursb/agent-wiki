@@ -24,7 +24,26 @@ describe("parseShellInput", () => {
     expect(parseShellInput(valid)).toEqual({
       ...valid,
       display: { ...DEFAULT_DISPLAY, toc: "on" },
+      share: null,
     });
+  });
+
+  it("keeps the share block only when it is well formed", () => {
+    const owner = { handle: "alice", display_name: "Alice" };
+    expect(parseShellInput({ ...valid, share: { link_edit: true, owner } })?.share).toEqual({
+      link_edit: true,
+      owner,
+    });
+    for (const share of [
+      null,
+      "yes",
+      { link_edit: "true", owner },
+      { link_edit: false },
+      { link_edit: false, owner: { handle: 1, display_name: "A" } },
+      { link_edit: false, owner: { handle: "x".repeat(65), display_name: "A" } },
+    ]) {
+      expect(parseShellInput({ ...valid, share })?.share).toBeNull();
+    }
   });
 
   it.each([
