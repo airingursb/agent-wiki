@@ -113,13 +113,14 @@ export async function editComment(ctx: Ctx, c: CommentsTable, body: string) {
 }
 
 /** Soft delete: the text goes, the place in the thread stays. */
-export async function deleteComment(ctx: Ctx, c: CommentsTable) {
-  if (c.deleted_at !== null) return;
+export async function deleteComment(ctx: Ctx, c: CommentsTable): Promise<boolean> {
+  if (c.deleted_at !== null) return false;
   await ctx.q
     .updateTable("comments")
     .set({ body: "", deleted_at: ctx.now() })
     .where("id", "=", c.id)
     .execute();
+  return true;
 }
 
 export async function setThreadState(
@@ -140,12 +141,19 @@ export async function setThreadState(
   return { ...root, ...set };
 }
 
-export async function addReaction(ctx: Ctx, commentId: string, userId: string, name: ReactionName) {
-  await ctx.q
+/** Adds a reaction; false when it was already there. */
+export async function addReaction(
+  ctx: Ctx,
+  commentId: string,
+  userId: string,
+  name: ReactionName,
+): Promise<boolean> {
+  const r = await ctx.q
     .insertInto("reactions")
     .values({ comment_id: commentId, user_id: userId, name, created_at: ctx.now() })
     .onConflict((oc) => oc.columns(["comment_id", "user_id", "name"]).doNothing())
-    .execute();
+    .executeTakeFirst();
+  return Number(r.numInsertedOrUpdatedRows ?? 0) > 0;
 }
 
 export async function removeReaction(
@@ -153,13 +161,14 @@ export async function removeReaction(
   commentId: string,
   userId: string,
   name: ReactionName,
-) {
-  await ctx.q
+): Promise<boolean> {
+  const r = await ctx.q
     .deleteFrom("reactions")
     .where("comment_id", "=", commentId)
     .where("user_id", "=", userId)
     .where("name", "=", name)
-    .execute();
+    .executeTakeFirst();
+  return Number(r.numDeletedRows) > 0;
 }
 
 export interface ReactionSummary {
