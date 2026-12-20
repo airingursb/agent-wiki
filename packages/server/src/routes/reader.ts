@@ -120,7 +120,7 @@ export function readerRoutes(
     return htmlPage(
       c,
       "Page not found",
-      "<h1>Page not found</h1><p>There is no page here that you can read. If someone shared a link with you, ask them to share the page with your account.</p>",
+      `<h1>Page not found</h1><p>There is no page here that you can read. If someone shared a link with you, ask them to share the page with your account.</p><p><a href="/">Go to your pages</a></p>`,
       404,
     );
   };
@@ -135,8 +135,11 @@ export function readerRoutes(
     htmlPage(
       c,
       "Password required",
-      `<h1>This page is password-protected</h1>${error ? `<p class="err">${escapeHtml(error)}</p>` : ""}<form method="post" action="/p/${escapeHtml(pageId)}/unlock"><input type="hidden" name="ref" value="${escapeHtml(ref)}"><label>Password <input type="password" name="password" autocomplete="current-password" required></label><p><button type="submit">Open page</button></p></form><p class="muted">Agents: <code>awiki get ${escapeHtml(pageId)} --password &lt;password&gt;</code></p>`,
+      `<h1>This page is password-protected</h1><p>Ask whoever shared it for the password.</p><form method="post" action="/p/${escapeHtml(pageId)}/unlock"><input type="hidden" name="ref" value="${escapeHtml(ref)}"><div class="field"><label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required autofocus${error ? ' aria-invalid="true" aria-describedby="password-err"' : ""}>${error ? `<span class="field-err" id="password-err" role="alert">${escapeHtml(error)}</span>` : ""}</div><button type="submit" class="btn">Open page</button></form>`,
       status,
+      {
+        after: `<p class="hint">Agents: <code>awiki get ${escapeHtml(pageId)} --password &lt;password&gt;</code></p>`,
+      },
     );
 
   app.get("/p/:ref", async (c) => {
