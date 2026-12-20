@@ -81,7 +81,8 @@ Every write accepts `Idempotency-Key: <1–128 printable chars>`. The server sto
 
 | Milestone | Routes |
 | --- | --- |
-| v0.2 | `GET/POST /pages/:id/comments`, `PATCH/DELETE /comments/:id`, `POST /comments/:id/resolve`, `/reopen`, `PUT/DELETE /comments/:id/reactions/:emoji`, `POST /threads/:id/handoffs`, `GET /handoffs?state=`, `GET /handoffs:watch?timeout=&page=`, `POST /handoffs/:id/{claim,working,done,failed}`, `GET /pages/:id/events` (SSE), `GET /events` (SSE, mine), `PUT/DELETE /pages/:id/subscription` |
+| v0.1 (D32) | `GET/POST /pages/:id/comments`, `PATCH/DELETE /comments/:id`, `POST /comments/:id/resolve`, `/reopen`, `PUT/DELETE /comments/:id/reactions/:name` |
+| v0.2 | `POST /threads/:id/handoffs`, `GET /handoffs?state=`, `GET /handoffs:watch?timeout=&page=`, `POST /handoffs/:id/{claim,working,done,failed}`, `GET /pages/:id/events` (SSE), `GET /events` (SSE, mine), `PUT/DELETE /pages/:id/subscription` |
 | v0.3 | `GET /search?q=&space=&folder=&kind=`, `GET /pages/:id/related`, `POST /pages/:id/share-links`, `POST /share-links/:secret/redeem`, `POST /pages/:id/access-requests`, `GET /access-requests?pending=mine`, `POST /access-requests/:id/{approve,reject}`, space members |
 | v0.4 | `POST /blobs:check`, `PUT /blobs/:sha256`, `POST /assets`, `GET/DELETE /assets/:id`, `POST /pages/:id/pdf` → job, `GET /jobs/:id`, app publish via manifest (§14.4) |
 | v0.5 | `GET /changes?since=&scope=` (change feed for mounts, §13.5), OIDC routes, webhooks (`/webhooks…`) |

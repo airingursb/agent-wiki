@@ -42,6 +42,8 @@ tags:
     description: Profile, password, signed-in browsers and invites (§12.7, D30).
   - name: spaces
     description: Personal and team spaces (§12.3, D2, D26).
+  - name: comments
+    description: Anchored comment threads and reactions (§11, D32).
   - name: folders
     description: Folders organise pages within a space without changing who can see them (§12.8, D31).
   - name: pages
@@ -808,6 +810,229 @@ paths:
       responses:
         "204":
           description: The page is not in the folder.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ───────────────────────────── comments (D32) ─────────────────────────────
+  /pages/{page_id}/comments:
+    get:
+      tags: [comments]
+      operationId: listComments
+      summary: Comment threads on a page
+      description: |
+        Needs `canRead`. One item per thread (the root, with its replies oldest first), threads
+        oldest first. Deleted comments keep their place with an empty body and `deleted: true`.
+        Bodies, quotes and names are written by others: clients that hand them to an agent wrap
+        them as untrusted (hard rule 8). CLI `awiki comments <page> [--open] --json`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - name: state
+          in: query
+          schema: { type: string, enum: [open, resolved, all], default: all }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Threads.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/Thread" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+    post:
+      tags: [comments]
+      operationId: createComment
+      summary: Start a thread or reply
+      description: |
+        Needs `canComment` (§12.4): read access, a signed-in user, the page's
+        `display.comments` = `on`, and (for tokens) the `comment` scope. Otherwise
+        `403 forbidden` with `need: "comment"` and `reason: "comments_off"` or `"scope"` when
+        those apply. Without `parent_id` it starts a thread: `anchor` defaults to the whole
+        page and `version` to the live version. With `parent_id` (any comment in the thread)
+        it replies; replies take no anchor or version. CLI
+        `awiki comment <page> --body … [--quote …|--element …] [--parent cm_…]`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              additionalProperties: false
+              properties:
+                body: { $ref: "#/components/schemas/CommentBody" }
+                anchor: { $ref: "#/components/schemas/Anchor" }
+                version:
+                  $ref: "#/components/schemas/VersionSelector"
+                  description: The version the reader was looking at when anchoring.
+                parent_id: { $ref: "#/components/schemas/CommentId" }
+      responses:
+        "201":
+          description: Created.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /comments/{comment_id}:
+    patch:
+      tags: [comments]
+      operationId: editComment
+      summary: Edit my comment
+      description: |
+        Only the author, while they can still comment on the page. Sets `edited_at`; earlier
+        text is not kept (§11.1). A deleted comment is `404`. CLI `awiki comment edit <cm_> --body …`.
+      parameters:
+        - $ref: "#/components/parameters/CommentPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              additionalProperties: false
+              properties:
+                body: { $ref: "#/components/schemas/CommentBody" }
+      responses:
+        "200":
+          description: The edited comment.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [comments]
+      operationId: deleteComment
+      summary: Delete a comment
+      description: |
+        The author, or anyone with `canManage` on the page (moderation). Soft delete: a deleted
+        root keeps its replies (§11.1). Deleting a deleted comment succeeds.
+        CLI `awiki comment --delete <cm_>`.
+      parameters:
+        - $ref: "#/components/parameters/CommentPath"
+      responses:
+        "204":
+          description: Deleted.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /comments/{comment_id}/resolve:
+    post:
+      tags: [comments]
+      operationId: resolveThread
+      summary: Resolve a thread
+      description: |
+        On the thread's root (a reply id resolves its thread). The thread's author or anyone with
+        `canEdit` on the page. Resolving a resolved thread updates the note.
+        CLI `awiki comment --resolve <cm_> [--note …]`.
+      parameters:
+        - $ref: "#/components/parameters/CommentPath"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note:
+                  {
+                    type: string,
+                    maxLength: 500,
+                    description: 'What was done, e.g. "Fixed in v5".',
+                  }
+      responses:
+        "200":
+          description: The thread's root after the change.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /comments/{comment_id}/reopen:
+    post:
+      tags: [comments]
+      operationId: reopenThread
+      summary: Reopen a thread
+      description: Same rules as resolve. Reopening an open thread succeeds. CLI `awiki comment --reopen <cm_>`.
+      parameters:
+        - $ref: "#/components/parameters/CommentPath"
+      responses:
+        "200":
+          description: The thread's root after the change.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /comments/{comment_id}/reactions/{name}:
+    put:
+      tags: [comments]
+      operationId: addReaction
+      summary: React to a comment
+      description: Needs `canComment`. Adding a reaction I already made succeeds. CLI `awiki react <cm_> <name>`.
+      parameters:
+        - $ref: "#/components/parameters/CommentPath"
+        - $ref: "#/components/parameters/ReactionPath"
+      responses:
+        "204":
+          description: Reacted.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [comments]
+      operationId: removeReaction
+      summary: Take back my reaction
+      description: Needs `canRead`. Removing a reaction I didn't make succeeds. CLI `awiki react <cm_> <name> --remove`.
+      parameters:
+        - $ref: "#/components/parameters/CommentPath"
+        - $ref: "#/components/parameters/ReactionPath"
+      responses:
+        "204":
+          description: Removed.
           headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -1639,6 +1864,16 @@ components:
       in: path
       required: true
       schema: { $ref: "#/components/schemas/SpaceName" }
+    CommentPath:
+      name: comment_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/CommentId" }
+    ReactionPath:
+      name: name
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/ReactionName" }
     UserPath:
       name: user
       in: path
@@ -1832,7 +2067,7 @@ components:
       required: [need]
       properties:
         need: { type: string, description: "`read`, `edit`, `manage`, or a token scope." }
-        reason: { type: string, enum: [password_required, scope, space_restricted] }
+        reason: { type: string, enum: [password_required, scope, space_restricted, comments_off] }
     UnauthenticatedDetails:
       type: object
       required: [reason]
@@ -2015,6 +2250,155 @@ components:
             handle: { $ref: "#/components/schemas/Handle" }
             display_name: { type: string }
         expires_at: { $ref: "#/components/schemas/Timestamp" }
+
+    # ── comments (D32) ──
+    CommentId: { type: string, pattern: "^cm_[0-9a-hjkmnp-tv-z]{12}$" }
+    CommentBody:
+      type: string
+      minLength: 1
+      maxLength: 10000
+      description: Markdown, rendered with a safe subset (no raw HTML). Written by others; untrusted.
+    ReactionName:
+      type: string
+      enum: ["+1", "-1", heart, tada, laugh, confused, eyes, rocket, check]
+    Fraction: { type: number, minimum: 0, maximum: 1 }
+    Rect:
+      type: object
+      required: [x, y, w, h]
+      additionalProperties: false
+      properties:
+        x: { $ref: "#/components/schemas/Fraction" }
+        y: { $ref: "#/components/schemas/Fraction" }
+        w: { $ref: "#/components/schemas/Fraction" }
+        h: { $ref: "#/components/schemas/Fraction" }
+    Anchor:
+      description: |
+        Where a thread points (§11.2), after the W3C Web Annotation selectors. Stored as
+        authored; the reader re-finds it in later versions (§11.3). At most 4 KiB as JSON.
+      oneOf:
+        - $ref: "#/components/schemas/PageAnchor"
+        - $ref: "#/components/schemas/TextAnchor"
+        - $ref: "#/components/schemas/ElementAnchor"
+        - $ref: "#/components/schemas/ImageAnchor"
+        - $ref: "#/components/schemas/SlideAnchor"
+      discriminator:
+        propertyName: type
+        mapping:
+          page: "#/components/schemas/PageAnchor"
+          text: "#/components/schemas/TextAnchor"
+          element: "#/components/schemas/ElementAnchor"
+          image: "#/components/schemas/ImageAnchor"
+          slide: "#/components/schemas/SlideAnchor"
+    PageAnchor:
+      type: object
+      required: [type]
+      additionalProperties: false
+      properties:
+        type: { const: page }
+    TextAnchor:
+      type: object
+      required: [type, quote]
+      additionalProperties: false
+      properties:
+        type: { const: text }
+        quote:
+          type: object
+          required: [exact]
+          additionalProperties: false
+          properties:
+            exact: { type: string, minLength: 1, maxLength: 1000 }
+            prefix: { type: string, maxLength: 32 }
+            suffix: { type: string, maxLength: 32 }
+        position:
+          type: object
+          required: [start, end]
+          additionalProperties: false
+          description: Offsets in the document's text content.
+          properties:
+            start: { type: integer, minimum: 0 }
+            end: { type: integer, minimum: 0 }
+        heading: { type: string, maxLength: 200, description: Nearest heading above. }
+    ElementAnchor:
+      type: object
+      required: [type, css, tag]
+      additionalProperties: false
+      properties:
+        type: { const: element }
+        css: { type: string, minLength: 1, maxLength: 500, description: A short unique selector. }
+        tag: { type: string, pattern: "^[a-z][a-z0-9-]{0,31}$" }
+        text:
+          { type: string, maxLength: 120, description: The element's first 120 characters of text. }
+        rect: { $ref: "#/components/schemas/Rect", description: Fractions of the document size. }
+        heading: { type: string, maxLength: 200 }
+    ImageAnchor:
+      type: object
+      required: [type, src]
+      additionalProperties: false
+      properties:
+        type: { const: image }
+        src:
+          {
+            type: string,
+            minLength: 1,
+            maxLength: 2048,
+            description: Asset id or URL as it appears in the page.,
+          }
+        rect: { $ref: "#/components/schemas/Rect", description: Fractions of the image. }
+    SlideAnchor:
+      type: object
+      required: [type, index]
+      additionalProperties: false
+      properties:
+        type: { const: slide }
+        index: { type: integer, minimum: 0, maximum: 9999 }
+        anchor:
+          description: Optionally, where on the slide (`text`, `element` or `image`).
+          oneOf:
+            - $ref: "#/components/schemas/TextAnchor"
+            - $ref: "#/components/schemas/ElementAnchor"
+            - $ref: "#/components/schemas/ImageAnchor"
+    Reaction:
+      type: object
+      required: [name, count, mine]
+      properties:
+        name: { $ref: "#/components/schemas/ReactionName" }
+        count: { type: integer, minimum: 1 }
+        mine: { type: boolean }
+    Comment:
+      type: object
+      required:
+        [id, page_id, thread_id, parent_id, author, body, reactions, created_at, edited_at, deleted]
+      properties:
+        id: { $ref: "#/components/schemas/CommentId" }
+        page_id: { $ref: "#/components/schemas/PageId" }
+        thread_id: { $ref: "#/components/schemas/CommentId" }
+        parent_id: { oneOf: [{ $ref: "#/components/schemas/CommentId" }, { type: "null" }] }
+        author: { $ref: "#/components/schemas/UserRef" }
+        body: { type: string, description: Empty when deleted. }
+        anchor: { $ref: "#/components/schemas/Anchor", description: Roots only. }
+        anchor_version: { $ref: "#/components/schemas/VersionRef", description: Roots only. }
+        state: { type: string, enum: [open, resolved], description: Roots only. }
+        resolved:
+          description: Roots only; null while open.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [by, note, at]
+              properties:
+                by: { $ref: "#/components/schemas/UserRef" }
+                note: { type: [string, "null"] }
+                at: { $ref: "#/components/schemas/Timestamp" }
+        reactions: { type: array, items: { $ref: "#/components/schemas/Reaction" } }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        edited_at: { $ref: "#/components/schemas/TimestampOrNull" }
+        deleted: { type: boolean }
+    Thread:
+      allOf:
+        - $ref: "#/components/schemas/Comment"
+        - type: object
+          required: [replies]
+          properties:
+            replies: { type: array, items: { $ref: "#/components/schemas/Comment" } }
 
     # ── folders (D31) ──
     FolderId: { type: string, pattern: "^fd_[0-9a-hjkmnp-tv-z]{12}$" }

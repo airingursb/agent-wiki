@@ -216,6 +216,20 @@ All configurable (`limits.*`, §18.2).
 - Why: folders are the main way people asked to find their own pages; the design was already settled, only the milestone moves.
 - Status: **proposed** in the folders contract PR, stacked on the accounts contract (D30) for the migration number.
 
+### D32. Comments: threads, anchors and reactions first; handoffs next
+
+- Context: §11 designs comments and the agent loop for v0.2. People reviewing pages asked for highlight-and-comment first; handoffs (§11.5) and `awiki watch` (§11.6) build on comments but add a state machine, long polling and claim rules.
+- **Recommendation**:
+  - **This contract:** `comments` and `reactions` (migration `0006_comments`), the routes in §9's v0.2 row for comments, resolve/reopen and reactions, and `canComment` / `commentDenial` in `core/permissions.ts` as §12.4 defines it (read + signed-in user + `display.comments = on` + the token's `comment` scope).
+  - **Handoffs, watch and page events (SSE) get their own contract** right after, so this one can be reviewed and built on its own.
+  - **Replies carry no anchor or state.** The table enforces `state` only on roots (`CHECK ((parent_id IS NULL) = (state IS NOT NULL))`).
+  - **Reactions are a fixed set of names** (`+1`, `-1`, `heart`, `tada`, `laugh`, `confused`, `eyes`, `rocket`, `check`), not free emoji. That keeps them URL-safe in `PUT /comments/{id}/reactions/{name}` and comparable across clients. The reader draws them as emoji.
+  - **Anchors are validated by shape** (OpenAPI `Anchor`, ≤ 4 KiB). The server never re-anchors; the reader does that against the real DOM (§11.3, D17).
+  - **Who does what** (§11.1): `canComment` to comment, reply and react; the author edits; the author or `canManage` deletes (soft); the thread author or `canEdit` resolves and reopens.
+  - **Untrusted** (hard rule 8): the CLI and MCP wrap bodies, quotes and names with `core/untrusted.ts` when handing them to an agent.
+- Why: highlight comments are the review loop people use most; the handoff machinery can follow without blocking it.
+- Status: **proposed** in the comments contract PR, stacked on the folders contract (D31) for the migration number.
+
 ## Search and later features
 
 ### D16. CJK tokenisation; embeddings off by default

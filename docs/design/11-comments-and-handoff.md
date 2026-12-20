@@ -4,6 +4,8 @@
 
 A **thread** is a root comment with an anchor (§11.2) plus replies. Only roots carry anchor and state.
 
+Comments, anchors and reactions are contracted in D32 (migration `0006_comments`, `api/openapi.yaml` › comments); handoffs and `watch` follow in their own contract.
+
 | Action | Who | Effect |
 | --- | --- | --- |
 | Comment | `canComment` (§12.4) | New thread with anchor |
@@ -11,7 +13,7 @@ A **thread** is a root comment with an anchor (§11.2) plus replies. Only roots 
 | Edit own comment | author | `edited_at` set; history not kept in v0.x |
 | Delete | author, or `canManage` | Soft delete; a deleted root keeps its replies, shown as "deleted" |
 | Resolve / reopen | thread author, page editors | `state`, `resolved_by`, `resolved_note` |
-| React | `canComment` | Toggle `(comment, user, emoji)` |
+| React | `canComment` | Toggle `(comment, user, name)`; names are a fixed set drawn as emoji (D32) |
 
 Bodies are Markdown (≤ 10,000 chars), rendered with a safe subset (no raw HTML). Images in comments are assets (v0.4).
 
