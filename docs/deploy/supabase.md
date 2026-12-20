@@ -136,7 +136,7 @@ fly certs add wiki.example.com          # then point a CNAME for wiki.example.co
 fly logs | grep 'One-time password'     # printed once, on the first start
 ```
 
-`ghcr.io/airingursb/agent-wiki` is only pullable without credentials while the repository is public. Otherwise, build from a checkout instead: delete the `[build]` section, put `fly.toml` in the repo root and run `fly deploy` there (Fly builds the `Dockerfile` remotely). Or run `docker build -t awiki .` and push the image to a registry your host can pull from.
+Release images are tagged by version (`0.1.0`, `0.1`, `latest`; see [releasing.md](./releasing.md)); `main` follows the main branch. Pin a minor version (`:0.1`) in production. The GHCR package is public, so no credentials are needed to pull it. To run your own build instead, build from a checkout instead: delete the `[build]` section, put `fly.toml` in the repo root and run `fly deploy` there (Fly builds the `Dockerfile` remotely). Or run `docker build -t awiki .` and push the image to a registry your host can pull from.
 
 On any other container host, the same image and variables work:
 
@@ -147,7 +147,7 @@ docker run -p 8080:8080 \
   -e AWIKI_DATABASE_URL=… -e AWIKI_DATABASE_CA="$(cat prod-ca-2021.crt)" \
   -e AWIKI_S3_ACCESS_KEY_ID=… -e AWIKI_S3_SECRET_ACCESS_KEY=… -e AWIKI_PASS_KEY=… \
   -e AWIKI_BOOTSTRAP_ADMIN=alice \
-  ghcr.io/airingursb/agent-wiki:main
+  ghcr.io/airingursb/agent-wiki:0.1
 ```
 
 If your host gives you two ports, you can leave `AWIKI_PORT` and `AWIKI_CONTENT_PORT` at 7420 and 7421 and route each host name to its own port.

@@ -1,6 +1,6 @@
 {
   "name": "awiki",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "CLI for agent-wiki: a self-hostable wiki where agents publish and humans review",
   "type": "module",
   "bin": {

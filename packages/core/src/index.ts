@@ -1,5 +1,5 @@
 /** Version of the agent-wiki packages. Kept in sync across packages at release time. */
-export const VERSION = "0.0.0";
+export const VERSION = "0.1.0";
 
 /** Prefix of every HTTP API route. */
 export const API_PREFIX = "/api/v1";

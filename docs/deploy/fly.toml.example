@@ -6,7 +6,7 @@ app = "awiki-content"            # https://awiki-content.fly.dev serves the cont
 primary_region = "sin"           # near your Supabase region
 
 [build]
-  image = "ghcr.io/airingursb/agent-wiki:main"   # or delete [build] and run `fly deploy` in a checkout to build the Dockerfile
+  image = "ghcr.io/airingursb/agent-wiki:0.1"   # or delete [build] and run `fly deploy` in a checkout to build the Dockerfile
 
 [env]
   AWIKI_PUBLIC_URL = "https://wiki.example.com"          # your domain: fly certs add wiki.example.com

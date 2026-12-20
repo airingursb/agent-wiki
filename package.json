@@ -13,7 +13,9 @@
     "format": "biome check --write .",
     "dev": "pnpm --filter @awiki/core build && pnpm --filter @awiki/server dev",
     "lint:api": "redocly lint api/openapi.yaml",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "pack:cli": "node scripts/pack-cli.mjs",
+    "smoke:cli": "scripts/npm-smoke.sh \"$(node scripts/pack-cli.mjs)\""
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

@@ -28,6 +28,8 @@ jobs:
       - run: pnpm lint:api
       - run: pnpm build
       - run: pnpm test
+      - name: Pack and smoke-test the npm package
+        run: scripts/npm-smoke.sh "$(node scripts/pack-cli.mjs)"
   e2e:
     # Browser tests (acceptance item 11): the built server in real Chromium.
     runs-on: ubuntu-latest
