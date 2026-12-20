@@ -111,7 +111,7 @@ The binary is `awiki`. Conventions that hold for every command:
 | `awiki watch` | Block until a comment is handed off to this agent session; prints one JSON line per handoff. `--timeout --page` |
 | `awiki handoff working\|done\|failed <id>` | Report progress on a handoff. |
 | `awiki review <page\|file.html>` | Start a local review server: open the page in a browser, write notes, and the agent that started it receives them live; the page reloads after each fix. |
-| `awiki subscribe <page>` | Get notified on new versions or comments. |
+| `awiki subscribe <page>` / `awiki unsubscribe <page>` | Follow a page you don't own: its new versions, comments and reactions reach your event stream (`GET /api/v1/events`). |
 
 ### Sharing and organisation
 

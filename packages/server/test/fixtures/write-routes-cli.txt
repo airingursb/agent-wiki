@@ -47,3 +47,5 @@ PUT /api/v1/spaces/:space/avatar -> awiki space set <name> --avatar <file>
 DELETE /api/v1/spaces/:space/avatar -> awiki space set <name> --no-avatar
 PUT /api/v1/spaces/:space/members/:user -> awiki space members <name> --add <user> --role <r>
 DELETE /api/v1/spaces/:space/members/:user -> awiki space members <name> --remove <user>
+PUT /api/v1/pages/:page_id/subscription -> awiki subscribe <page>
+DELETE /api/v1/pages/:page_id/subscription -> awiki unsubscribe <page>

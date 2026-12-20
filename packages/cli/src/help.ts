@@ -20,6 +20,7 @@ Commands:
   comments <page>    Read a page's comment threads
   comment <page>     Comment, reply, edit, resolve, reopen or delete
   react <cm_> <name> React to a comment (+1, heart, eyes, …)
+  subscribe <page>   Follow a page's events (unsubscribe <page> stops)
   publish <file>     Publish a page, or a new version of a bound file
   pull <page>        Bring a local file up to the live version (merges local edits)
   get <page>         Show a page and one of its versions

@@ -99,6 +99,27 @@ Examples:
   awiki open pg_7f3k2m9qx0ab@v2 --print
   awiki open awiki://team/plan --json
 `,
+  subscribe: `Usage: awiki subscribe <page>
+
+Follows a page you don't own: its new versions, comments, replies, resolves
+and reactions then reach your event stream (GET /api/v1/events), as your own
+pages and threads do. Following again changes nothing. Needs read access.
+
+${PAGE}
+
+Examples:
+  awiki subscribe awiki://team/plan --json
+`,
+  unsubscribe: `Usage: awiki unsubscribe <page>
+
+Stops following a page. Succeeds when you weren't following it, and for a
+page you can no longer read, so it is safe to retry.
+
+${PAGE}
+
+Examples:
+  awiki unsubscribe pg_7f3k2m9qx0ab
+`,
   restore: `Usage: awiki restore <page>
 
 Brings back a deleted page within 30 days. Pass the page id, a /p/ URL or the

@@ -27,6 +27,12 @@ export interface ServerConfig {
   trustProxy?: number;
   /** Built reader shell (`dist/shell` with `.vite/manifest.json`). Default: the reader package's build. */
   shellDir?: string;
+  /**
+   * Event streams (§15.2, D37): how often the outbox is polled while a stream
+   * waits (default 250 ms), how often a stream re-checks access (60 s), and
+   * the keep-alive interval (25 s). Tests shorten them.
+   */
+  events?: { pollMs?: number; recheckMs?: number; keepAliveMs?: number };
 }
 
 export function appOrigin(config: ServerConfig): string {

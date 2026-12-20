@@ -117,3 +117,19 @@ describe("CLI parity fixture (hard rule 1)", () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe("subscribe", () => {
+  it("follows and stops following, and is safe to repeat", async () => {
+    const a = await published("alice", "follow.md");
+    await a.j("share", a.id, "--visibility", "internal");
+    const b = await cli("bob");
+    const on = await b.j("subscribe", a.id);
+    expect(on.subscription).toEqual({ page: a.id, created_at: expect.any(Number) });
+    expect((await b.j("subscribe", a.id)).subscription).toEqual(on.subscription);
+    expect(await b.j("unsubscribe", a.id)).toEqual({ page: a.id, subscribed: false });
+    expect((await b.r("unsubscribe", a.id)).stdout).toBe(`not following ${a.id}\n`);
+    const hidden = await published("alice", "hidden.md");
+    const r = await b.r("subscribe", hidden.id, "--json");
+    expect(r.code).toBe(5);
+  });
+});

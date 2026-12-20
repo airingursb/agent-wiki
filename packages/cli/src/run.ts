@@ -56,6 +56,12 @@ import {
 } from "./commands/read.js";
 import { SERVER_FLAGS, server } from "./commands/server.js";
 import { SPACE_FLAGS, space } from "./commands/space.js";
+import {
+  SUBSCRIBE_FLAGS,
+  subscribe,
+  UNSUBSCRIBE_FLAGS,
+  unsubscribe,
+} from "./commands/subscribe.js";
 import { TOKEN_FLAGS, token } from "./commands/token.js";
 import type { Ctx, Io, Output } from "./context.js";
 import { COMMAND_HELP, MAIN_HELP } from "./help.js";
@@ -84,6 +90,8 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   comments: { flags: COMMENTS_FLAGS, run: comments },
   comment: { flags: COMMENT_FLAGS, run: comment },
   react: { flags: REACT_FLAGS, run: react },
+  subscribe: { flags: SUBSCRIBE_FLAGS, run: subscribe },
+  unsubscribe: { flags: UNSUBSCRIBE_FLAGS, run: unsubscribe },
   publish: { flags: PUBLISH_FLAGS, run: publish },
   pull: { flags: PULL_FLAGS, run: pull },
   get: { flags: GET_FLAGS, run: get },
