@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/
 import { activeHeading, showToc, tocItems } from "../display.js";
 import type { ShellInput } from "../input.js";
 import { acceptMessage, type Heading, shellMessage } from "../protocol.js";
+import { Share } from "./Share.js";
 import { Toc } from "./Toc.js";
 
 /**
@@ -11,13 +12,6 @@ import { Toc } from "./Toc.js";
  */
 export const SANDBOX =
   "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads";
-
-const VISIBILITY_LABEL: Record<ShellInput["page"]["visibility"], string> = {
-  private: "Private",
-  password: "Password",
-  internal: "Internal",
-  public: "Public",
-};
 
 function formatDate(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -81,9 +75,7 @@ export function App({ input }: { input: ShellInput }) {
               </time>
             </span>
           )}
-          <span class={`awiki-visibility vis-${page.visibility}`}>
-            {VISIBILITY_LABEL[page.visibility]}
-          </span>
+          <Share pageId={page.id} visibility={page.visibility} share={input.share} />
         </header>
       )}
       {tocVisible && (

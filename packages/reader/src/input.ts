@@ -26,6 +26,28 @@ export interface ShellInput {
   /** `https://content…/c/<pass>/index.html`. Must be http(s). */
   content_url: string;
   display: DisplaySettings;
+  /**
+   * Present only when the viewer may change who can open the page; the server
+   * re-checks every change. Absent or null: the visibility badge is a plain label.
+   */
+  share: ShareInput | null;
+}
+
+export interface ShareInput {
+  link_edit: boolean;
+  owner: { handle: string; display_name: string };
+}
+
+export type Visibility = ShellInput["page"]["visibility"];
+
+function parseShare(raw: unknown): ShareInput | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const owner = r.owner as Record<string, unknown> | undefined;
+  const handle = str(owner?.handle, 64);
+  const name = str(owner?.display_name, 200);
+  if (typeof r.link_edit !== "boolean" || handle === null || name === null) return null;
+  return { link_edit: r.link_edit, owner: { handle, display_name: name } };
 }
 
 const VISIBILITIES = ["private", "password", "internal", "public"] as const;
@@ -82,6 +104,7 @@ export function parseShellInput(raw: unknown): ShellInput | null {
     },
     content_url: contentUrl,
     display: parseDisplay(r.display),
+    share: parseShare(r.share),
   };
 }
 

@@ -15,7 +15,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Actor, AwikiError, isId, readDenial } from "@awiki/core";
+import {
+  type Actor,
+  AwikiError,
+  isId,
+  manageDenial,
+  type PageAccess,
+  readDenial,
+} from "@awiki/core";
 import type { Context, Hono } from "hono";
 import { contentOrigin } from "../config.js";
 import type { PagesTable, VersionsTable } from "../db/schema.js";
@@ -174,7 +181,7 @@ export function readerRoutes(
         503,
       );
     }
-    return shellPage(c, deps, loaded.page, version, actor, shell);
+    return shellPage(c, deps, loaded.page, loaded.access, version, actor, shell);
   });
 
   app.post("/p/:page_id/unlock", async (c) => {
@@ -216,14 +223,17 @@ async function shellPage(
   c: Context<AppEnv>,
   deps: AppDeps,
   page: PagesTable,
+  access: PageAccess,
   version: VersionsTable,
   actor: Actor,
   shell: ShellAssets,
 ) {
   const ctx = readCtx(deps.db, deps.clock);
-  const [space, author] = await Promise.all([
+  const canShare = manageDenial(actor, access, "share") === null;
+  const [space, author, owner] = await Promise.all([
     getSpace(ctx, page.space_id),
     getUser(ctx, version.author_id),
+    canShare ? getUser(ctx, page.owner_id) : Promise.resolve(null),
   ]);
   const pass = mintPass(deps, ctx, actor, page, version);
   const input = {
@@ -243,6 +253,15 @@ async function shellPage(
     },
     content_url: pass.url,
     display: displayOf(page),
+    // Only for people who may change sharing (§8.2 share menu); others get a plain badge.
+    share: canShare
+      ? {
+          link_edit: page.link_edit === 1,
+          owner: owner
+            ? { handle: owner.handle, display_name: owner.display_name }
+            : { handle: "unknown", display_name: "Unknown user" },
+        }
+      : null,
   };
   const title = escapeHtml(version.title);
   // Link previews (§8.7): only public pages describe themselves.

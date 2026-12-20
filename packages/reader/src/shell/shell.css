@@ -86,13 +86,275 @@ body,
   color: var(--awiki-muted);
   white-space: nowrap;
 }
-.awiki-visibility {
+.awiki-share {
   margin-left: auto;
+  position: relative;
+}
+.awiki-visibility {
   font-size: 12px;
   padding: 2px 8px;
   border: 1px solid var(--awiki-line);
   border-radius: 999px;
   color: var(--awiki-muted);
+}
+.awiki-visibility.vis-public {
+  border-color: #d4a72c;
+  background: #fff8c5;
+  color: #4d2d00;
+}
+.awiki-share-badge {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 28px;
+  font-size: 12px;
+  padding: 2px 10px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.awiki-share-badge:hover,
+.awiki-share-badge:focus-visible {
+  border-color: var(--awiki-muted);
+  color: var(--awiki-fg);
+}
+.awiki-share-badge:focus-visible {
+  outline: 2px solid var(--awiki-accent);
+  outline-offset: 2px;
+}
+.awiki-share-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 10;
+  width: 400px;
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  background: var(--awiki-bg);
+  border: 1px solid var(--awiki-line);
+  border-radius: 12px;
+  box-shadow:
+    0 12px 32px rgb(0 0 0 / 16%),
+    0 1px 3px rgb(0 0 0 / 8%);
+  font-size: 14px;
+}
+.awiki-share-menu > * + * {
+  border-top: 1px solid var(--awiki-line);
+}
+.awiki-share-head {
+  display: flex;
+  align-items: center;
+  padding: 10px 10px 6px 16px;
+}
+.awiki-share-head strong {
+  flex: 1;
+  font-size: 15px;
+}
+.awiki-share-menu .awiki-share-head + * {
+  border-top: 0;
+}
+.awiki-icon-btn {
+  all: unset;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--awiki-muted);
+}
+.awiki-icon-btn:hover,
+.awiki-icon-btn:focus-visible {
+  background: color-mix(in srgb, var(--awiki-fg) 8%, transparent);
+  color: var(--awiki-fg);
+}
+.awiki-share-error {
+  margin: 0 16px 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #ffebe9;
+  color: #82071e;
+  font-size: 12px;
+}
+:where(.awiki-share-menu) input:where(:not([type="radio"], [type="checkbox"])),
+:where(.awiki-share-menu) select {
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 6px;
+  font: inherit;
+  color: inherit;
+  background: var(--awiki-bg);
+  min-width: 0;
+}
+:where(.awiki-share-menu form, .awiki-share-link) button {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid var(--awiki-line);
+  background: var(--awiki-bg);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.awiki-share-menu button.primary {
+  background: var(--awiki-accent);
+  border-color: var(--awiki-accent);
+  color: #fff;
+}
+.awiki-share-link,
+.awiki-share-password,
+.awiki-share-add {
+  display: flex;
+  gap: 8px;
+}
+.awiki-share-link {
+  padding: 0 16px 12px;
+}
+.awiki-share-link input,
+.awiki-share-password input,
+.awiki-share-add input {
+  flex: 1;
+}
+.awiki-share-link input {
+  color: var(--awiki-muted);
+  font-size: 13px;
+}
+.awiki-share-who {
+  border: 0;
+  margin: 0;
+  padding: 0 8px 8px;
+}
+.awiki-share-who legend {
+  float: left;
+  width: 100%;
+  padding: 10px 8px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--awiki-muted);
+}
+.awiki-share-who > label {
+  clear: both;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.awiki-share-who > label:hover,
+.awiki-share-who > label.checked {
+  background: color-mix(in srgb, var(--awiki-fg) 5%, transparent);
+}
+.awiki-share-who input[type="radio"],
+.awiki-share-edit input {
+  margin: 3px 0 0;
+  accent-color: var(--awiki-accent);
+}
+.awiki-share-menu .title {
+  display: block;
+  font-weight: 600;
+}
+.awiki-share-menu .desc {
+  display: block;
+  font-size: 12px;
+  color: var(--awiki-muted);
+  line-height: 1.4;
+}
+.awiki-share-who[aria-busy="true"] > label {
+  opacity: 0.6;
+  cursor: progress;
+}
+.awiki-share-password {
+  padding: 4px 8px 4px 34px;
+}
+.awiki-share-warn {
+  margin: 4px 8px 4px 34px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #fff8c5;
+  color: #4d2d00;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.awiki-share-edit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+.awiki-share-edit > span {
+  flex: 1;
+}
+.awiki-share-edit input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.awiki-share-edit.off {
+  cursor: default;
+}
+.awiki-share-edit.off .title {
+  color: var(--awiki-muted);
+}
+.awiki-share-people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 12px;
+}
+.awiki-share-people .label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--awiki-muted);
+}
+.awiki-share-people .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.awiki-share-people .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.awiki-share-people .handle,
+.awiki-share-people .role {
+  color: var(--awiki-muted);
+  font-size: 13px;
+}
+.awiki-share-people button.link {
+  all: unset;
+  cursor: pointer;
+  color: var(--awiki-accent);
+  font-weight: 600;
+  font-size: 13px;
+}
+.awiki-share-people .undo .desc {
+  flex: 1;
+}
+.awiki-share-cli {
+  padding: 10px 16px 12px;
+}
+.awiki-share-cli code {
+  font:
+    12px ui-monospace,
+    Menlo,
+    monospace;
+  color: var(--awiki-muted);
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 /* TOC (§8.2): a rail of ticks that opens into a list, or a pinned column. */
 .awiki-toc {
@@ -276,6 +538,16 @@ body,
   background: #fff;
 }
 @media (max-width: 720px) {
+  .awiki-share-menu {
+    position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: 85vh;
+    border-radius: 12px 12px 0 0;
+  }
   /* The TOC stays a rail here (Toc.tsx ignores a pinned preference). */
   .toc-open .awiki-toc-panel {
     width: min(268px, calc(100vw - var(--awiki-rail) - 16px));

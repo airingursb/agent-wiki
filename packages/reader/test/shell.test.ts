@@ -61,6 +61,7 @@ const input: ShellInput = {
   },
   content_url: "https://content.example.net/c/pass/index.html",
   display: DEFAULT_DISPLAY,
+  share: null,
 };
 
 // happy-dom never loads iframes; it logs a harmless NotSupportedError per mount.
@@ -253,5 +254,197 @@ describe("TOC rail", () => {
     });
     expect(localStorage.getItem(TOC_PINNED_KEY)).toBeNull();
     expect(again.el.querySelector(".awiki-toc-rail")).not.toBeNull();
+  });
+});
+
+describe("Share menu", () => {
+  const share = { link_edit: false, owner: { handle: "alice", display_name: "Alice" } };
+  type Call = { method: string; url: string; body: unknown };
+  let calls: Call[] = [];
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    calls = [];
+  });
+
+  /** Answers API calls like the server would; `patch` decides the PATCH reply. */
+  function fakeApi(patch: (body: Record<string, unknown>) => [number, unknown]) {
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      const body = init.body ? JSON.parse(init.body as string) : undefined;
+      calls.push({ method: init.method ?? "GET", url, body });
+      const json = (status: number, data: unknown) =>
+        new Response(JSON.stringify(data), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        });
+      if (init.method === "GET")
+        return json(200, {
+          items: [{ user: { handle: "bob", display_name: "<i>Bob</i>" }, scope: "edit" }],
+          next_cursor: null,
+        });
+      if (init.method === "PATCH") return json(...patch(body));
+      if (init.method === "PUT" && url.endsWith("/grants/nobody"))
+        return json(404, { error: { code: "not_found", message: "No user nobody.", hint: null } });
+      if (init.method === "PUT")
+        return json(200, {
+          user: { handle: url.split("/").pop(), display_name: "Dave" },
+          scope: body.scope,
+        });
+      return new Response(null, { status: 204 });
+    }) as typeof fetch;
+  }
+  const flush = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+  async function openMenu(over: Partial<ShellInput> = {}) {
+    const el = mount({ ...input, ...over, share });
+    const badge = el.querySelector(".awiki-share-badge") as HTMLButtonElement;
+    act(() => badge.click());
+    await flush();
+    return { el, badge };
+  }
+
+  it("is a plain label for people who can't change sharing", () => {
+    const el = mount(input);
+    expect(el.querySelector(".awiki-share-badge")).toBeNull();
+    expect(el.querySelector(".awiki-visibility")?.textContent).toBe("Internal");
+  });
+
+  it("opens a dialog with the current choice, the owner and the grants as text", async () => {
+    fakeApi(() => [200, {}]);
+    const { el, badge } = await openMenu();
+    expect(badge.getAttribute("aria-expanded")).toBe("true");
+    const dialog = el.querySelector("[role=dialog]") as HTMLElement;
+    expect(dialog.getAttribute("aria-label")).toBe("Share");
+    expect((dialog.querySelector("input[value=internal]") as HTMLInputElement).checked).toBe(true);
+    expect(dialog.textContent).toContain("Alice");
+    expect(dialog.textContent).toContain("<i>Bob</i>");
+    expect(dialog.querySelector("i")).toBeNull();
+    expect(calls[0]).toMatchObject({
+      method: "GET",
+      url: "/api/v1/pages/pg_7f3k2m9qx0ab/grants?limit=100",
+    });
+    expect(dialog.querySelector(".awiki-share-cli")?.textContent).toBe(
+      "awiki share pg_7f3k2m9qx0ab --visibility internal",
+    );
+  });
+
+  it("saves a new visibility at once and updates the badge", async () => {
+    fakeApi((b) => [200, { visibility: b.visibility, link_edit: false }]);
+    const { el, badge } = await openMenu();
+    act(() => (el.querySelector("input[value=public]") as HTMLInputElement).click());
+    await flush();
+    expect(calls.at(-1)).toEqual({
+      method: "PATCH",
+      url: "/api/v1/pages/pg_7f3k2m9qx0ab",
+      body: { visibility: "public" },
+    });
+    expect(badge.textContent).toBe("Public");
+    expect(badge.classList.contains("vis-public")).toBe(true);
+    expect(el.querySelector(".awiki-share-warn")).not.toBeNull();
+  });
+
+  it("keeps the old choice and says why when the server refuses", async () => {
+    fakeApi(() => [403, { error: { code: "forbidden", message: "no", hint: null } }]);
+    const { el, badge } = await openMenu();
+    act(() => (el.querySelector("input[value=public]") as HTMLInputElement).click());
+    await flush();
+    expect(el.querySelector("[role=alert]")?.textContent).toBe(
+      "You can't change sharing on this page.",
+    );
+    expect(badge.textContent).toBe("Internal");
+    expect((el.querySelector("input[value=internal]") as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("asks for a password before switching to password visibility", async () => {
+    fakeApi((b) => [200, { visibility: b.visibility, link_edit: false }]);
+    const { el, badge } = await openMenu();
+    act(() => (el.querySelector("input[value=password]") as HTMLInputElement).click());
+    expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(0);
+    const field = el.querySelector("input[type=password]") as HTMLInputElement;
+    const form = field.closest("form") as HTMLFormElement;
+    act(() => {
+      field.value = "short";
+      field.dispatchEvent(new Event("input"));
+    });
+    act(() => void form.dispatchEvent(new Event("submit", { cancelable: true })));
+    expect(el.querySelector("[role=alert]")?.textContent).toBe(
+      "Password must be at least 8 characters.",
+    );
+    act(() => {
+      field.value = "long enough";
+      field.dispatchEvent(new Event("input"));
+    });
+    act(() => void form.dispatchEvent(new Event("submit", { cancelable: true })));
+    await flush();
+    expect(calls.at(-1)?.body).toEqual({ visibility: "password", password: "long enough" });
+    expect(badge.textContent).toBe("Password");
+  });
+
+  it("adds, refuses unknown handles, and removes with undo", async () => {
+    fakeApi(() => [200, {}]);
+    const { el } = await openMenu();
+    const field = el.querySelector(
+      "input[aria-label='Add a person by handle']",
+    ) as HTMLInputElement;
+    const add = (h: string) => {
+      act(() => {
+        field.value = h;
+        field.dispatchEvent(new Event("input"));
+      });
+      act(
+        () =>
+          void (field.closest("form") as HTMLFormElement).dispatchEvent(
+            new Event("submit", { cancelable: true }),
+          ),
+      );
+    };
+    add("@nobody");
+    await flush();
+    expect(el.querySelector("[role=alert]")?.textContent).toBe("No user @nobody.");
+    add("@dave");
+    await flush();
+    expect(calls.at(-1)).toMatchObject({ method: "PUT", body: { scope: "read" } });
+    expect(el.querySelector("[role=dialog]")?.textContent).toContain("@dave");
+
+    act(() => (el.querySelector("button[aria-label='Remove @bob']") as HTMLButtonElement).click());
+    await flush();
+    expect(calls.at(-1)).toMatchObject({
+      method: "DELETE",
+      url: "/api/v1/pages/pg_7f3k2m9qx0ab/grants/bob",
+    });
+    expect(el.querySelector("[role=status]")?.textContent).toContain("Removed @bob");
+    act(() => (el.querySelector("[role=status] button") as HTMLButtonElement).click());
+    await flush();
+    expect(calls.at(-1)).toMatchObject({ method: "PUT", body: { scope: "edit" } });
+  });
+
+  it("only offers 'can also edit' where it means something", async () => {
+    fakeApi((b) => [200, { visibility: "internal", link_edit: b.link_edit }]);
+    const { el } = await openMenu();
+    const box = el.querySelector(".awiki-share-edit input") as HTMLInputElement;
+    expect(box.disabled).toBe(false);
+    act(() => box.click());
+    await flush();
+    expect(calls.at(-1)?.body).toEqual({ link_edit: true });
+    expect(el.querySelector(".awiki-share-cli")?.textContent).toContain("--link edit");
+    const priv = await openMenu({ page: { ...input.page, visibility: "private" } });
+    expect((priv.el.querySelector(".awiki-share-edit input") as HTMLInputElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it("closes on Escape and gives focus back to the badge", async () => {
+    fakeApi(() => [200, {}]);
+    const { el, badge } = await openMenu();
+    const dialog = el.querySelector("[role=dialog]") as HTMLElement;
+    act(
+      () =>
+        void dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    expect(el.querySelector("[role=dialog]")).toBeNull();
+    expect(document.activeElement).toBe(badge);
   });
 });
