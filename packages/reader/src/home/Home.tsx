@@ -6,10 +6,14 @@ import {
   type PageKind,
   type PageListQuery,
   type PageSummary,
+  restorePage,
 } from "../shell/api.js";
 import { AccountMenu } from "./AccountMenu.js";
-import { FolderActions, FolderNav, PageFolderMenu, useFolders } from "./Folders.js";
+import { FolderActions, FolderNav, useFolders } from "./Folders.js";
+import { ICONS, Icon } from "./icons.js";
 import type { HomeInput } from "./input.js";
+import { KIND_TAG, PageTable } from "./PageTable.js";
+import { TrashTable } from "./Trash.js";
 
 /**
  * The home page (design: "文档管理"): pages the viewer can read, by space,
@@ -20,6 +24,8 @@ import type { HomeInput } from "./input.js";
 export type View =
   | { type: "all" }
   | { type: "mine" }
+  | { type: "shared" }
+  | { type: "trash" }
   | { type: "space"; name: string }
   | { type: "folder"; id: string; space: string; path: string };
 
@@ -31,19 +37,12 @@ const KINDS: { value: PageKind | null; label: string }[] = [
   { value: "app", label: "Apps" },
 ];
 
-const KIND_TAG: Record<PageKind, string> = { html: "HTML", md: "MD", slides: "PPT", app: "APP" };
-
-const VIS_LABEL: Record<PageSummary["visibility"], string> = {
-  private: "Private",
-  password: "Password",
-  internal: "Internal",
-  public: "Public",
-};
-
 /** The API query for a view, kind filter and search text. */
 export function queryFor(view: View, kind: PageKind | null, q: string): PageListQuery {
   const query: PageListQuery = {};
   if (view.type === "mine") query.owner = "me";
+  if (view.type === "shared") query.shared = "true";
+  if (view.type === "trash") query.trash = "true";
   if (view.type === "space") query.space = view.name;
   if (view.type === "folder") query.folder = view.id;
   if (kind) query.kind = kind;
@@ -66,6 +65,14 @@ export function updatedLabel(ms: number, now: number = Date.now()): string {
   return new Date(ms).toLocaleDateString(undefined, { dateStyle: "medium" });
 }
 
+/** What the hint under the list says: how an agent does the same thing. */
+export function agentHint(view: View, personal?: string): { lead: string; cmd: string } {
+  if (view.type === "shared") return { lead: "Agents list these with", cmd: "awiki list --shared" };
+  if (view.type === "trash")
+    return { lead: "Agents list and restore these with", cmd: "awiki list --trash" };
+  return { lead: "Agents add pages with", cmd: publishHint(view, personal) };
+}
+
 /** The command an agent runs to add a page here. */
 export function publishHint(view: View, personal?: string): string {
   if (view.type === "space") return `awiki publish report.html --space ${view.name}`;
@@ -82,32 +89,11 @@ function sameView(a: View, b: View): boolean {
   return a.type === b.type && a.type !== "space" && a.type !== "folder";
 }
 
-function Icon({ d, size = 16 }: { d: string; size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d={d} />
-    </svg>
-  );
+interface Note {
+  text: string;
+  /** Undoes what the note reports, e.g. restores a page just moved to the trash. */
+  undo?: () => Promise<void>;
 }
-
-const ICONS = {
-  all: "M4 4h10l6 6v10H4zM14 4v6h6",
-  mine: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 8 0 0 1 16 0",
-  space: "M3 21V8l9-5 9 5v13M9 21v-6h6v6",
-  team: "M16 11a4 4 0 1 0-8 0M3 21a9 9 0 0 1 18 0",
-  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M20 20l-3.5-3.5",
-  term: "M4 17l6-5-6-5M12 19h8",
-};
 
 export function Home({ input }: { input: HomeInput }) {
   const [view, setView] = useState<View>({ type: "all" });
@@ -120,7 +106,7 @@ export function Home({ input }: { input: HomeInput }) {
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
   const { folders, reload: reloadFolders } = useFolders(input.spaces.map((s) => s.name));
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   // A note is about the view it was made in.
   useEffect(() => setNote(null), [view]);
   const personal = input.spaces.find((s) => s.kind === "personal")?.name;
@@ -183,9 +169,34 @@ export function Home({ input }: { input: HomeInput }) {
       ? "All pages"
       : view.type === "mine"
         ? "My pages"
-        : view.type === "space"
-          ? view.name
-          : (openFolder?.name ?? view.path.split("/").pop());
+        : view.type === "shared"
+          ? "Shared with me"
+          : view.type === "trash"
+            ? "Trash"
+            : view.type === "space"
+              ? view.name
+              : (openFolder?.name ?? view.path.split("/").pop());
+  const hint = agentHint(view, personal);
+  const drop = (id: string) => setItems((prev) => prev?.filter((x) => x.id !== id) ?? prev);
+  const onDeleted = (p: PageSummary) => {
+    drop(p.id);
+    setNote({
+      text: `Moved “${p.title}” to the trash.`,
+      undo: async () => {
+        await restorePage(p.id);
+        setNote({ text: `Restored “${p.title}”.` });
+        void load(false);
+      },
+    });
+  };
+  const emptyText =
+    q.trim() || kind
+      ? "No pages match."
+      : view.type === "trash"
+        ? "Trash is empty."
+        : view.type === "shared"
+          ? "Nothing has been shared with you yet."
+          : "No pages here yet.";
 
   return (
     <div class="awiki-home">
@@ -224,6 +235,7 @@ export function Home({ input }: { input: HomeInput }) {
           <ul>
             {nav({ type: "all" }, "All pages", ICONS.all)}
             {nav({ type: "mine" }, "My pages", ICONS.mine)}
+            {nav({ type: "shared" }, "Shared with me", ICONS.shared)}
           </ul>
           {input.spaces.length > 0 && (
             <>
@@ -249,6 +261,7 @@ export function Home({ input }: { input: HomeInput }) {
               </ul>
             </>
           )}
+          <ul class="nav-end">{nav({ type: "trash" }, "Trash", ICONS.trash)}</ul>
         </nav>
         <main class="awiki-home-main">
           {view.type === "folder" && (
@@ -274,6 +287,9 @@ export function Home({ input }: { input: HomeInput }) {
               />
             )}
           </div>
+          {view.type === "trash" && (
+            <p class="sub">Deleted pages stay here for 30 days, then they are removed for good.</p>
+          )}
           <fieldset class="kinds">
             <legend class="sr-only">Type</legend>
             {KINDS.map((k) => (
@@ -286,11 +302,28 @@ export function Home({ input }: { input: HomeInput }) {
                 {k.label}
               </button>
             ))}
-            <span class="sort">Newest first</span>
+            <span class="sort">
+              {view.type === "trash" ? "Newest deletion first" : "Newest first"}
+            </span>
           </fieldset>
           {note && (
             <p class="note" role="status">
-              {note}
+              {note.text}
+              {note.undo && (
+                <button
+                  type="button"
+                  class="undo"
+                  onClick={() =>
+                    note
+                      .undo?.()
+                      .catch((err) =>
+                        setError(err instanceof ApiError ? err.message : "Couldn't undo."),
+                      )
+                  }
+                >
+                  Undo
+                </button>
+              )}
             </p>
           )}
           {error && (
@@ -298,65 +331,35 @@ export function Home({ input }: { input: HomeInput }) {
               {error}
             </p>
           )}
-          {items && items.length > 0 && (
-            <div class="table-box">
-              <table class="pages">
-                <thead>
-                  <tr>
-                    <th scope="col">Title</th>
-                    <th scope="col">Who can open</th>
-                    <th scope="col">Updated</th>
-                    <th scope="col">Version</th>
-                    <th scope="col">Owner</th>
-                    <th scope="col">
-                      <span class="sr-only">Folders</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((p) => (
-                    <tr key={p.id}>
-                      <td>
-                        <div class="title">
-                          <span class={`kind kind-${p.kind}`} aria-hidden="true">
-                            {KIND_TAG[p.kind]}
-                          </span>
-                          <span class="name">
-                            <a href={`/p/${p.id}`}>{p.title}</a>
-                            <span class="where">{p.space.name}</span>
-                          </span>
-                        </div>
-                      </td>
-                      <td>
-                        <span class={`vis vis-${p.visibility}`}>{VIS_LABEL[p.visibility]}</span>
-                      </td>
-                      <td>
-                        <time dateTime={new Date(p.updated_at).toISOString()}>
-                          {updatedLabel(p.updated_at)}
-                        </time>
-                      </td>
-                      <td>{p.live ? `v${p.live.number}` : "—"}</td>
-                      <td>{p.owner.handle === input.me.handle ? "You" : p.owner.display_name}</td>
-                      <td class="row-actions">
-                        <PageFolderMenu
-                          page={p}
-                          targets={targets}
-                          current={editable.has(openFolder?.space.name ?? "") ? openFolder : null}
-                          onChanged={(text) => {
-                            setNote(text);
-                            if (view.type === "folder") void load(false);
-                          }}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          {items && items.length > 0 && view.type === "trash" && (
+            <TrashTable
+              items={items}
+              me={input.me.handle}
+              kindTag={(p) => KIND_TAG[p.kind]}
+              deletedLabel={(ms) => updatedLabel(ms)}
+              onRestored={(p) => {
+                drop(p.id);
+                setNote({ text: `Restored “${p.title}”.` });
+              }}
+              onError={setError}
+            />
           )}
-          {items && items.length === 0 && !error && (
-            <p class="empty">{q.trim() || kind ? "No pages match." : "No pages here yet."}</p>
+          {items && items.length > 0 && view.type !== "trash" && (
+            <PageTable
+              items={items}
+              me={input.me.handle}
+              targets={targets}
+              current={editable.has(openFolder?.space.name ?? "") ? openFolder : null}
+              updatedLabel={(ms) => updatedLabel(ms)}
+              onFolderChanged={(text) => {
+                setNote({ text });
+                if (view.type === "folder") void load(false);
+              }}
+              onDeleted={onDeleted}
+              onError={setError}
+            />
           )}
+          {items && items.length === 0 && !error && <p class="empty">{emptyText}</p>}
           {items === null && <p class="empty">Loading…</p>}
           {cursor && (
             <button type="button" class="more" disabled={loading} onClick={() => void load(true)}>
@@ -365,8 +368,8 @@ export function Home({ input }: { input: HomeInput }) {
           )}
           <p class="hint">
             <Icon d={ICONS.term} />
-            <span>Agents add pages with</span>
-            <code>{publishHint(view, personal)}</code>
+            <span>{hint.lead}</span>
+            <code>{hint.cmd}</code>
           </p>
         </main>
       </div>

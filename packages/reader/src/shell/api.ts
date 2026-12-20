@@ -95,6 +95,10 @@ export interface PageSummary {
   owner: { handle: string; display_name: string };
   live: { number: number } | null;
   updated_at: number;
+  /** Set on pages in the trash, with `purge_at` (D34). */
+  deleted_at?: number | null;
+  purge_at?: number;
+  permissions?: { read: boolean; edit: boolean; manage: boolean };
 }
 
 export interface PageListQuery {
@@ -103,7 +107,21 @@ export interface PageListQuery {
   owner?: "me";
   kind?: PageKind;
   q?: string;
+  /** Only pages shared with me directly (D34). */
+  shared?: "true";
+  /** Deleted pages I can restore, newest deletion first (D34). */
+  trash?: "true";
   cursor?: string;
+}
+
+/** Moves a page to the trash (`awiki delete`). Needs `canManage`. */
+export function deletePage(pageId: string): Promise<PageSummary> {
+  return call("DELETE", `/pages/${enc(pageId)}`);
+}
+
+/** Brings a page back from the trash (`awiki restore`). */
+export function restorePage(pageId: string): Promise<PageSummary> {
+  return call("POST", `/pages/${enc(pageId)}/restore`);
 }
 
 /** One page of `GET /pages`, newest first, already filtered to what the viewer can read. */

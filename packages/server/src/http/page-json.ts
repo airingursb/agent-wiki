@@ -5,6 +5,7 @@ import type { PagesTable, VersionsTable } from "../db/schema.js";
 import type { Ctx } from "../store/context.js";
 import { getSpace } from "../store/spaces.js";
 import { getUser } from "../store/users.js";
+import { PURGE_AFTER_MS } from "./pages.js";
 import { spaceRef, userRef } from "./serialize.js";
 
 export const DISPLAY_DEFAULTS = {
@@ -59,6 +60,7 @@ export async function pageJson(
     created_at: page.created_at,
     updated_at: page.updated_at,
     deleted_at: page.deleted_at,
+    ...(page.deleted_at !== null ? { purge_at: page.deleted_at + PURGE_AFTER_MS } : {}),
     permissions: {
       read: canRead(actor, access),
       edit: canEdit(actor, access),

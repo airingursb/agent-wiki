@@ -1,0 +1,61 @@
+/* Trash (D34): the row's Move to trash button, the Trash view and the undo note. */
+.pages .row-actions.wide {
+  width: 72px;
+  white-space: nowrap;
+}
+.pages .row-actions .row-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+.pages .row-actions .row-menu-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pages.trash .row-actions.wide {
+  width: 96px;
+}
+.pages .deleted-title {
+  color: var(--h-muted);
+}
+.pages .restore {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--h-line);
+  border-radius: 6px;
+  background: var(--h-bg);
+  color: var(--h-fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pages .restore:hover {
+  background: var(--h-soft);
+}
+.pages .restore:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.awiki-home-main .sub {
+  margin: -8px 0 12px;
+  color: var(--h-muted);
+  font-size: 13px;
+}
+.awiki-home-main .note .undo {
+  margin-left: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.awiki-home-nav .nav-end {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--h-soft);
+}

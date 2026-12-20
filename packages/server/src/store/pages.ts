@@ -250,21 +250,27 @@ export interface ListPagesOptions {
   folderId?: string;
   /** Case-insensitive substring of the title. */
   q?: string;
-  /** Cursor: list pages updated before this (updated_at, id). */
-  after?: { updatedAt: number; id: string };
+  /** Only pages with a user grant to this user that they don't own (D34). */
+  sharedWith?: string;
+  /** The trash instead of live pages: deleted pages the actor could manage, newest deletion first (D34). */
+  trash?: boolean;
+  /** Cursor: list pages sorted before this (updated_at, or deleted_at in the trash; id). */
+  after?: { at: number; id: string };
   limit: number;
 }
 
-/**
- * Pages the actor can read, newest first. The permission filter is in SQL,
- * before the limit (hard rule 6); `limit + 1` rows are fetched so the caller
- * can tell whether there is a next page.
- */
 export function listReadablePages(ctx: Ctx, actor: Actor, o: ListPagesOptions) {
   let query = permissionDb(ctx)
     .selectFrom("pages")
     .select("pages.id")
-    .where((eb) => readableWhere(eb, actor));
+    .where((eb) =>
+      o.trash
+        ? eb.and([
+            eb("pages.deleted_at", "is not", null),
+            readableWhere(eb, actor, { includeDeleted: true }),
+          ])
+        : readableWhere(eb, actor),
+    );
   if (o.spaceId) query = query.where("pages.space_id", "=", o.spaceId);
   if (o.ownerId) query = query.where("pages.owner_id", "=", o.ownerId);
   const ids = query;
@@ -273,6 +279,12 @@ export function listReadablePages(ctx: Ctx, actor: Actor, o: ListPagesOptions) {
     .selectAll()
     .where("id", "in", ids as never);
   if (o.kind) full = full.where("kind", "=", o.kind);
+  if (o.sharedWith) {
+    const uid = o.sharedWith;
+    full = full
+      .where("owner_id", "!=", uid)
+      .where("id", "in", ctx.q.selectFrom("grants").select("page_id").where("user_id", "=", uid));
+  }
   if (o.folderId) {
     full = full.where(
       "id",
@@ -287,17 +299,15 @@ export function listReadablePages(ctx: Ctx, actor: Actor, o: ListPagesOptions) {
       eb.or([eb(eb.fn("lower", ["title"]), "like", needle), eb("slug", "like", needle)]),
     );
   }
+  const sortBy = o.trash ? "deleted_at" : "updated_at";
   if (o.after) {
     const a = o.after;
     full = full.where((eb) =>
-      eb.or([
-        eb("updated_at", "<", a.updatedAt),
-        eb.and([eb("updated_at", "=", a.updatedAt), eb("id", ">", a.id)]),
-      ]),
+      eb.or([eb(sortBy, "<", a.at), eb.and([eb(sortBy, "=", a.at), eb("id", ">", a.id)])]),
     );
   }
   return full
-    .orderBy("updated_at", "desc")
+    .orderBy(sortBy, "desc")
     .orderBy("id")
     .limit(o.limit + 1)
     .execute();

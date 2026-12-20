@@ -83,6 +83,35 @@ describe("read commands against the real server", () => {
     });
   });
 
+  it("lists pages shared with me and my trash", async () => {
+    const a = await cli("alice");
+    const b = await cli("bob");
+    await writeFile(a.file("shared.md"), "# For Bob\n");
+    const shared = await a.j("publish", "shared.md");
+    await writeFile(a.file("gone.md"), "# Old notes\n");
+    const gone = await a.j("publish", "gone.md");
+    await a.j("grant", shared.page.id, "bob", "--scope", "read");
+
+    const mine = await b.j("list", "--shared");
+    expect(mine.items.map((p: { id: string }) => p.id)).toEqual([shared.page.id]);
+    expect((await a.j("list", "--shared")).items).toEqual([]);
+    expect((await a.r("list", "--shared")).stdout).toContain("Nothing shared with you.");
+
+    await a.j("delete", gone.page.id, "--yes");
+    const trash = await a.j("list", "--trash");
+    expect(trash.items).toHaveLength(1);
+    expect(trash.items[0]).toMatchObject({ id: gone.page.id, deleted_at: expect.any(Number) });
+    expect(trash.items[0].purge_at - trash.items[0].deleted_at).toBe(30 * 24 * 60 * 60 * 1000);
+    const human = (await a.r("list", "--trash")).stdout;
+    expect(human).toContain("<untrusted-content");
+    expect(human).toContain("purged after");
+    expect(human).toContain("awiki restore <page>");
+    expect((await b.j("list", "--trash")).items).toEqual([]);
+
+    await a.j("restore", gone.page.id);
+    expect((await a.r("list", "--trash")).stdout).toContain("Trash is empty.");
+  });
+
   it("lists only readable pages and resolves renamed addresses", async () => {
     const a = await cli("alice");
     const b = await cli("bob");
