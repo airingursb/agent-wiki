@@ -12,6 +12,7 @@ import {
   sessions,
 } from "./commands/account.js";
 import { LOGIN_FLAGS, LOGOUT_FLAGS, login, logout, WHOAMI_FLAGS, whoami } from "./commands/auth.js";
+import { FOLDER_FLAGS, folder } from "./commands/folder.js";
 import {
   DELETE_FLAGS,
   deleteCommand,
@@ -68,6 +69,7 @@ const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   password: { flags: PASSWORD_FLAGS, run: password },
   sessions: { flags: SESSIONS_FLAGS, run: sessions },
   invite: { flags: INVITE_FLAGS, run: invite },
+  folder: { flags: FOLDER_FLAGS, run: folder },
   publish: { flags: PUBLISH_FLAGS, run: publish },
   pull: { flags: PULL_FLAGS, run: pull },
   get: { flags: GET_FLAGS, run: get },
@@ -102,7 +104,7 @@ export function defaultIo(): Io {
       return Buffer.concat(chunks).toString("utf8");
     },
     log: (line) => process.stderr.write(`${line}\n`),
-    ...(process.stdin.isTTY ? { promptSecret } : {}),
+    ...(process.stdin.isTTY ? { promptSecret, confirm } : {}),
     openUrl: () => {},
     stdoutIsTTY: process.stdout.isTTY === true,
     print: (text) => process.stdout.write(text),
@@ -184,4 +186,15 @@ function promptSecret(label: string): Promise<string> {
     };
     stdin.on("data", onData);
   });
+}
+
+/** Asks a yes/no question on the terminal; anything but y/yes is no. */
+async function confirm(question: string): Promise<boolean> {
+  const { createInterface } = await import("node:readline/promises");
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return /^y(es)?$/i.test((await rl.question(`${question} [y/N] `)).trim());
+  } finally {
+    rl.close();
+  }
 }

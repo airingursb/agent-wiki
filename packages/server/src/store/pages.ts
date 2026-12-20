@@ -246,6 +246,8 @@ export interface ListPagesOptions {
   spaceId?: string;
   kind?: PagesTable["kind"];
   ownerId?: string;
+  /** Only pages listed in this folder (D31). */
+  folderId?: string;
   /** Case-insensitive substring of the title. */
   q?: string;
   /** Cursor: list pages updated before this (updated_at, id). */
@@ -271,6 +273,13 @@ export function listReadablePages(ctx: Ctx, actor: Actor, o: ListPagesOptions) {
     .selectAll()
     .where("id", "in", ids as never);
   if (o.kind) full = full.where("kind", "=", o.kind);
+  if (o.folderId) {
+    full = full.where(
+      "id",
+      "in",
+      ctx.q.selectFrom("folder_items").select("page_id").where("folder_id", "=", o.folderId),
+    );
+  }
   if (o.q) {
     // Case-insensitive substring of title or slug; LIKE wildcards in q are dropped.
     const needle = `%${o.q.toLowerCase().replace(/[%_\\]/g, "")}%`;

@@ -1,7 +1,7 @@
 /**
  * `/pages`, `/pages/:id`, `/pages/:id/restore`, `/resolve` (§7, §9, api/openapi.yaml › pages).
  */
-import { API_PREFIX, AwikiError, canCreateIn, parseSelector } from "@awiki/core";
+import { API_PREFIX, AwikiError, canCreateIn, isId, parseSelector } from "@awiki/core";
 import type { Context, Hono } from "hono";
 import { hashPassword } from "../auth/password.js";
 import type { PagesTable } from "../db/schema.js";
@@ -21,6 +21,7 @@ import {
 import { createPage, storeBody } from "../publish.js";
 import type { Ctx } from "../store/context.js";
 import { appendEvent } from "../store/events.js";
+import { addToFolder } from "../store/folders.js";
 import {
   findPageBySlug,
   listReadablePages,
@@ -33,6 +34,7 @@ import {
 import { getPersonalSpace, getSpaceByName, spaceRole } from "../store/spaces.js";
 import { readCtx } from "../store/tx.js";
 import { getUserByHandle } from "../store/users.js";
+import { assertCanChange, visibleFolder } from "./folders.js";
 
 /** Request bodies are JSON with a ≤ 10 MiB `content`; anything far larger is refused unread. */
 export const MAX_REQUEST_BYTES = 12 * 1024 * 1024;
@@ -111,9 +113,23 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         ownerId = u.id;
       }
     }
+    let folderId: string | undefined;
+    const folder = c.req.query("folder");
+    if (folder !== undefined) {
+      if (!isId("folder", folder)) {
+        throw new AwikiError("invalid_argument", "`folder` must be a folder id (fd_…).", {
+          details: { field: "folder", reason: "pattern" },
+        });
+      }
+      // A folder the caller can't see lists nothing, like an unknown space.
+      const seen = await visibleFolder(ctx, actor, folder).catch(() => null);
+      if (!seen) return c.json({ items: [], next_cursor: null });
+      folderId = folder;
+    }
     const rows = await listReadablePages(ctx, actor, {
       limit,
       ...(spaceId ? { spaceId } : {}),
+      ...(folderId ? { folderId } : {}),
       ...(ownerId ? { ownerId } : {}),
       ...(kind ? { kind: kind as PagesTable["kind"] } : {}),
       ...(q ? { q } : {}),
@@ -153,7 +169,11 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       deps,
       { actorId: auth.user.id, route: "POST /pages", rawBody: raw },
       async (tx) => {
+        // Check the folder first, so a bad one fails before anything is written.
+        const target = input.folderId ? await visibleFolder(tx, auth.actor, input.folderId) : null;
+        if (target) assertCanChange(auth.actor, target.space, target.access);
         const out = await createPage(tx, writer, { ...input, space }, stored);
+        if (target) await addToFolder(tx, target.folder.id, out.page.id, auth.user.id);
         const { json, loaded } = await pageAndAccess(tx, c, out.page);
         return {
           status: 201,

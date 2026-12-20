@@ -1,0 +1,177 @@
+/* Folders on the home page (D31); builds on home.css variables. */
+.awiki-home-nav .folders {
+  margin-left: 14px;
+  padding-left: 6px;
+  border-left: 1px solid var(--h-line);
+}
+.awiki-home-nav .folder-row {
+  display: flex;
+  align-items: center;
+}
+.awiki-home-nav .folder-open {
+  height: 28px;
+  font-size: 13px;
+  gap: 6px;
+}
+.awiki-home-nav .folder-row .folder-add {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  justify-content: center;
+  padding: 0;
+  color: var(--h-muted);
+  opacity: 0;
+}
+.awiki-home-nav .folder-add:focus-visible {
+  opacity: 1;
+}
+.awiki-home-nav .folder-row:hover .folder-add {
+  opacity: 1;
+}
+.awiki-home-nav .folder-new {
+  height: 26px;
+  margin-left: 20px;
+  width: calc(100% - 20px);
+  font-size: 12px;
+  color: var(--h-muted);
+}
+.folder-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0;
+}
+.folder-name input {
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--h-accent);
+  border-radius: 6px;
+  background: var(--h-bg);
+  color: var(--h-fg);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.folder-name input[aria-invalid="true"] {
+  border-color: #cf222e;
+}
+.folder-err {
+  color: #cf222e;
+  font-size: 12px;
+}
+.awiki-home-main .crumbs {
+  margin: 0 0 2px;
+  color: var(--h-muted);
+  font-size: 13px;
+}
+.awiki-home-main .head-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.folder-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 13px;
+}
+.folder-actions button,
+.row-menu-list button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--h-line);
+  border-radius: 6px;
+  background: var(--h-bg);
+  cursor: pointer;
+}
+.folder-actions .confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.folder-actions .confirm legend {
+  float: left;
+  padding: 0;
+  color: var(--h-muted);
+}
+.folder-actions .danger {
+  color: #cf222e;
+}
+.awiki-home-main .note {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--h-accent-bg);
+  color: var(--h-accent);
+  font-size: 13px;
+}
+.pages .row-actions {
+  width: 32px;
+  text-align: right;
+}
+.row-menu {
+  position: relative;
+  display: inline-block;
+}
+.row-menu-btn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--h-muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+.row-menu-btn:hover,
+.row-menu-btn[aria-expanded="true"] {
+  background: var(--h-soft);
+  color: var(--h-fg);
+}
+.row-menu-list {
+  position: absolute;
+  right: 0;
+  top: 32px;
+  z-index: 3;
+  min-width: 220px;
+  max-height: 320px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--h-line);
+  border-radius: 8px;
+  background: var(--h-bg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  text-align: left;
+}
+.row-menu-list button {
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.row-menu-list button:hover {
+  background: var(--h-soft);
+}
+.row-menu-list .indent {
+  color: var(--h-muted);
+}
+.row-menu-h {
+  margin: 6px 10px 2px;
+  color: var(--h-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.folder-actions button:hover {
+  background: var(--h-soft);
+}

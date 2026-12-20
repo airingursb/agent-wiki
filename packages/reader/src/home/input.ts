@@ -10,7 +10,8 @@ export interface HomeInput {
     role: "admin" | "member" | "visitor";
     avatar_url: string | null;
   };
-  spaces: { name: string; kind: "personal" | "team" }[];
+  /** `can_edit`: the viewer may add folders here (the API checks again). */
+  spaces: { name: string; kind: "personal" | "team"; can_edit: boolean }[];
 }
 
 const ROLES = ["admin", "member", "visitor"] as const;
@@ -32,7 +33,7 @@ export function parseHomeInput(raw: unknown): HomeInput | null {
     const sp = s as Record<string, unknown> | null;
     const spaceName = str(sp?.name, 64);
     const kind = sp?.kind === "personal" || sp?.kind === "team" ? sp.kind : null;
-    if (spaceName && kind) spaces.push({ name: spaceName, kind });
+    if (spaceName && kind) spaces.push({ name: spaceName, kind, can_edit: sp?.can_edit === true });
   }
   const avatar = typeof me?.avatar_url === "string" ? me.avatar_url.slice(0, 200) : null;
   return { me: { handle, display_name: name, role, avatar_url: avatar }, spaces };

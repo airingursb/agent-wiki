@@ -8,8 +8,8 @@ import { type HomeInput, parseHomeInput } from "../src/home/input.js";
 const input: HomeInput = {
   me: { handle: "alice", display_name: "Alice", role: "member", avatar_url: null },
   spaces: [
-    { name: "alice", kind: "personal" },
-    { name: "eng", kind: "team" },
+    { name: "alice", kind: "personal", can_edit: true },
+    { name: "eng", kind: "team", can_edit: false },
   ],
 };
 
@@ -72,6 +72,8 @@ describe("Home", () => {
       r.remove();
     }
     urls = [];
+    sent = [];
+    folders = {};
   });
 
   const page = (n: number, over: Record<string, unknown> = {}) => ({
@@ -86,11 +88,27 @@ describe("Home", () => {
     ...over,
   });
 
+  let folders: Record<string, unknown[]> = {};
+  let sent: { method: string; url: string; body: unknown }[] = [];
   function fakeApi(pages: (url: URL) => { items: unknown[]; next_cursor: string | null }) {
-    globalThis.fetch = (async (url: string) => {
-      urls.push(url);
-      return new Response(JSON.stringify(pages(new URL(url, "http://x"))), {
-        status: 200,
+    globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
+      sent.push({
+        method,
+        url,
+        body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
+      });
+      const u = new URL(url, "http://x");
+      const space = /^\/api\/v1\/spaces\/([^/]+)\/folders$/.exec(u.pathname)?.[1];
+      let data: unknown;
+      if (method !== "GET") data = method === "POST" ? { id: "fd_new", name: "x" } : null;
+      else if (space) data = { items: folders[space] ?? [], next_cursor: null };
+      else {
+        urls.push(url);
+        data = pages(u);
+      }
+      return new Response(data === null ? null : JSON.stringify(data), {
+        status: data === null ? 204 : 200,
         headers: { "Content-Type": "application/json" },
       });
     }) as typeof fetch;
@@ -133,7 +151,9 @@ describe("Home", () => {
     fakeApi(() => ({ items: [], next_cursor: null }));
     const el = await mount();
     expect(el.querySelector(".empty")?.textContent).toBe("No pages here yet.");
-    const navButtons = [...el.querySelectorAll<HTMLButtonElement>(".awiki-home-nav button")];
+    const navButtons = [
+      ...el.querySelectorAll<HTMLButtonElement>(".awiki-home-nav > ul > li > button:first-child"),
+    ];
     expect(navButtons.map((b) => b.textContent)).toEqual(["All pages", "My pages", "alice", "eng"]);
     act(() => navButtons[3]?.click());
     await flush();
@@ -152,6 +172,88 @@ describe("Home", () => {
     expect(urls.at(-1)).toBe("/api/v1/pages?limit=50&owner=me&kind=md");
     expect(md?.getAttribute("aria-pressed")).toBe("true");
     expect(el.querySelector(".empty")?.textContent).toBe("No pages match.");
+  });
+
+  it("shows folders, opens one, and files pages into it", async () => {
+    const fd = (id: string, name: string, path: string, parent: string | null, depth: number) => ({
+      id,
+      space: { id: "sp_a", name: "alice" },
+      parent_id: parent,
+      name,
+      path,
+      depth,
+    });
+    folders = {
+      alice: [
+        fd("fd_aaaaaaaaaaaa", "Reports", "Reports", null, 1),
+        fd("fd_bbbbbbbbbbbb", "Q4", "Reports/Q4", "fd_aaaaaaaaaaaa", 2),
+      ],
+      eng: [
+        { ...fd("fd_cccccccccccc", "Specs", "Specs", null, 1), space: { id: "sp_e", name: "eng" } },
+      ],
+    };
+    fakeApi(() => ({ items: [page(1)], next_cursor: null }));
+    const el = await mount();
+    const tree = [...el.querySelectorAll(".folders .folder-open")];
+    expect(tree.map((b) => b.textContent)).toEqual(["Reports", "Q4", "Specs"]);
+    // Only spaces the viewer can change offer "New folder".
+    expect(el.querySelectorAll(".folder-new")).toHaveLength(1);
+
+    act(() => (tree[1] as HTMLButtonElement).click());
+    await flush();
+    expect(urls.at(-1)).toBe("/api/v1/pages?limit=50&folder=fd_bbbbbbbbbbbb");
+    expect(el.querySelector("h1")?.textContent).toBe("Q4");
+    expect(el.querySelector(".crumbs")?.textContent).toBe("alice / Reports");
+    expect(el.querySelector(".hint code")?.textContent).toBe(
+      'awiki publish report.html --folder "Reports/Q4"',
+    );
+
+    // The row menu offers only folders in spaces the viewer can change.
+    act(() => (el.querySelector(".row-menu-btn") as HTMLButtonElement).click());
+    const items = [...el.querySelectorAll(".row-menu-list [role=menuitem]")];
+    expect(items.map((b) => b.textContent)).toEqual(["Remove from this folder", "alice / Reports"]);
+    act(() => (items[1] as HTMLButtonElement).click());
+    await flush();
+    expect(sent.at(-2)).toMatchObject({
+      method: "PUT",
+      url: `/api/v1/folders/fd_aaaaaaaaaaaa/pages/${page(1).id}`,
+    });
+    expect(el.querySelector(".note")?.textContent).toBe("Added to Reports.");
+
+    // Delete asks first.
+    const del = [...el.querySelectorAll<HTMLButtonElement>(".folder-actions button")].find(
+      (b) => b.textContent === "Delete",
+    );
+    act(() => del?.click());
+    expect(el.querySelector(".confirm legend")?.textContent).toContain("Pages stay");
+    const yes = el.querySelector<HTMLButtonElement>(".confirm .danger");
+    await act(async () => yes?.click());
+    await flush();
+    expect(
+      sent.some((s) => s.method === "DELETE" && s.url === "/api/v1/folders/fd_bbbbbbbbbbbb"),
+    ).toBe(true);
+    expect(el.querySelector("h1")?.textContent).toBe("alice");
+  });
+
+  it("creates a folder from the sidebar", async () => {
+    fakeApi(() => ({ items: [], next_cursor: null }));
+    const el = await mount();
+    act(() => (el.querySelector(".folder-new") as HTMLButtonElement).click());
+    const field = el.querySelector<HTMLInputElement>(".folder-name input");
+    expect(field?.getAttribute("aria-label")).toBe("New folder in alice");
+    act(() => {
+      (field as HTMLInputElement).value = "Plans/2027";
+      field?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(field?.value).toBe("Plans2027"); // no "/" in names
+    await act(async () => {
+      el.querySelector(".folder-name")?.dispatchEvent(new Event("submit", { cancelable: true }));
+    });
+    await flush();
+    expect(sent.find((s) => s.method === "POST")).toMatchObject({
+      url: "/api/v1/spaces/alice/folders",
+      body: { name: "Plans2027", parent_id: null },
+    });
   });
 
   it("loads more with the cursor and appends", async () => {

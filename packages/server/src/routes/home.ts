@@ -1,3 +1,4 @@
+import { canCreateIn } from "@awiki/core";
 import type { Hono } from "hono";
 import { type AppPageAssets, appPageHtml, setAppPageHeaders } from "../http/app-page.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
@@ -6,6 +7,7 @@ import { avatarUrl } from "../http/serialize.js";
 import { listSpacesForUser } from "../store/spaces.js";
 import { readCtx } from "../store/tx.js";
 import { getUser } from "../store/users.js";
+import { spaceAccessFor } from "./folders.js";
 
 /**
  * `/`: the signed-in home page (page list by space, design §8.1). The page
@@ -44,12 +46,19 @@ export function homeRoutes(
         role: user.role,
         avatar_url: avatarUrl(user.id, user.avatar_sha256),
       },
-      // Personal space first, then team spaces by name.
-      spaces: spaces
-        .map((s) => ({ name: s.name, kind: s.kind }))
-        .sort((a, b) =>
-          a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "personal" ? -1 : 1,
-        ),
+      // Personal space first, then team spaces by name. `can_edit` only
+      // decides which buttons show; the API checks every change again.
+      spaces: (
+        await Promise.all(
+          spaces.map(async (s) => ({
+            name: s.name,
+            kind: s.kind,
+            can_edit: canCreateIn(actor, await spaceAccessFor(ctx, actor, s)),
+          })),
+        )
+      ).sort((a, b) =>
+        a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "personal" ? -1 : 1,
+      ),
     };
     setAppPageHeaders(c);
     return c.html(appPageHtml({ title: "Pages", assets, inputId: "awiki-home", input }));

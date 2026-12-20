@@ -119,8 +119,9 @@ function publishFields(b: Record<string, unknown>): PublishInput {
 
 export function parseCreate(
   b: Record<string, unknown>,
-): Omit<CreateInput, "space"> & { spaceName?: string } {
-  const out: Omit<CreateInput, "space"> & { spaceName?: string } = publishFields(b);
+): Omit<CreateInput, "space"> & { spaceName?: string; folderId?: string } {
+  const out: Omit<CreateInput, "space"> & { spaceName?: string; folderId?: string } =
+    publishFields(b);
   const space = parseSlug(b.space, "space");
   const slug = parseSlug(b.slug);
   const visibility = parseVisibility(b.visibility);
@@ -129,6 +130,12 @@ export function parseCreate(
   if (slug !== undefined) out.slug = slug;
   if (visibility !== undefined) out.visibility = visibility;
   if (password !== undefined) out.password = password;
+  if (b.folder !== undefined && b.folder !== null) {
+    if (typeof b.folder !== "string" || !isId("folder", b.folder)) {
+      throw bad("folder", "`folder` must be a folder id (fd_…).", "pattern");
+    }
+    out.folderId = b.folder;
+  }
   return out;
 }
 
