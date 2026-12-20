@@ -37,6 +37,7 @@ import {
   resolveVersion,
 } from "../http/pages.js";
 import { FixedWindowLimiter } from "../http/rate-limit.js";
+import { commentEvent, reactionEvent, threadEvent } from "../store/comment-events.js";
 import {
   addReaction,
   createComment,
@@ -216,6 +217,7 @@ export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
           ...(anchor ? { anchor } : {}),
           ...(v ? { anchorVersionId: v.id } : {}),
         });
+        await commentEvent(tx, "comment.created", auth.user.id, row);
         return { status: 201, body: await commentJson(tx, row, auth.user.id) };
       },
     );
@@ -236,7 +238,9 @@ export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
           });
         }
         assertCanComment(auth.actor, loaded);
-        return commentJson(tx, await editComment(tx, comment, text), auth.user.id);
+        const edited = await editComment(tx, comment, text);
+        await commentEvent(tx, "comment.edited", auth.user.id, edited);
+        return commentJson(tx, edited, auth.user.id);
       },
       deps.clock,
     );
@@ -261,7 +265,9 @@ export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
             },
           );
         }
-        await deleteComment(tx, comment);
+        if (await deleteComment(tx, comment)) {
+          await commentEvent(tx, "comment.deleted", auth.user.id, comment);
+        }
       },
       deps.clock,
     );
@@ -307,6 +313,14 @@ export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
           root,
           resolve ? { state: "resolved", by: auth.user.id, note } : { state: "open" },
         );
+        if (next.state !== root.state) {
+          await threadEvent(
+            tx,
+            resolve ? "thread.resolved" : "thread.reopened",
+            auth.user.id,
+            root,
+          );
+        }
         return commentJson(tx, next, auth.user.id);
       },
       deps.clock,
@@ -334,7 +348,9 @@ export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       async (tx) => {
         const { comment, loaded } = await loadComment(tx, auth.actor, c.req.param("comment_id"));
         assertCanComment(auth.actor, loaded);
-        await addReaction(tx, comment.id, auth.user.id, name);
+        if (await addReaction(tx, comment.id, auth.user.id, name)) {
+          await reactionEvent(tx, "reaction.added", auth.user.id, comment, name);
+        }
       },
       deps.clock,
     );
@@ -350,7 +366,9 @@ export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         const { comment } = await loadComment(tx, auth.actor, c.req.param("comment_id"), {
           allowDeleted: true,
         });
-        await removeReaction(tx, comment.id, auth.user.id, name);
+        if (await removeReaction(tx, comment.id, auth.user.id, name)) {
+          await reactionEvent(tx, "reaction.removed", auth.user.id, comment, name);
+        }
       },
       deps.clock,
     );
