@@ -5,6 +5,7 @@
  *   something, as the response §12.9 prescribes (404, 410, 403 with `need`),
  *   or null when allowed. Routes map a denial straight to an error.
  * - `canRead` / `canEdit` / `canManage`: the same decisions as booleans.
+ * - `commentDenial` / `canComment`: commenting, replying and reacting (§11.1).
  * - `canCreateIn`: creating pages in a space.
  * - The SQL form for lists and search, and the loader that builds `PageAccess`
  *   rows, live in `permissions-sql.ts`; a property test proves they agree with
@@ -89,7 +90,7 @@ export type Denial =
       code: "forbidden";
       /** What is missing: a permission, or (with reason "scope") the token scope to add. */
       need: "read" | "edit" | "manage" | TokenScope;
-      reason?: "password_required" | "scope";
+      reason?: "password_required" | "scope" | "comments_off";
     };
 
 const NOT_FOUND: Denial = { code: "not_found" };
@@ -221,7 +222,34 @@ export function manageDenial(
   return null;
 }
 
+/** The page's `display.comments` setting (§8.5). */
+export type CommentsMode = "on" | "readonly" | "off";
+
+/**
+ * Why `actor` may not comment on `page` (new thread, reply, reaction), or null
+ * (§12.4: canRead, a signed-in user, comments "on"). Anyone who can read sees
+ * why: signing in (`need: "comment"`), comments turned off for the page
+ * (`reason: "comments_off"`), or the token's `comment` scope.
+ */
+export function commentDenial(
+  actor: Actor,
+  page: PageAccess,
+  comments: CommentsMode,
+): Denial | null {
+  const read = readDenial(actor, page);
+  if (read) return read;
+  if (actor.kind === "anonymous") return { code: "forbidden", need: "comment" };
+  if (comments !== "on") return { code: "forbidden", need: "comment", reason: "comments_off" };
+  if (!hasScope(actor, "comment")) return missingScope("comment");
+  return null;
+}
+
 // Predicates. ---------------------------------------------------------------------
+
+/** Comment, reply, react. Resolving and moderating use canEdit / canManage (§11.1). */
+export function canComment(actor: Actor, page: PageAccess, comments: CommentsMode): boolean {
+  return commentDenial(actor, page, comments) === null;
+}
 
 /** Read: metadata, content, renditions, versions. Never true for deleted pages. */
 export function canRead(actor: Actor, page: PageAccess): boolean {

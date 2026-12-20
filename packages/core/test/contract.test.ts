@@ -107,6 +107,15 @@ describe("route contract", () => {
     "DELETE /folders/{folder_id}",
     "PUT /folders/{folder_id}/pages/{page_id}",
     "DELETE /folders/{folder_id}/pages/{page_id}",
+    // comments (D32)
+    "GET /pages/{page_id}/comments",
+    "POST /pages/{page_id}/comments",
+    "PATCH /comments/{comment_id}",
+    "DELETE /comments/{comment_id}",
+    "POST /comments/{comment_id}/resolve",
+    "POST /comments/{comment_id}/reopen",
+    "PUT /comments/{comment_id}/reactions/{name}",
+    "DELETE /comments/{comment_id}/reactions/{name}",
   ].sort();
 
   it("has exactly the agreed routes", () => {

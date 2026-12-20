@@ -49,7 +49,7 @@ interface PageAccess {
   deleted: boolean;
 }
 canRead(actor, page): boolean
-canComment(actor, page): boolean   // = canRead && actor is a signed-in user && display.comments === "on"
+canComment(actor, page, comments): boolean   // = canRead && signed-in user && comments === "on" && token has `comment` (D32)
 canEdit(actor, page): boolean
 canManage(actor, page): boolean
 canCreateIn(actor, spaceRole): boolean

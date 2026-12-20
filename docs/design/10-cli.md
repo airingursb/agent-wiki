@@ -31,9 +31,9 @@ awiki
 ├─ mv <page> [--slug s] [--space s] · delete <page> --yes · restore <page>          [0.1]
 ├─ open <page>                                        [0.1]  open in the browser
 ├─ space create <name> · space ls · space members <name> [--add u --role r] [--remove u]   [0.1/0.3]
-├─ comments <page> [--open] [--images <dir>]          [0.2]
-├─ comment <page> --body … [--quote …|--element …] [--parent cm_] [--resolve|--reopen|--delete cm_] [--note …]   [0.2]
-├─ react <comment> <emoji> [--remove]                 [0.2]
+├─ comments <page> [--open] [--images <dir>]          [0.1]  D32 (--images with assets, 0.4)
+├─ comment <page> --body … [--quote …|--element …] [--parent cm_] [--resolve|--reopen|--delete cm_] [--note …] · comment edit <cm_> --body …   [0.1]  D32
+├─ react <comment> <name> [--remove]                  [0.1]  D32; +1 -1 heart tada laugh confused eyes rocket check
 ├─ watch [--page <page>] [--timeout 25] [--once]      [0.2]  §11.6
 ├─ handoff ls · handoff working|done|failed <ho_> [--note …] [--version N]         [0.2]
 ├─ review <page|file> [--port p] [--no-open] · review wait · review resolve <id…> · review status · review stop   [0.2]  §11.7

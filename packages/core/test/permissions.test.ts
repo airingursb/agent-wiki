@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   type Actor,
+  canComment,
   canCreateIn,
   canEdit,
   canManage,
   canRead,
   canSeeInTrash,
+  commentDenial,
   editDenial,
   GRANT_SCOPES,
   manageDenial,
@@ -383,6 +385,60 @@ describe("manage actions and the share scope", () => {
   });
 });
 
+function hasCommentScope(a: Actor): boolean {
+  return a.kind === "user" && (a.token === null || a.token.scopes.includes("comment"));
+}
+
+describe("canComment", () => {
+  const readable = page({ visibility: "public" });
+  it.each<[string, Actor, PageAccess, "on" | "readonly" | "off", ReturnType<typeof commentDenial>]>(
+    [
+      ["signed-in reader", user(), readable, "on", null],
+      ["visitor who can read", user("visitor"), readable, "on", null],
+      [
+        "anonymous on a public page",
+        anon(),
+        readable,
+        "on",
+        { code: "forbidden", need: "comment" },
+      ],
+      [
+        "comments read-only",
+        user(),
+        readable,
+        "readonly",
+        { code: "forbidden", need: "comment", reason: "comments_off" },
+      ],
+      [
+        "comments off",
+        user("admin"),
+        readable,
+        "off",
+        { code: "forbidden", need: "comment", reason: "comments_off" },
+      ],
+      [
+        "token without the comment scope",
+        viaToken("member", ["read"]),
+        readable,
+        "on",
+        { code: "forbidden", need: "comment", reason: "scope" },
+      ],
+      [
+        "token with the comment scope",
+        viaToken("member", ["read", "comment"]),
+        readable,
+        "on",
+        null,
+      ],
+      ["cannot read a private page", user(), page(), "on", { code: "not_found" }],
+      ["deleted page", user(), page({ ownerId: ME, deleted: true }), "on", { code: "gone" }],
+    ],
+  )("%s", (_n, a, p, mode, want) => {
+    expect(commentDenial(a, p, mode)).toEqual(want);
+    expect(canComment(a, p, mode)).toBe(want === null);
+  });
+});
+
 describe("canCreateIn", () => {
   const personal = (ownerId: string) =>
     ({ id: SPACE, kind: "personal", ownerId, role: null }) as const;
@@ -487,6 +543,19 @@ describe("properties over every combination", () => {
       if (e) expect(canEdit(s, p), ctx).toBe(true);
       if (m) expect(canManage(s, p), ctx).toBe(true);
       expect(canManage(a, p, "share") ? canManage(s, p, "share") : true, ctx).toBe(true);
+
+      // Commenting needs read and a signed-in user, only while comments are on;
+      // tokens never widen it (§12.4).
+      for (const mode of ["on", "readonly", "off"] as const) {
+        const c = canComment(a, p, mode);
+        expect(commentDenial(a, p, mode) === null, ctx).toBe(c);
+        if (c) {
+          expect(r && a.kind === "user" && mode === "on", ctx).toBe(true);
+          expect(canComment(s, p, mode), ctx).toBe(true);
+        }
+      }
+      if (a.kind === "user" && r && hasCommentScope(a))
+        expect(canComment(a, p, "on"), ctx).toBe(true);
 
       // manage ⇒ edit ⇒ read, with or without a token.
       if (canManage(s, p)) expect(canEdit(s, p), ctx).toBe(true);

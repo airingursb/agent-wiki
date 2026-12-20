@@ -166,6 +166,32 @@ export interface FolderItemsTable {
   added_at: number;
 }
 
+export interface CommentsTable {
+  id: string;
+  page_id: string;
+  thread_id: string;
+  parent_id: string | null;
+  author_id: string;
+  token_id: string | null;
+  body: string;
+  anchor: string | null;
+  anchor_version_id: string | null;
+  state: "open" | "resolved" | null;
+  resolved_by: string | null;
+  resolved_note: string | null;
+  resolved_at: number | null;
+  created_at: number;
+  edited_at: number | null;
+  deleted_at: number | null;
+}
+
+export interface ReactionsTable {
+  comment_id: string;
+  user_id: string;
+  name: "+1" | "-1" | "heart" | "tada" | "laugh" | "confused" | "eyes" | "rocket" | "check";
+  created_at: number;
+}
+
 export interface GrantsTable {
   page_id: string;
   user_id: string;
@@ -226,6 +252,8 @@ export interface Database {
   grants: GrantsTable;
   folders: FoldersTable;
   folder_items: FolderItemsTable;
+  comments: CommentsTable;
+  reactions: ReactionsTable;
   events: EventsTable;
   jobs: JobsTable;
   idempotency_keys: IdempotencyKeysTable;
@@ -342,6 +370,25 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
   grants: ["page_id", "user_id", "scope", "granted_by", "created_at"],
   folders: ["id", "space_id", "parent_id", "name", "depth", "created_by", "created_at"],
   folder_items: ["folder_id", "page_id", "added_by", "added_at"],
+  comments: [
+    "id",
+    "page_id",
+    "thread_id",
+    "parent_id",
+    "author_id",
+    "token_id",
+    "body",
+    "anchor",
+    "anchor_version_id",
+    "state",
+    "resolved_by",
+    "resolved_note",
+    "resolved_at",
+    "created_at",
+    "edited_at",
+    "deleted_at",
+  ],
+  reactions: ["comment_id", "user_id", "name", "created_at"],
   events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],
   jobs: [
     "id",
