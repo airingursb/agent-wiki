@@ -102,7 +102,11 @@ async function migratePostgres(
   const applied: string[] = [];
   try {
     await client.query("SELECT pg_advisory_lock(hashtext('awiki.migrations'))");
-    await client.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+    // CREATE SCHEMA IF NOT EXISTS needs CREATE on the database even when the
+    // schema exists, which a role that only owns a pre-created schema lacks
+    // (a dedicated role on a shared Supabase project, docs/deploy/supabase.md).
+    const existing = await client.query("SELECT 1 FROM pg_namespace WHERE nspname = $1", [schema]);
+    if (existing.rowCount === 0) await client.query(`CREATE SCHEMA ${schema}`);
     await client.query(`SET search_path TO ${schema}`);
     await client.query(TABLE_SQL);
     await client.query("ALTER TABLE awiki_migrations ENABLE ROW LEVEL SECURITY"); // D29
