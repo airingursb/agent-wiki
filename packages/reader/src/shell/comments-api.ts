@@ -24,7 +24,19 @@ export interface Comment {
   deleted: boolean;
 }
 
+/** A thread handed to the page author's agent (§11.5); `state` is computed by the server. */
+export interface Handoff {
+  id: string;
+  state: "pending" | "claimed" | "working" | "done" | "failed" | "expired";
+  target: { user: Person; session: string | null };
+  agent_note: string | null;
+  result_version: { id: string; number: number } | null;
+  updated_at: number;
+}
+
 export interface Thread extends Comment {
+  /** The thread's latest handoff, or null (absent from servers before v0.2). */
+  handoff?: Handoff | null;
   anchor: Anchor;
   anchor_version?: { id: string; number: number };
   state: "open" | "resolved";
@@ -74,4 +86,9 @@ export function setThreadState(id: string, resolve: boolean, note?: string) {
 
 export function react(id: string, name: ReactionName, on: boolean): Promise<void> {
   return call(on ? "PUT" : "DELETE", `/comments/${enc(id)}/reactions/${enc(name)}`);
+}
+
+/** Hands the thread to the author's agent (§11.5); only from a click in the shell (D11). */
+export function handOff(threadId: string) {
+  return call<Handoff>("POST", `/comments/${enc(threadId)}/handoffs`, {});
 }
