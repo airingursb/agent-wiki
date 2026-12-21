@@ -2,6 +2,7 @@ import { API_PREFIX, AwikiError, newId, toErrorBody, VERSION } from "@awiki/core
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { sql } from "kysely";
+import { OutboxTail } from "./events/tail.js";
 import { ANONYMOUS, authMiddleware } from "./http/auth.js";
 import type { AppDeps, AppEnv } from "./http/env.js";
 import { loginLimiter } from "./http/login-limiter.js";
@@ -12,6 +13,7 @@ import { contentAccessRoutes, unlockLimiter } from "./routes/content-access.js";
 import { eventRoutes } from "./routes/events.js";
 import { folderRoutes } from "./routes/folders.js";
 import { grantRoutes } from "./routes/grants.js";
+import { handoffRoutes } from "./routes/handoffs.js";
 import { inviteLimiter, inviteRoutes } from "./routes/invites.js";
 import { loginPages } from "./routes/login-pages.js";
 import { pageRoutes } from "./routes/pages.js";
@@ -61,7 +63,10 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     folderRoutes(app, deps);
     spaceRoutes(app, deps);
     commentRoutes(app, deps);
-    eventRoutes(app, deps);
+    // One outbox poller wakes every waiting stream and watch (§15.2).
+    const tail = new OutboxTail(deps.db, deps.config.events?.pollMs ?? 250);
+    eventRoutes(app, deps, tail);
+    handoffRoutes(app, deps, tail);
     pageRoutes(app, deps);
     versionRoutes(app, deps);
     grantRoutes(app, deps);

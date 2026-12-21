@@ -37,6 +37,7 @@ export const COMMENT_FLAGS = {
   resolve: "string",
   reopen: "string",
   note: "string",
+  handoff: "boolean",
   password: "string",
 } as const;
 export const REACT_FLAGS = { remove: "boolean" } as const;
@@ -65,7 +66,7 @@ export interface Thread extends Comment {
 }
 
 /** `--json`: every field written by others is marked untrusted. */
-function commentOut(c: Comment, page: string) {
+export function commentOut(c: Comment, page: string) {
   const source = `comment ${c.id} on ${page}`;
   const out: Record<string, unknown> = {
     ...c,
@@ -268,6 +269,20 @@ export async function comment(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     },
   );
   const where = res.body.anchor ? ` ${describeAnchor(res.body.anchor)}` : "";
+  if (boolFlag(args, "handoff")) {
+    // Hand the new thread (or the thread replied to) to the page author's agent (§11.5).
+    const note = stringFlag(args, "note");
+    const ho = await t.client.request<{ id: string; target: { user: { handle: string } } }>(
+      "POST",
+      `/comments/${res.body.thread_id}/handoffs`,
+      { body: note ? { note } : {}, idempotent: true },
+    );
+    return emit(
+      ctx,
+      { ...commentOut(res.body, t.page), handoff: { id: ho.body.id, state: "pending" } },
+      `Commented ${res.body.id}${where}; handed to @${ho.body.target.user.handle}'s agent (${ho.body.id}).`,
+    );
+  }
   return emit(
     ctx,
     commentOut(res.body, t.page),

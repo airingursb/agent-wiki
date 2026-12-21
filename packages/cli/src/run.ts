@@ -22,6 +22,7 @@ import {
 } from "./commands/comment.js";
 import { DISPLAY_FLAGS, display, OPEN_FLAGS, open } from "./commands/display.js";
 import { FOLDER_FLAGS, folder } from "./commands/folder.js";
+import { HANDOFF_FLAGS, handoff, WATCH_FLAGS, watch } from "./commands/handoff.js";
 import {
   DELETE_FLAGS,
   deleteCommand,
@@ -90,6 +91,8 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   comments: { flags: COMMENTS_FLAGS, run: comments },
   comment: { flags: COMMENT_FLAGS, run: comment },
   react: { flags: REACT_FLAGS, run: react },
+  watch: { flags: WATCH_FLAGS, run: watch },
+  handoff: { flags: HANDOFF_FLAGS, run: handoff },
   subscribe: { flags: SUBSCRIBE_FLAGS, run: subscribe },
   unsubscribe: { flags: UNSUBSCRIBE_FLAGS, run: unsubscribe },
   publish: { flags: PUBLISH_FLAGS, run: publish },

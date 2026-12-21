@@ -110,7 +110,8 @@ export function selectPageEvents(
 
 /**
  * Events relevant to `userId`: about pages they own or follow, threads they
- * started or replied in, or naming them in `mentions`; never their own.
+ * started or replied in, naming them in `mentions`, or about a handoff that
+ * targets them or that they asked for; never their own.
  */
 export function selectMyEvents(
   ctx: Ctx,
@@ -127,7 +128,12 @@ export function selectMyEvents(
         [...data.values()].flatMap((d) => (typeof d.thread === "string" ? [d.thread] : [])),
       ),
     ];
-    const [owned, followed, joined] = await Promise.all([
+    const handoffIds = [
+      ...new Set(
+        [...data.values()].flatMap((d) => (typeof d.handoff === "string" ? [d.handoff] : [])),
+      ),
+    ];
+    const [owned, followed, joined, requested] = await Promise.all([
       pageIds.length === 0
         ? []
         : ctx.q
@@ -153,7 +159,16 @@ export function selectMyEvents(
             .where("thread_id", "in", threadIds)
             .where("author_id", "=", userId)
             .execute(),
+      handoffIds.length === 0
+        ? []
+        : ctx.q
+            .selectFrom("handoffs")
+            .select("id")
+            .where("id", "in", handoffIds)
+            .where("requested_by", "=", userId)
+            .execute(),
     ]);
+    const asked = new Set(requested.map((r) => r.id));
     const mine = new Set([...owned.map((r) => r.id), ...followed.map((r) => r.page_id)]);
     const threads = new Set(joined.map((r) => r.thread_id));
     return (row) => {
@@ -161,6 +176,8 @@ export function selectMyEvents(
       if (!d) return false; // my own, or not about a page
       if (mine.has(row.page_id as string)) return true;
       if (typeof d.thread === "string" && threads.has(d.thread)) return true;
+      if (d.target === userId) return true;
+      if (typeof d.handoff === "string" && asked.has(d.handoff)) return true;
       return Array.isArray(d.mentions) && d.mentions.includes(userId);
     };
   });

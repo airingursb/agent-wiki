@@ -14,6 +14,8 @@ export const EVENT_TYPES = [
   "thread.reopened",
   "reaction.added",
   "reaction.removed",
+  "handoff.created",
+  "handoff.updated",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 

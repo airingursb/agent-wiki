@@ -27,6 +27,7 @@ import { requireUser } from "../http/auth.js";
 import { encodeCursor, jsonBody, pageQuery } from "../http/body.js";
 import { commentJson, commentsJson } from "../http/comment-json.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
+import { handoffsJson } from "../http/handoff-json.js";
 import { idempotentWrite } from "../http/idempotent.js";
 import { displayOf } from "../http/page-json.js";
 import {
@@ -49,6 +50,7 @@ import {
   setThreadState,
 } from "../store/comments.js";
 import type { Ctx } from "../store/context.js";
+import { latestHandoffs } from "../store/handoffs.js";
 import { readCtx, transaction } from "../store/tx.js";
 import { rawJson } from "./pages.js";
 
@@ -148,9 +150,21 @@ export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       shown.flatMap((t) => [t.root, ...t.replies]),
       viewer(c),
     );
+    const handoffs = await latestHandoffs(
+      ctx,
+      shown.map((t) => t.root.id),
+    );
+    const handoffJson = await handoffsJson(ctx, [...handoffs.values()]);
     const last = shown[shown.length - 1]?.root;
     return c.json({
-      items: shown.map((t) => ({ ...toJson(t.root), replies: t.replies.map(toJson) })),
+      items: shown.map((t) => {
+        const h = handoffs.get(t.root.id);
+        return {
+          ...toJson(t.root),
+          replies: t.replies.map(toJson),
+          handoff: h ? handoffJson(h) : null,
+        };
+      }),
       next_cursor:
         threads.length > limit && last ? encodeCursor({ c: last.created_at, i: last.id }) : null,
     });

@@ -108,8 +108,9 @@ The binary is `awiki`. Conventions that hold for every command:
 | `awiki comments <page>` | Read all threads, including element and image anchors rendered as plain language. `--open --images <dir>` |
 | `awiki comment <page> --body "…"` | Comment. `--quote <text>` anchors to a passage, `--element <anchor>` to an element, `--parent <id>` replies. |
 | `awiki comment <page> --resolve <id>` / `--reopen` / `--delete` | Manage threads. |
-| `awiki watch` | Block until a comment is handed off to this agent session; prints one JSON line per handoff. `--timeout --page` |
-| `awiki handoff working\|done\|failed <id>` | Report progress on a handoff. |
+| `awiki watch` | Wait for comment threads handed to you, claim each one and print it (thread included, marked untrusted) with the commands to run next; exit 8 when nothing arrived. The session that published the page claims first. `--once --timeout --page` |
+| `awiki handoff <cm_>` / `awiki comment <page> --body … --handoff` | Hand a thread to the page author's agent (needs edit access). |
+| `awiki handoff ls\|show\|claim\|working\|done\|failed` | List handoffs for you (`--role requested` for yours), and report progress: `working` keeps the 10-minute claim, `done --version N` replies "Fixed in vN" and resolves the thread. |
 | `awiki review <page\|file.html>` | Start a local review server: open the page in a browser, write notes, and the agent that started it receives them live; the page reloads after each fix. |
 | `awiki subscribe <page>` / `awiki unsubscribe <page>` | Follow a page you don't own: its new versions, comments and reactions reach your event stream (`GET /api/v1/events`). |
 
