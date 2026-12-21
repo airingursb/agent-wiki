@@ -7,6 +7,9 @@
  * - `canRead` / `canEdit` / `canManage`: the same decisions as booleans.
  * - `commentDenial` / `canComment`: commenting, replying and reacting (§11.1).
  * - `canCreateIn`: creating pages in a space.
+ * - `handoffDenial` / `handoffClaimDenial`: handing a thread to an agent, and
+ *   claiming or updating that handoff (§11.5). Its states and timing are in
+ *   `handoffs.ts`.
  * - The SQL form for lists and search, and the loader that builds `PageAccess`
  *   rows, live in `permissions-sql.ts`; a property test proves they agree with
  *   these functions (D5). Never write permission logic anywhere else.
@@ -89,8 +92,8 @@ export type Denial =
   | {
       code: "forbidden";
       /** What is missing: a permission, or (with reason "scope") the token scope to add. */
-      need: "read" | "edit" | "manage" | TokenScope;
-      reason?: "password_required" | "scope" | "comments_off";
+      need: "read" | "edit" | "manage" | "handoff" | TokenScope;
+      reason?: "password_required" | "scope" | "comments_off" | "not_target";
     };
 
 const NOT_FOUND: Denial = { code: "not_found" };
@@ -282,6 +285,48 @@ export function canSeeInTrash(actor: Actor, page: PageAccess): boolean {
     hasScope(actor, "read") &&
     baseManage(actor, page)
   );
+}
+
+/**
+ * Why `actor` may not hand a thread on `page` to its author's agent (§11.5), or
+ * null. Page editors only, so readers cannot drive someone's agent. Tokens need
+ * the `comment` scope, not `write`: a handoff adds to the conversation and
+ * leaves the page alone (D36).
+ */
+export function handoffDenial(actor: Actor, page: PageAccess): Denial | null {
+  const read = readDenial(actor, page);
+  if (read) return read;
+  if (!baseEdit(actor, page)) return { code: "forbidden", need: "edit" };
+  if (!hasScope(actor, "comment")) return missingScope("comment");
+  return null;
+}
+
+/**
+ * Why `actor` may not claim, or report progress on, a handoff for `page` that
+ * targets `targetUserId` (§11.5, D21, D36), or null. Only the target user, while
+ * they can still read the page; tokens need the `comment` scope. Which session
+ * claims first and who holds a claim are state rules in `handoffs.ts`.
+ */
+export function handoffClaimDenial(
+  actor: Actor,
+  page: PageAccess,
+  targetUserId: string,
+): Denial | null {
+  const read = readDenial(actor, page);
+  if (read) return read;
+  if (actor.kind === "anonymous" || actor.userId !== targetUserId) {
+    return { code: "forbidden", need: "handoff", reason: "not_target" };
+  }
+  if (!hasScope(actor, "comment")) return missingScope("comment");
+  return null;
+}
+
+export function canHandOff(actor: Actor, page: PageAccess): boolean {
+  return handoffDenial(actor, page) === null;
+}
+
+export function canClaimHandoff(actor: Actor, page: PageAccess, targetUserId: string): boolean {
+  return handoffClaimDenial(actor, page, targetUserId) === null;
 }
 
 export interface SpaceAccess {

@@ -10,6 +10,7 @@ export const DEFAULT_PORT = 7420;
 export * from "./anchors.js";
 export * from "./diff/index.js";
 export * from "./errors.js";
+export * from "./handoffs.js";
 export * from "./ids.js";
 export * from "./permissions.js";
 export * from "./permissions-sql.js";

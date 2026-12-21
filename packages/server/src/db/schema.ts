@@ -234,6 +234,26 @@ export interface SubscriptionsTable {
   created_at: number;
 }
 
+/** A thread handed to an agent (0010, §11.5, D21). Read state with core `effectiveState`. */
+export interface HandoffsTable {
+  id: string;
+  page_id: string;
+  thread_id: string;
+  requested_by: string;
+  target_user_id: string;
+  target_session: string | null;
+  state: "pending" | "claimed" | "working" | "done" | "failed" | "expired";
+  note: string | null;
+  agent_note: string | null;
+  claimed_by_token: string | null;
+  claimed_session: string | null;
+  lease_until: number | null;
+  result_version_id: string | null;
+  created_at: number;
+  updated_at: number;
+  expires_at: number;
+}
+
 export interface IdempotencyKeysTable {
   actor_id: string;
   key: string;
@@ -265,6 +285,7 @@ export interface Database {
   comments: CommentsTable;
   reactions: ReactionsTable;
   subscriptions: SubscriptionsTable;
+  handoffs: HandoffsTable;
   events: EventsTable;
   jobs: JobsTable;
   idempotency_keys: IdempotencyKeysTable;
@@ -411,6 +432,24 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
   ],
   reactions: ["comment_id", "user_id", "name", "created_at"],
   subscriptions: ["user_id", "page_id", "created_at"],
+  handoffs: [
+    "id",
+    "page_id",
+    "thread_id",
+    "requested_by",
+    "target_user_id",
+    "target_session",
+    "state",
+    "note",
+    "agent_note",
+    "claimed_by_token",
+    "claimed_session",
+    "lease_until",
+    "result_version_id",
+    "created_at",
+    "updated_at",
+    "expires_at",
+  ],
   events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],
   jobs: [
     "id",

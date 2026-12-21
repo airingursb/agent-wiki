@@ -129,6 +129,15 @@ describe("route contract", () => {
     "GET /pages/{page_id}/subscription",
     "PUT /pages/{page_id}/subscription",
     "DELETE /pages/{page_id}/subscription",
+    // v0.2 handoffs contract (D21)
+    "POST /comments/{comment_id}/handoffs",
+    "GET /handoffs",
+    "POST /handoffs/watch",
+    "GET /handoffs/{handoff_id}",
+    "POST /handoffs/{handoff_id}/claim",
+    "POST /handoffs/{handoff_id}/working",
+    "POST /handoffs/{handoff_id}/done",
+    "POST /handoffs/{handoff_id}/failed",
   ].sort();
 
   it("has exactly the agreed routes", () => {

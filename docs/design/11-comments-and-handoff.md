@@ -68,20 +68,27 @@ stateDiagram-v2
   [*] --> pending: reader clicks "Hand to author's agent"<br/>or awiki comment --handoff
   pending --> claimed: awiki watch picks it up
   claimed --> working: awiki handoff working
+  working --> working: awiki handoff working (renews the claim)
+  claimed --> done: awiki handoff done --version N
   working --> done: awiki handoff done --version N
+  claimed --> failed: awiki handoff failed --note …
   working --> failed: awiki handoff failed --note …
-  claimed --> pending: claim expires (10 min) without progress
-  pending --> expired: 7 days without a claim
+  claimed --> pending: claim lapses (10 min without working)
+  working --> pending: claim lapses (10 min without working)
+  pending --> expired: 7 days after it was made
   done --> [*]
   failed --> [*]
   expired --> [*]
 ```
 
-- **Who may create**: page editors (`canEdit`), so random readers cannot drive someone's agent.
+- **Routes** (`api/openapi.yaml`, tag `handoffs`): `POST /comments/:id/handoffs` creates one (a reply id hands off its thread); `GET /handoffs` lists mine; `GET /handoffs/:id`; `POST /handoffs/watch` waits and claims (§11.6); `POST /handoffs/:id/{claim,working,done,failed}`. Threads carry their latest handoff as `handoff`.
+- **Who may create**: page editors (`handoffDenial` in `core/permissions.ts`), so random readers cannot drive someone's agent. Tokens need the `comment` scope, not `write` (D36). One unfinished handoff per thread (`409 handoff_open`); a resolved thread must be reopened first (`409 thread_resolved`).
 - **Target**: the author of the live version (usually the page owner) as `target_user_id`, and `target_session` = `provenance.agent.session` of that version if present.
-- **Who may claim**: a token belonging to the target user. If `target_session` is set, `awiki watch` from that session gets it first; after 2 minutes unclaimed, any `watch` of the target user may claim it (D21).
-- **Done**: `--version N` links the fixing version; the thread gets an automatic reply "Fixed in v5" and is resolved unless `--keep-open`.
-- Every state change is an event (§15.1), so the browser shows progress live ("Agent is working on this…").
+- **Who may claim**: the target user (`handoffClaimDenial`); tokens need `comment`. If `target_session` is set, only a watcher from that session may claim for the first 2 minutes (`409 handoff_reserved` with `until`); after that, any watcher of the target user (D21). Two watchers never get the same handoff: the claim is one conditional `UPDATE`.
+- **Holding a claim**: a claim lasts 10 minutes and every `working` renews it, so a long fix keeps calling `working`. Only the claim's holder (the same token) may report progress (`409 handoff_claimed_elsewhere`). A lapsed claim reads as `pending` again and another watcher may take it.
+- **Expiry is computed when read** (`effectiveState` in `core/handoffs.ts`, D36): no job rewrites rows. A handoff unfinished 7 days after it was made reads as `expired`.
+- **Done**: `--version N` links a version already published (the route publishes nothing); the holder replies on the thread "Fixed in v5" (plus the note) and resolves it unless `--keep-open`. **Failed** needs a note and leaves the thread open.
+- Every stored state change is an event (`handoff.created`, `handoff.updated`, §15.1), so the browser shows progress live ("Agent is working on this…"). Lapses and expiry, being computed, write no event.
 
 ## 11.6 `awiki watch`
 
@@ -90,7 +97,7 @@ $ awiki watch --json
 {"handoff":{"id":"ho_…","page":"pg_…","thread":{…untrusted…},"state":"claimed"},"next":["awiki handoff working ho_…"]}
 ```
 
-- Long-polls `GET /handoffs:watch` (≤ 25 s per request, re-polls until `--timeout` total, default 25 s so it fits agent tool-call limits); exit 8 when nothing arrived.
+- Long-polls `POST /handoffs/watch` (≤ 25 s per request, re-polls until `--timeout` total, default 25 s so it fits agent tool-call limits); exit 8 when nothing arrived. It sends the agent session (`AWIKI_AGENT_SESSION` or the agent's own variable, §17.4), which is what the first-claim rule matches. POST, not GET, because it claims.
 - `--once` returns after the first handoff; without it, prints one JSON line per handoff until timeout.
 - Claims atomically: two watchers never get the same handoff.
 - Agent skills (§17.2) teach the loop: watch → working → fix → publish → done.

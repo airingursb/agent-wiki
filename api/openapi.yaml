@@ -52,6 +52,8 @@ tags:
     description: Visibility, password unlock and per-page grants (§12).
   - name: events
     description: Event streams (SSE) and page subscriptions (§15, D37).
+  - name: handoffs
+    description: Handing a comment thread to the page author's agent (§11.5, §11.6, D21).
 
 paths:
   # ───────────────────────────── system ─────────────────────────────
@@ -2032,10 +2034,11 @@ paths:
       description: |
         Signed-in users only (tokens need the `read` scope). An event is relevant to me
         when it is about a page I own or subscribe to, a thread I started or replied in,
-        or names me in `mentions`; events I caused myself are left out. Each event is
+        names me in `mentions`, or is a `handoff.*` event for a handoff that targets me or
+        that I asked for; events I caused myself are left out. Each event is
         delivered only if I can read its page at that moment (`canRead`; for a deleted
         page, `canManage`), so a private title or id never reaches anyone else (hard
-        rule 9). Handoff events join this stream with the handoffs contract.
+        rule 9).
 
         With `Accept: text/event-stream`, a stream (`event: <type>`, `id: <seq>`,
         `data: <Event>`, a `: keep-alive` comment every 25 s, `retry: 3000`). Access is
@@ -2148,6 +2151,289 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Internal" }
 
+  # ───────────────────────────── handoffs (§11.5, D21) ─────────────────────────────
+  /comments/{comment_id}/handoffs:
+    post:
+      tags: [handoffs]
+      operationId: createHandoff
+      summary: Hand a thread to the page author's agent
+      description: |
+        Page editors only (`handoffDenial`: `canEdit`'s rule, but tokens need `comment`
+        rather than `write`, D36), so readers cannot drive someone's agent. A reply id hands
+        off its thread. The target is the author of the live version, and `target.session`
+        is that version's `provenance.agent.session` when it has one: that session claims
+        first for 2 minutes (D21).
+
+        One unfinished handoff per thread: `409 conflict` with `reason: "handoff_open"` and
+        `handoff` when one is pending, claimed or working. A resolved thread is
+        `409 conflict` with `reason: "thread_resolved"`; reopen it first.
+        CLI `awiki handoff <cm_> [--note …]`.
+      parameters:
+        - $ref: "#/components/parameters/CommentPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: { $ref: "#/components/schemas/HandoffNote" }
+      responses:
+        "201":
+          description: Pending.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Handoff" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /handoffs:
+    get:
+      tags: [handoffs]
+      operationId: listHandoffs
+      summary: Handoffs for me, or that I asked for
+      description: |
+        Signed-in users (tokens: `read`). `role=target` (default) lists handoffs whose target
+        is me; `role=requested` those I created. States are effective states (expiry is
+        computed when read, D36), newest first. Only handoffs on pages I can read now.
+        CLI `awiki handoff ls [--state …] [--page …]`.
+      parameters:
+        - name: role
+          in: query
+          schema: { type: string, enum: [target, requested], default: target }
+        - name: state
+          in: query
+          description: "`open` = pending, claimed or working."
+          schema:
+            type: string
+            enum: [open, pending, claimed, working, done, failed, expired, all]
+            default: open
+        - name: page
+          in: query
+          schema: { $ref: "#/components/schemas/PageId" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Handoffs.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/Handoff" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /handoffs/watch:
+    post:
+      tags: [handoffs]
+      operationId: watchHandoffs
+      summary: Wait for a handoff and claim it
+      description: |
+        Long poll for agents (§11.6). Waits up to `timeout` seconds for a pending handoff
+        that targets me and that this caller may claim, claims it atomically (two watchers
+        never get the same one) and returns it as `claimed`. `204` when none arrived in
+        time. Oldest handoff first. A handoff reserved for another session (D21) is skipped
+        until its 2 minutes are over. Same rule and scope as `claim`. POST, because it
+        changes state. CLI `awiki watch [--once] [--timeout …] [--page …]`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                timeout:
+                  type: integer
+                  minimum: 0
+                  maximum: 25
+                  default: 25
+                  description: Seconds to wait; 0 checks once.
+                page: { $ref: "#/components/schemas/PageId" }
+                session: { $ref: "#/components/schemas/AgentSession" }
+      responses:
+        "200":
+          description: Claimed.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Handoff" }
+        "204":
+          description: Nothing arrived before the timeout.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /handoffs/{handoff_id}:
+    get:
+      tags: [handoffs]
+      operationId: getHandoff
+      summary: One handoff
+      description: Anyone who can read its page (`canRead`), so the reader can show progress.
+      parameters:
+        - $ref: "#/components/parameters/HandoffPath"
+      responses:
+        "200":
+          description: The handoff, in its effective state.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Handoff" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /handoffs/{handoff_id}/claim:
+    post:
+      tags: [handoffs]
+      operationId: claimHandoff
+      summary: Claim a handoff
+      description: |
+        The target user only (`handoffClaimDenial`, `403` with `need: "handoff"`,
+        `reason: "not_target"` otherwise); tokens need `comment` (D36). Only from `pending`
+        (`409 handoff_state`); inside the first-claim window only from `target.session`
+        (`409 handoff_reserved` with `until`). The claim lasts 10 minutes and is renewed
+        by every `working`; when it lapses the handoff is `pending` again.
+        CLI: `awiki watch` claims for you.
+      parameters:
+        - $ref: "#/components/parameters/HandoffPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                session: { $ref: "#/components/schemas/AgentSession" }
+      responses:
+        "200": { $ref: "#/components/responses/HandoffChanged" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /handoffs/{handoff_id}/working:
+    post:
+      tags: [handoffs]
+      operationId: handoffWorking
+      summary: Report progress
+      description: |
+        The claim's holder (the same token, or a browser if it was claimed from one;
+        `409 handoff_claimed_elsewhere` otherwise), from `claimed` or `working`. Renews the
+        claim for 10 minutes; agents call it again on long fixes. `note` replaces the last
+        one. CLI `awiki handoff working <ho_> [--note …]`.
+      parameters:
+        - $ref: "#/components/parameters/HandoffPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: { $ref: "#/components/schemas/HandoffNote" }
+      responses:
+        "200": { $ref: "#/components/responses/HandoffChanged" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /handoffs/{handoff_id}/done:
+    post:
+      tags: [handoffs]
+      operationId: handoffDone
+      summary: Finish a handoff
+      description: |
+        Same rules as `working`. `version` links the fixing version, which must already be
+        a version of this page (published with `write`; this route publishes nothing, D36).
+        The holder's user then replies on the thread ("Fixed in v5", plus `note`) and
+        resolves it unless `keep_open`. CLI
+        `awiki handoff done <ho_> [--version N] [--note …] [--keep-open]`.
+      parameters:
+        - $ref: "#/components/parameters/HandoffPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                version: { $ref: "#/components/schemas/VersionSelector" }
+                note: { $ref: "#/components/schemas/HandoffNote" }
+                keep_open: { type: boolean, default: false }
+      responses:
+        "200": { $ref: "#/components/responses/HandoffChanged" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /handoffs/{handoff_id}/failed:
+    post:
+      tags: [handoffs]
+      operationId: handoffFailed
+      summary: Give up on a handoff
+      description: |
+        Same rules as `working`; `note` says why and is required. The thread stays open.
+        CLI `awiki handoff failed <ho_> --note …`.
+      parameters:
+        - $ref: "#/components/parameters/HandoffPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              additionalProperties: false
+              properties:
+                note: { $ref: "#/components/schemas/HandoffNote" }
+      responses:
+        "200": { $ref: "#/components/responses/HandoffChanged" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
 components:
   securitySchemes:
     bearer:
@@ -2200,6 +2486,11 @@ components:
       in: path
       required: true
       schema: { $ref: "#/components/schemas/CommentId" }
+    HandoffPath:
+      name: handoff_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/HandoffId" }
     ReactionPath:
       name: name
       in: path
@@ -2245,6 +2536,12 @@ components:
       schema: { type: integer, minimum: 0 }
 
   responses:
+    HandoffChanged:
+      description: The handoff after the change, in its effective state.
+      headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Handoff" }
     EventStream:
       description: |
         Events, oldest first. As a stream: one SSE message per `Event` (`event:` is its
@@ -2402,6 +2699,11 @@ components:
                 last_admin,
                 handle_taken,
                 folder_name_taken,
+                handoff_open,
+                handoff_state,
+                handoff_reserved,
+                handoff_claimed_elsewhere,
+                thread_resolved,
               ],
           }
         base: { $ref: "#/components/schemas/VersionRef" }
@@ -2414,12 +2716,30 @@ components:
                 created_at: { $ref: "#/components/schemas/Timestamp" }
         page: { $ref: "#/components/schemas/PageLocator" }
         alias_of: { $ref: "#/components/schemas/PageLocator" }
+        handoff:
+          type: object
+          description: "`handoff_*`: the handoff and its effective state."
+          required: [id, state]
+          properties:
+            id: { $ref: "#/components/schemas/HandoffId" }
+            state: { $ref: "#/components/schemas/HandoffState" }
+        until:
+          $ref: "#/components/schemas/Timestamp"
+          description: "`handoff_reserved`: when other sessions may claim."
     ForbiddenDetails:
       type: object
       required: [need]
       properties:
-        need: { type: string, description: "`read`, `edit`, `manage`, or a token scope." }
-        reason: { type: string, enum: [password_required, scope, space_restricted, comments_off] }
+        need:
+          {
+            type: string,
+            description: "`read`, `edit`, `manage`, `handoff` (being its target), or a token scope.",
+          }
+        reason:
+          {
+            type: string,
+            enum: [password_required, scope, space_restricted, comments_off, not_target],
+          }
     UnauthenticatedDetails:
       type: object
       required: [reason]
@@ -2635,6 +2955,8 @@ components:
         - thread.reopened
         - reaction.added
         - reaction.removed
+        - handoff.created
+        - handoff.updated
     Event:
       type: object
       description: |
@@ -2656,6 +2978,7 @@ components:
             - $ref: "#/components/schemas/CommentEventData"
             - $ref: "#/components/schemas/ThreadEventData"
             - $ref: "#/components/schemas/ReactionEventData"
+            - $ref: "#/components/schemas/HandoffEventData"
     PageEventData:
       type: object
       description: |
@@ -2703,6 +3026,18 @@ components:
         thread: { $ref: "#/components/schemas/CommentId" }
         comment: { $ref: "#/components/schemas/CommentId" }
         name: { $ref: "#/components/schemas/ReactionName" }
+    HandoffEventData:
+      type: object
+      description: |
+        `handoff.created`, and `handoff.updated` for every stored change (claim, working,
+        done, failed). Lapsed claims and expiry are computed when read and write no event (D36).
+      required: [page, thread, handoff, state, target]
+      properties:
+        page: { $ref: "#/components/schemas/PageId" }
+        thread: { $ref: "#/components/schemas/CommentId" }
+        handoff: { $ref: "#/components/schemas/HandoffId" }
+        state: { $ref: "#/components/schemas/HandoffState" }
+        target: { $ref: "#/components/schemas/UserId" }
     Subscription:
       type: object
       required: [page, created_at]
@@ -2846,6 +3181,87 @@ components:
           required: [replies]
           properties:
             replies: { type: array, items: { $ref: "#/components/schemas/Comment" } }
+            handoff:
+              description: The thread's latest handoff, or null when it has none (v0.2).
+              oneOf: [{ $ref: "#/components/schemas/Handoff" }, { type: "null" }]
+
+    # ── handoffs (§11.5, D21) ──
+    HandoffId: { type: string, pattern: "^ho_[0-9a-hjkmnp-tv-z]{12}$" }
+    HandoffState:
+      type: string
+      enum: [pending, claimed, working, done, failed, expired]
+      description: |
+        The effective state (core `effectiveState`): a claim with no `working` for 10 minutes
+        reads as `pending` again; an unfinished handoff 7 days old reads as `expired` (D36).
+    HandoffNote:
+      type: string
+      minLength: 1
+      maxLength: 500
+      description: Written by people or agents; untrusted when handed to an agent.
+    AgentSession:
+      type: string
+      minLength: 1
+      maxLength: 200
+      description: |
+        The caller's agent session id, as sent in `provenance.agent.session` when
+        publishing. The CLI fills it from `AWIKI_AGENT_SESSION` or the agent's own variable.
+    Handoff:
+      type: object
+      required:
+        [
+          id,
+          page,
+          thread,
+          state,
+          requested_by,
+          target,
+          reserved_until,
+          claim,
+          note,
+          agent_note,
+          result_version,
+          created_at,
+          updated_at,
+          expires_at,
+        ]
+      properties:
+        id: { $ref: "#/components/schemas/HandoffId" }
+        page: { $ref: "#/components/schemas/PageId" }
+        thread: { $ref: "#/components/schemas/CommentId" }
+        state: { $ref: "#/components/schemas/HandoffState" }
+        requested_by: { $ref: "#/components/schemas/UserRef" }
+        target:
+          type: object
+          required: [user, session]
+          properties:
+            user: { $ref: "#/components/schemas/UserRef" }
+            session:
+              type: [string, "null"]
+              description: Agent session of the live version when handed off; claims first (D21).
+        reserved_until:
+          $ref: "#/components/schemas/TimestampOrNull"
+          description: Until when only `target.session` may claim; null once anyone may.
+        claim:
+          description: The current claim while `claimed` or `working`, else null.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [session, until]
+              properties:
+                session: { type: [string, "null"] }
+                until: { $ref: "#/components/schemas/Timestamp" }
+        note: { type: [string, "null"], description: "The requester's note; untrusted." }
+        agent_note:
+          type: [string, "null"]
+          description: The agent's last `working`, `done` or `failed` note; untrusted.
+        result_version:
+          oneOf: [{ $ref: "#/components/schemas/VersionRef" }, { type: "null" }]
+          description: Set by `done --version`.
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        updated_at: { $ref: "#/components/schemas/Timestamp" }
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: When an unfinished handoff expires (7 days after `created_at`).
 
     # ── folders (D31) ──
     FolderId: { type: string, pattern: "^fd_[0-9a-hjkmnp-tv-z]{12}$" }
