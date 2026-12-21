@@ -116,4 +116,4 @@ Permission is evaluated on every API call; no permission cache in v0.x (D20).
 
 ## 8.8 Live updates
 
-The shell subscribes to `GET /api/v1/pages/:id/events` (SSE, §15.2). On `page.published` it shows "v5 is available" and reloads the iframe in place, keeping scroll position by nearest heading; on `comment.*` it refreshes threads.
+The shell subscribes to `GET /api/v1/pages/:id/events` (SSE, §15.2). On `page.published` it shows "v5 is available", takes a new content pass for the live version (`POST /pages/:id/passes`), swaps the iframe to it in place and scrolls back to the heading the reader was at; the top bar's version, title and author follow, and a "Now showing v5" note fades after a few seconds. A reader on a pinned version (`/p/pg_…@3`) only gets the note, with a link to the live version. On `comment.*`, `thread.*`, `reaction.*` and `handoff.*` it refreshes the threads (one refresh per burst). When the stream ends (`page.deleted`, or `stream.closed` after access is lost) it says so and stops. All of this is driven by our server's stream, never by the page (D11).

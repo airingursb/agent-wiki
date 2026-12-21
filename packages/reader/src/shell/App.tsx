@@ -1,11 +1,30 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { activeHeading, showToc, tocItems } from "../display.js";
 import type { ShellInput } from "../input.js";
 import { acceptMessage, type Heading, type ShellMessage, shellMessage } from "../protocol.js";
+import { liveView } from "./api.js";
 import { CommentsPanel, SelectionButton } from "./Comments.js";
 import { Share } from "./Share.js";
 import { Toc } from "./Toc.js";
 import { useComments } from "./useComments.js";
+import { useLive } from "./useLive.js";
+
+/** What the live-update notice says (§8.8). */
+type Notice =
+  | { kind: "available"; number: number }
+  | { kind: "loading"; number: number }
+  | { kind: "updated"; number: number }
+  | { kind: "deleted" }
+  | { kind: "stopped" };
+
+/** `/p/pg_…@3`: the reader shows a pinned version, so a new one is offered, not swapped in. */
+function pinnedVersion(): boolean {
+  try {
+    return typeof location !== "undefined" && decodeURIComponent(location.pathname).includes("@");
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The iframe sandbox (design §8.3). Never add `allow-same-origin`: without it
@@ -36,24 +55,85 @@ export function App({ input }: { input: ShellInput }) {
     (msg: ShellMessage) => frame.current?.contentWindow?.postMessage(shellMessage(msg), "*"),
     [],
   );
-  const comments = useComments(input, send);
+  // The version on screen: the one the server rendered, until a newer one is swapped in (§8.8).
+  const [view, setView] = useState({
+    url: input.content_url,
+    version: input.version,
+    title: input.page.title,
+  });
+  const shown = useMemo<ShellInput>(
+    () => ({
+      ...input,
+      content_url: view.url,
+      version: view.version,
+      page: { ...input.page, title: view.title },
+    }),
+    [input, view],
+  );
+  const comments = useComments(shown, send);
   const onComment = useRef(comments.onBridge);
   onComment.current = comments.onBridge;
+  const headingsRef = useRef<Heading[]>([]);
+  const scrollRef = useRef(0);
+  /** After a swap, the heading to scroll back to once the new version reports its headings. */
+  const restoreTo = useRef<string | null>(null);
 
   // Layout effect: listen before the browser paints and the frame can load.
   useLayoutEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const msg = acceptMessage(event, frame.current?.contentWindow ?? null);
       if (!msg) return;
-      if (msg.type === "headings") setHeadings(msg.items);
-      else if (msg.type === "scroll") setScrollY(msg.y);
+      if (msg.type === "headings") {
+        headingsRef.current = msg.items;
+        setHeadings(msg.items);
+        const id = restoreTo.current;
+        if (id && msg.items.some((h) => h.id === id)) {
+          restoreTo.current = null;
+          send({ type: "scroll-to", id });
+        }
+      } else if (msg.type === "scroll") {
+        scrollRef.current = msg.y;
+        setScrollY(msg.y);
+      }
       onComment.current(msg);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [send]);
 
-  const { page, version, display } = input;
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const onNumber = useRef(view.version.number);
+  onNumber.current = view.version.number;
+  const pinned = useMemo(pinnedVersion, []);
+  useLive(input.page.id, {
+    published: async (v) => {
+      if (v.number <= onNumber.current) return;
+      if (pinned) {
+        setNotice({ kind: "available", number: v.number });
+        return;
+      }
+      setNotice({ kind: "loading", number: v.number });
+      try {
+        const next = await liveView(input.page.id);
+        if (next.version.number <= onNumber.current) return;
+        restoreTo.current = activeHeading(headingsRef.current, scrollRef.current);
+        const { title, ...version } = next.version;
+        setView({ url: next.url, version, title });
+        setNotice({ kind: "updated", number: version.number });
+      } catch {
+        setNotice({ kind: "available", number: v.number });
+      }
+    },
+    threads: () => void comments.refresh(),
+    closed: (reason) => setNotice({ kind: reason === "gone" ? "deleted" : "stopped" }),
+  });
+  useEffect(() => {
+    if (notice?.kind !== "updated") return;
+    const t = setTimeout(() => setNotice(null), 6_000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  const { page, version, display } = shown;
   const items = useMemo(() => tocItems(headings), [headings]);
   const active = activeHeading(headings, scrollY);
   const tocVisible = showToc(display, items.length);
@@ -144,7 +224,7 @@ export function App({ input }: { input: ShellInput }) {
         <iframe
           ref={frame}
           title={page.title}
-          src={input.content_url}
+          src={view.url}
           sandbox={SANDBOX}
           referrerpolicy="no-referrer"
           // Ask again once loaded, in case the first report raced our listener.
@@ -154,9 +234,43 @@ export function App({ input }: { input: ShellInput }) {
           }}
         />
       </main>
-      {comments.enabled && comments.open && <CommentsPanel s={comments} input={input} />}
+      {notice && <LiveNotice notice={notice} pageId={page.id} dismiss={() => setNotice(null)} />}
+      {comments.enabled && comments.open && <CommentsPanel s={comments} input={shown} />}
       {comments.enabled && input.viewer.can_comment && (
         <SelectionButton s={comments} frame={frame.current} />
+      )}
+    </div>
+  );
+}
+
+function LiveNotice({
+  notice,
+  pageId,
+  dismiss,
+}: {
+  notice: Notice;
+  pageId: string;
+  dismiss: () => void;
+}) {
+  const text =
+    notice.kind === "loading"
+      ? `v${notice.number} is available. Loading it…`
+      : notice.kind === "updated"
+        ? `Now showing v${notice.number}.`
+        : notice.kind === "available"
+          ? `v${notice.number} is available.`
+          : notice.kind === "deleted"
+            ? "This page was deleted."
+            : "Live updates stopped. Reload to see changes.";
+  return (
+    <div class={`awiki-live ${notice.kind}`} role="status">
+      <span>{text}</span>
+      {notice.kind === "available" && <a href={`/p/${encodeURIComponent(pageId)}`}>Open it</a>}
+      {notice.kind !== "loading" && (
+        <button type="button" class="awiki-live-close" onClick={dismiss} title="Dismiss">
+          <span aria-hidden="true">×</span>
+          <span class="awiki-sr">Dismiss</span>
+        </button>
       )}
     </div>
   );
