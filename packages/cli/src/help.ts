@@ -1,4 +1,5 @@
 import { VERSION } from "@awiki/core";
+import { HANDOFF_HELP } from "./help-handoff.js";
 import { MANAGE_HELP } from "./help-manage.js";
 import { READ_HELP } from "./help-read.js";
 
@@ -20,6 +21,8 @@ Commands:
   comments <page>    Read a page's comment threads
   comment <page>     Comment, reply, edit, resolve, reopen or delete
   react <cm_> <name> React to a comment (+1, heart, eyes, …)
+  handoff <cm_>      Hand a thread to the page author's agent; ls, done, …
+  watch              Wait for threads handed to you and claim them
   subscribe <page>   Follow a page's events (unsubscribe <page> stops)
   publish <file>     Publish a page, or a new version of a bound file
   pull <page>        Bring a local file up to the live version (merges local edits)
@@ -81,6 +84,7 @@ Examples:
 `,
   ...READ_HELP,
   ...MANAGE_HELP,
+  ...HANDOFF_HELP,
   login: `Usage: awiki login <url> [--token <token>] [--scopes <list>] [--no-browser]
 
 Signs in and makes <url> the default server.
@@ -195,6 +199,7 @@ Examples:
 `,
   comment: `Usage: awiki comment <page> --body <text> [--quote <text> | --element <css>] [--version <n>]
        awiki comment <page> --body <text> --parent <cm_…>
+       awiki comment <page> --body <text> --handoff [--note <text>]
        awiki comment edit <cm_…> --body <text>
        awiki comment --resolve <cm_…> [--note <text>]
        awiki comment --reopen <cm_…>
@@ -208,7 +213,10 @@ selector whose last part starts with a tag name). Bodies are Markdown, up to
   --parent <cm_…>   Reply in that comment's thread
   --version <n>     The version you are commenting on (default: the live one,
                     or the version in <page>@n)
-  --note <text>     With --resolve: what was done, e.g. "Fixed in v5"
+  --note <text>     With --resolve: what was done, e.g. "Fixed in v5";
+                    with --handoff: context for the agent
+  --handoff         Also hand the thread to the page author's agent
+                    (needs edit access; see awiki help handoff)
 
 Resolve and reopen work for the thread's author and the page's editors.
 Delete works for the author and the page's managers; replies keep their place.

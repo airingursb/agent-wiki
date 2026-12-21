@@ -12,7 +12,7 @@ import { type Actor, API_PREFIX, AwikiError, isId, readDenial } from "@awiki/cor
 import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { type Selected, selectMyEvents, selectPageEvents } from "../events/select.js";
-import { latestSeq, OutboxTail } from "../events/tail.js";
+import { latestSeq, type OutboxTail } from "../events/tail.js";
 import { parseAfter, parseTypes } from "../events/types.js";
 import { requireScope, requireUser } from "../http/auth.js";
 import { pageQuery } from "../http/body.js";
@@ -24,13 +24,12 @@ import { readCtx, transaction } from "../store/tx.js";
 
 type CloseReason = "forbidden" | "not_found" | "gone";
 
-export function eventRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
+export function eventRoutes(app: Hono<AppEnv>, deps: AppDeps, tail: OutboxTail): void {
   const P = API_PREFIX;
   const read = () => readCtx(deps.db, deps.clock);
   const opts = deps.config.events ?? {};
   const recheckMs = opts.recheckMs ?? 60_000;
   const keepAliveMs = opts.keepAliveMs ?? 25_000;
-  const tail = new OutboxTail(deps.db, opts.pollMs ?? 250);
 
   /** Streams or pages through `select`, with `recheck` deciding whether to go on. */
   async function respond(

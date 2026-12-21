@@ -35,7 +35,7 @@ awiki
 ├─ comment <page> --body … [--quote …|--element …] [--parent cm_] [--resolve|--reopen|--delete cm_] [--note …] · comment edit <cm_> --body …   [0.1]  D32
 ├─ react <comment> <name> [--remove]                  [0.1]  D32; +1 -1 heart tada laugh confused eyes rocket check
 ├─ watch [--page <page>] [--timeout 25] [--once]      [0.2]  §11.6
-├─ handoff ls · handoff working|done|failed <ho_> [--note …] [--version N]         [0.2]
+├─ handoff <cm_> [--note …] · handoff ls [--role] [--state] [--page] · handoff show|claim <ho_> · handoff working|done|failed <ho_> [--note …] [--version N] [--keep-open] · comment … --handoff   [0.2]  §11.5
 ├─ review <page|file> [--port p] [--no-open] · review wait · review resolve <id…> · review status · review stop   [0.2]  §11.7
 ├─ subscribe <page> [--event …] · unsubscribe <page>  [0.2]
 ├─ display <page> [--header …] [--toc …] [--comments …] [--present …] [--meta …] [--reset]   [0.2]

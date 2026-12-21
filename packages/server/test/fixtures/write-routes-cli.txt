@@ -49,3 +49,9 @@ PUT /api/v1/spaces/:space/members/:user -> awiki space members <name> --add <use
 DELETE /api/v1/spaces/:space/members/:user -> awiki space members <name> --remove <user>
 PUT /api/v1/pages/:page_id/subscription -> awiki subscribe <page>
 DELETE /api/v1/pages/:page_id/subscription -> awiki unsubscribe <page>
+POST /api/v1/comments/:comment_id/handoffs -> awiki handoff <cm_> (or awiki comment <page> --body … --handoff)
+POST /api/v1/handoffs/watch -> awiki watch
+POST /api/v1/handoffs/:handoff_id/claim -> awiki handoff claim <ho_>
+POST /api/v1/handoffs/:handoff_id/working -> awiki handoff working <ho_>
+POST /api/v1/handoffs/:handoff_id/done -> awiki handoff done <ho_>
+POST /api/v1/handoffs/:handoff_id/failed -> awiki handoff failed <ho_>

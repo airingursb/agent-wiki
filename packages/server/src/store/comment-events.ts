@@ -1,9 +1,9 @@
-import type { CommentsTable } from "../db/schema.js";
+import type { CommentsTable, HandoffsTable } from "../db/schema.js";
 import type { Ctx } from "./context.js";
 import { appendEvent } from "./events.js";
 
 /**
- * Outbox events for comments, threads and reactions (§15.1, D37), written in
+ * Outbox events for comments, threads, reactions and handoffs (§15.1, D37), written in
  * the same transaction as the change. Payloads carry ids only: never the body.
  */
 
@@ -71,5 +71,27 @@ export async function reactionEvent(
     pageId: comment.page_id,
     actorId,
     payload: { page: comment.page_id, thread: comment.thread_id, comment: comment.id, name },
+  });
+}
+
+/** `handoff.*`: ids, the effective state after the change and the target; never notes (D21). */
+export async function handoffEvent(
+  ctx: Ctx,
+  type: "handoff.created" | "handoff.updated",
+  actorId: string,
+  row: HandoffsTable,
+  state: string,
+): Promise<void> {
+  await appendEvent(ctx, {
+    type,
+    pageId: row.page_id,
+    actorId,
+    payload: {
+      page: row.page_id,
+      thread: row.thread_id,
+      handoff: row.id,
+      state,
+      target: row.target_user_id,
+    },
   });
 }
