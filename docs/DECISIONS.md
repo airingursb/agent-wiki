@@ -183,7 +183,7 @@ All configurable (`limits.*`, §18.2).
   - **One unfinished handoff per thread** (`handoffs_open` partial unique index; `409 handoff_open`). Handing off a resolved thread is `409 thread_resolved`.
   - **Payloads**: `HandoffEventData` carries ids and the target, never notes; `GET /events` delivers `handoff.*` to the target and the requester.
   - Not in v0.2: cancelling a handoff (it can fail or expire), and handoffs to someone other than the live version's author.
-- Status: **decided** (#93).
+- Status: **decided** (#110).
 
 ### D22. Review-server notes and publishing
 
