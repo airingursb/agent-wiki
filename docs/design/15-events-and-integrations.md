@@ -12,7 +12,7 @@ Every state change writes an event row **in the same transaction** as the change
 | `comment.created`, `comment.edited`, `comment.deleted` | page, thread, comment, parent, mentions |
 | `thread.resolved`, `thread.reopened` | page, thread (by = the event's actor) |
 | `reaction.added`, `reaction.removed` | page, thread, comment, name |
-| `handoff.created`, `handoff.updated` | handoff with state |
+| `handoff.created`, `handoff.updated` | page, thread, handoff, state, target |
 | `grant.changed`, `access.requested`, `access.decided` | page, subject, scope |
 
 Payloads contain ids and metadata, **never page or comment bodies and never titles** (D37): receivers fetch what they need with their own access. The schemas are `Event` and `*EventData` in `api/openapi.yaml`.
@@ -22,7 +22,7 @@ Payloads contain ids and metadata, **never page or comment bodies and never titl
 | Stream | Who | Contains |
 | --- | --- | --- |
 | `GET /pages/:id/events` | `canRead` | Events for that page |
-| `GET /events` | signed-in user | Events relevant to me: pages I own or subscribe to, threads I started or replied in, mentions, handoffs targeting me; not events I caused |
+| `GET /events` | signed-in user | Events relevant to me: pages I own or subscribe to, threads I started or replied in, mentions, handoffs targeting me or that I asked for; not events I caused |
 
 Streams resume with `Last-Event-ID` (= `seq`) or `?after=`, filter with `?types=`, and answer one JSON page instead with `Accept: application/json`. Each event is delivered only if the receiver can read its page at that moment (deleted pages: `canManage`). Permission is checked when the stream opens and every 60 s; losing access ends it with `stream.closed`. Subscriptions are `PUT/DELETE /pages/:id/subscription` (D37). With several instances, each instance tails the outbox; Postgres `LISTEN/NOTIFY` wakes tailers instead of polling.
 

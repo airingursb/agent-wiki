@@ -257,7 +257,7 @@ CREATE TABLE folder_items (
 
 ### Comments and the agent loop (v0.2)
 
-Comments and reactions are in `0006_comments` (D32), where `state` is NULL on replies and reactions store a `name` from a fixed set instead of an emoji; handoffs follow in their own migration.
+Comments and reactions are in `0006_comments` (D32), where `state` is NULL on replies and reactions store a `name` from a fixed set instead of an emoji; handoffs are `0010_handoffs` (D21), which adds `agent_note`, `claimed_session` and `lease_until` to the draft below and keeps one unfinished handoff per thread with a partial unique index.
 
 ```sql
 CREATE TABLE comments (

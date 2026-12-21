@@ -176,6 +176,14 @@ All configurable (`limits.*`, §18.2).
 
 - **Recommendation**: a handoff targets the live version's author and, if known, the agent session that published it. That session's `watch` gets first claim; after 2 minutes unclaimed, any `watch` by the same user may claim it. Claims expire after 10 minutes without a `working` update; pending handoffs expire after 7 days.
 - Why: the authoring session has the context; but sessions end, and feedback shouldn't be stuck.
+- **Contract** (the second v0.2 contract, D36):
+  - **Routes**: `POST /comments/{id}/handoffs`, `GET /handoffs` (`role=target|requested`), `GET /handoffs/{id}`, `POST /handoffs/watch`, `POST /handoffs/{id}/{claim,working,done,failed}`. Threads are root comments, so handoffs hang off `/comments` rather than a `/threads` path. Watch is a POST because it claims; `:watch` in a path is awkward for routers.
+  - **Permissions** (`core/permissions.ts`): `handoffDenial` (create: `canEdit`'s rule, tokens need `comment` instead of `write`) and `handoffClaimDenial` (claim and update: the target user, who can still read the page; tokens need `comment`). Browser sessions may claim too; the reader does not offer it.
+  - **States and timing** (`core/handoffs.ts`): every `working` renews the 10-minute claim, so `working` handoffs lapse too, not only `claimed` ones; a lapsed claim is `pending` again. Only the token holding the claim may update it. Expiry is computed on read (`effectiveState`); events are written only for stored changes.
+  - **One unfinished handoff per thread** (`handoffs_open` partial unique index; `409 handoff_open`). Handing off a resolved thread is `409 thread_resolved`.
+  - **Payloads**: `HandoffEventData` carries ids and the target, never notes; `GET /events` delivers `handoff.*` to the target and the requester.
+  - Not in v0.2: cancelling a handoff (it can fail or expire), and handoffs to someone other than the live version's author.
+- Status: **decided** (#93).
 
 ### D22. Review-server notes and publishing
 
