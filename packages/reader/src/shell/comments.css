@@ -308,3 +308,49 @@
   display: inline-block;
   margin-bottom: 8px;
 }
+
+/* Handoff status (§11.5). */
+.awiki-handoff {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--awiki-accent) 8%, transparent);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.awiki-handoff-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--awiki-muted);
+  transform: translateY(-1px);
+}
+.awiki-handoff.claimed .awiki-handoff-dot,
+.awiki-handoff.working .awiki-handoff-dot {
+  background: var(--awiki-accent);
+  animation: awiki-pulse 1.2s ease-in-out infinite;
+}
+.awiki-handoff.done .awiki-handoff-dot {
+  background: #2f9e5b;
+}
+.awiki-handoff.failed .awiki-handoff-dot {
+  background: #d1453b;
+}
+.awiki-handoff-note {
+  color: var(--awiki-muted);
+}
+@keyframes awiki-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .awiki-handoff.claimed .awiki-handoff-dot,
+  .awiki-handoff.working .awiki-handoff-dot {
+    animation: none;
+  }
+}

@@ -7,6 +7,7 @@ import {
   type Comment,
   deleteComment,
   editComment,
+  handOff,
   listThreads,
   postComment,
   react,
@@ -173,6 +174,7 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
       remove: (id: string) => write(() => deleteComment(id)),
       resolve: (id: string, note?: string) => write(() => setThreadState(id, true, note)),
       reopen: (id: string) => write(() => setThreadState(id, false)),
+      handOff: (id: string) => write(() => handOff(id)),
       react: (c: Comment, name: ReactionName) =>
         write(() => react(c.id, name, !c.reactions.some((r) => r.name === name && r.mine))),
     }),
