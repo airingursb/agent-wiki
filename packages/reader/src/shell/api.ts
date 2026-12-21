@@ -181,3 +181,39 @@ export function addToFolder(folderId: string, pageId: string): Promise<void> {
 export function removeFromFolder(folderId: string, pageId: string): Promise<void> {
   return call("DELETE", `/folders/${enc(folderId)}/pages/${enc(pageId)}`);
 }
+
+/** What the top bar shows about a version. */
+export interface VersionView {
+  id: string;
+  number: number;
+  title: string;
+  created_at: number;
+  author: { handle: string; display_name: string };
+}
+
+/**
+ * A fresh content pass for the live version and what the top bar shows about
+ * it: the shell swaps the iframe to it when a new version is published (§8.8).
+ */
+export async function liveView(pageId: string): Promise<{ url: string; version: VersionView }> {
+  const pass = await call<{ url: string; version: { id: string; number: number } }>(
+    "POST",
+    `/pages/${enc(pageId)}/passes`,
+    {},
+  );
+  const got = await call<{ version: VersionView }>(
+    "GET",
+    `/pages/${enc(pageId)}?version=${enc(pass.version.id)}`,
+  );
+  const v = got.version;
+  return {
+    url: pass.url,
+    version: {
+      id: v.id,
+      number: v.number,
+      title: v.title,
+      created_at: v.created_at,
+      author: { handle: v.author.handle, display_name: v.author.display_name },
+    },
+  };
+}

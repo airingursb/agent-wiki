@@ -196,6 +196,8 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
     onBridge,
     pushHighlights,
     actions,
+    /** Fetch the threads again (live updates, §8.8). */
+    refresh: reload,
   };
 }
 

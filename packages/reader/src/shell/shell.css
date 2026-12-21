@@ -576,3 +576,41 @@ body,
     width: min(268px, calc(100vw - var(--awiki-rail) - 16px));
   }
 }
+
+/* Live updates (§8.8): a quiet pill under the top bar. */
+.awiki-live {
+  position: fixed;
+  top: calc(var(--awiki-bar) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 999px;
+  background: var(--awiki-bg);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
+  font-size: 13px;
+  color: var(--awiki-fg);
+}
+.header-none .awiki-live {
+  top: 10px;
+}
+.awiki-live.loading {
+  padding-right: 14px;
+}
+.awiki-live a {
+  color: inherit;
+  font-weight: 600;
+}
+.awiki-live-close {
+  border: 0;
+  background: none;
+  padding: 0 6px;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--awiki-muted);
+  cursor: pointer;
+}
