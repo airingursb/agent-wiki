@@ -97,7 +97,7 @@ async function threadOf(client: ApiClient, h: Handoff): Promise<Thread | null> {
   let cursor: string | undefined;
   for (let i = 0; i < 10; i++) {
     const res = await client.request<List<Thread>>("GET", `/pages/${h.page}/comments`, {
-      query: { state: "all", limit: 200, cursor },
+      query: { state: "all", limit: 200, cursor, found_in_live: "true" },
     });
     const found = res.body.items.find((t) => t.id === h.thread);
     if (found) return found;

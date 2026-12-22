@@ -125,12 +125,36 @@ test("comments: select, comment, highlight, reply, resolve, orphan", async ({ pa
   await page.getByRole("tab", { name: /Open/ }).click();
   await expect(thread).toBeVisible();
 
-  // v2 drops the sentence: the thread is listed as orphaned, with a link to v1.
-  const v2 = await page.request.post(`${app}/api/v1/pages/${pub.page.id}/versions`, {
-    headers: { Origin: app },
-    data: { content: "<h1>Summary</h1><p>Rewritten.</p>", base_version: pub.version.id },
-  });
-  expect(v2.status()).toBe(201);
+  const publish = async (content: string, base: string) => {
+    const res = await page.request.post(`${app}/api/v1/pages/${pub.page.id}/versions`, {
+      headers: { Origin: app },
+      data: { content, base_version: base },
+    });
+    expect(res.status()).toBe(201);
+    return (await res.json()).version.id as string;
+  };
+  const highlighted = () =>
+    frame.locator("body").evaluate(() => {
+      const all = (CSS as unknown as { highlights: Map<string, Iterable<Range>> }).highlights;
+      return ["awiki-comment", "awiki-comment-active"].flatMap((name) =>
+        [...(all.get(name) ?? [])].map(String),
+      );
+    });
+
+  // v2 moves the sentence and edits it lightly: the comment stays with it (#101).
+  const v2 = await publish(
+    "<h1>Overview</h1><p>New first paragraph.</p><p id=moved>Our p99 latency dropped by 21% since.</p>",
+    pub.version.id,
+  );
+  await page.reload();
+  await expect(frame.locator("#moved")).toBeVisible();
+  await expect.poll(highlighted).toEqual(["p99 latency dropped by 21%"]);
+  await page.locator(".awiki-comments-toggle").click();
+  await expect(thread).toBeVisible();
+  await expect(page.locator(".awiki-orphans")).toHaveCount(0);
+
+  // v3 drops the sentence: the thread is listed as orphaned, with a link to v1.
+  await publish("<h1>Summary</h1><p>Rewritten.</p>", v2);
   await page.reload();
   await page.locator(".awiki-comments-toggle").click();
   const orphans = page.locator(".awiki-orphans");

@@ -3,7 +3,7 @@
  * Who may do what is decided in `core/permissions.ts`: `canRead` to see,
  * `commentDenial` to comment, reply and react, `canEdit` / `canManage` for
  * resolving and moderating. Bodies and anchors are stored as given and shown
- * as text; the server never re-anchors (§11.3).
+ * as text; the server never re-anchors, it only hints (§11.3, D17).
  */
 import {
   type Actor,
@@ -29,6 +29,7 @@ import { commentJson, commentsJson } from "../http/comment-json.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
 import { handoffsJson } from "../http/handoff-json.js";
 import { idempotentWrite } from "../http/idempotent.js";
+import { LiveHints } from "../http/live-hint.js";
 import { displayOf } from "../http/page-json.js";
 import {
   denialError,
@@ -104,6 +105,7 @@ function onlyKeys(raw: Record<string, unknown>, allowed: string[]) {
 export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   const P = API_PREFIX;
   const read = () => readCtx(deps.db, deps.clock);
+  const hints = new LiveHints(deps.blobs);
   const posting = new FixedWindowLimiter(
     { limit: COMMENTS_PER_MINUTE, windowMs: 60_000 },
     deps.clock,
@@ -138,6 +140,12 @@ export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         details: { field: "state", reason: "invalid" },
       });
     }
+    const hint = c.req.query("found_in_live") ?? "false";
+    if (hint !== "true" && hint !== "false") {
+      throw new AwikiError("invalid_argument", "`found_in_live` must be true or false.", {
+        details: { field: "found_in_live", reason: "invalid" },
+      });
+    }
     const { limit, cursor } = pageQuery<{ c: number; i: string }>(c);
     const threads = await listThreads(ctx, loaded.page.id, {
       limit,
@@ -155,7 +163,9 @@ export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       shown.map((t) => t.root.id),
     );
     const handoffJson = await handoffsJson(ctx, [...handoffs.values()]);
-    const last = shown[shown.length - 1]?.root;
+    const roots = shown.map((t) => t.root);
+    const inLive = hint === "true" ? await hints.forThreads(ctx, loaded.page, roots) : null;
+    const last = roots[roots.length - 1];
     return c.json({
       items: shown.map((t) => {
         const h = handoffs.get(t.root.id);
@@ -163,6 +173,7 @@ export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
           ...toJson(t.root),
           replies: t.replies.map(toJson),
           handoff: h ? handoffJson(h) : null,
+          ...(inLive ? { found_in_live: inLive.get(t.root.id) ?? null } : {}),
         };
       }),
       next_cursor:

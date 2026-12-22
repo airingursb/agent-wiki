@@ -44,7 +44,7 @@ When a page gets a new version, anchors made on older versions are resolved agai
 2. `element`: `css` still matches and its text starts with `text` → match by `text` among elements of the same `tag` → orphaned.
 3. `image`: same `src` present → orphaned otherwise.
 
-In v0.1 step 1's fuzzy match is a whitespace-insensitive match of `exact` (nearest to `position`); bitap comes later. Text highlights use the CSS Custom Highlight API, so the author's DOM is never changed; element and image anchors get an outline. Comment mode for elements and images is not in the reader yet: agents make element anchors with `awiki comment --element <css>`.
+Between the exact and the fuzzy match, a match of `exact` that ignores whitespace changes is tried. The fuzzy match (`core/find-text.ts`, shared by the bridge, the server and the CLI) takes the closest text within 20% edits; ties go to the one whose surroundings are unchanged, then to the nearest. A quote under 16 characters also needs unchanged text on one side, because one or two edits turn it into something else ("p95 ms" → "p99 ms"). Fuzzy search has a work budget per page; past it, threads show as orphaned in the reader and as unknown in the CLI. Text highlights use the CSS Custom Highlight API, so the author's DOM is never changed; element and image anchors get an outline. Comment mode for elements and images is not in the reader yet: agents make element anchors with `awiki comment --element <css>`.
 
 Orphaned threads are listed under "No longer found in this version" with the quoted text, and a link to view them on their original version. Results are not written back (anchors stay as authored); the server computes a hint for the CLI from the live version's stored body (`comments --json` reports `found_in_live`: `true`, `false`, or `null` when it can't tell) (D17).
 
@@ -54,10 +54,11 @@ Orphaned threads are listed under "No longer found in this version" with the quo
 
 - the anchor turned into words: `"on text \"p99 latency dropped by 18%\" under heading \"Summary\""`, `"on element <tr> \"eu | west 15\" under heading \"Numbers\""`, `"on region 40%×20% at (10%, 55%) of image ast_…"`;
 - with `--images <dir>`: crops saved locally, path included;
-- with `--file report.html`: for text and element anchors, the line range in the local source file that most likely contains it (best-effort text search);
+- `found_in_live`: whether it is still in the live version (§11.3);
+- with `--file report.html`: for text, element and image anchors, the line range in the local source file that most likely contains it, as `source: { file, lines: { start, end } }`, or null;
 - every body and quote wrapped as untrusted (§16.4).
 
-v0.1 ships the anchor text (`anchor_text`) and untrusted wrapping; `--images`, `--file` and `found_in_live` come later.
+`--images` comes with image comments (v0.4).
 
 ## 11.5 Handoffs
 

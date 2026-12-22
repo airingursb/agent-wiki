@@ -3,14 +3,20 @@
  * quotes and names are written by other people: human output wraps them with
  * `wrapUntrusted`, `--json` marks them with `untrustedField` (hard rule 8).
  */
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import {
   type Anchor,
   AwikiError,
   describeAnchor,
+  hintAnchor,
   isId,
   isReactionName,
+  linesOf,
+  pageText,
   parseAnchor,
   REACTIONS,
+  searchBudget,
   untrustedField,
   wrapUntrusted,
 } from "@awiki/core";
@@ -25,6 +31,7 @@ export const COMMENTS_FLAGS = {
   state: "string",
   limit: "string",
   cursor: "string",
+  file: "string",
   password: "string",
 } as const;
 export const COMMENT_FLAGS = {
@@ -63,6 +70,8 @@ export interface Comment {
 }
 export interface Thread extends Comment {
   replies: Comment[];
+  /** Still in the live version; null when the server can't tell (D17). */
+  found_in_live?: boolean | null;
 }
 
 /** `--json`: every field written by others is marked untrusted. */
@@ -96,14 +105,17 @@ function reactionsLine(c: Comment): string {
 }
 
 /** Plain-text threads, for wrapping as one untrusted block. */
-export function threadsText(threads: Thread[]): string {
+export function threadsText(threads: Thread[], sources?: SourceLines): string {
   const lines: string[] = [];
   const who = (c: Comment) => `@${c.author.handle} (${c.author.display_name})`;
   const body = (c: Comment) => (c.deleted ? "[deleted]" : c.body);
   for (const t of threads) {
     const v = t.anchor_version ? ` on v${t.anchor_version.number}` : "";
+    const at = sources?.lines.get(t.id);
     lines.push(
-      `● ${t.id} ${t.state ?? "open"}${v}: ${describeAnchor(t.anchor ?? { type: "page" })}`,
+      `● ${t.id} ${t.state ?? "open"}${v}: ${describeAnchor(t.anchor ?? { type: "page" })}${
+        t.found_in_live === false ? " (no longer in the live version)" : ""
+      }${at ? ` [${sources?.file}:${at.start}${at.end > at.start ? `-${at.end}` : ""}]` : ""}`,
     );
     lines.push(`  ${who(t)}: ${body(t)}${reactionsLine(t)}`);
     for (const r of t.replies) lines.push(`    ↳ ${r.id} ${who(r)}: ${body(r)}${reactionsLine(r)}`);
@@ -117,7 +129,31 @@ export function threadsText(threads: Thread[]): string {
   return lines.join("\n").trimEnd();
 }
 
-/** `awiki comments <page> [--open | --state …]`. */
+/** Thread id → lines of the local source file that hold its anchor (§11.4). */
+export interface SourceLines {
+  file: string;
+  lines: Map<string, { start: number; end: number }>;
+}
+
+/** `--file report.html`: finds each text, element or image anchor in the file as it is now. */
+async function sourceLines(ctx: Ctx, file: string, threads: Thread[]): Promise<SourceLines> {
+  const source = await readFile(resolve(ctx.io.cwd, file), "utf8").catch(() => {
+    throw new AwikiError("invalid_argument", `Can't read ${file}.`, {
+      hint: "--file takes the local HTML or Markdown source of the page.",
+      details: { field: "file", reason: "unreadable" },
+    });
+  });
+  const page = pageText(/\.(md|markdown)$/i.test(file) ? "md" : "html", source);
+  const budget = searchBudget();
+  const lines: SourceLines["lines"] = new Map();
+  for (const t of threads) {
+    const hit = t.anchor ? hintAnchor(page, t.anchor, budget).source : null;
+    if (hit) lines.set(t.id, linesOf(source, hit));
+  }
+  return { file, lines };
+}
+
+/** `awiki comments <page> [--open | --state …] [--file <source>]`. */
 export async function comments(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const t = await resolvePage(
     ctx,
@@ -133,15 +169,29 @@ export async function comments(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     "GET",
     `/pages/${encodeURIComponent(t.page)}/comments`,
     {
-      query: { state, limit: stringFlag(args, "limit") ?? 200, cursor: stringFlag(args, "cursor") },
+      query: {
+        state,
+        limit: stringFlag(args, "limit") ?? 200,
+        cursor: stringFlag(args, "cursor"),
+        found_in_live: "true",
+      },
     },
   );
+  const file = stringFlag(args, "file");
+  const sources = file ? await sourceLines(ctx, file, res.body.items) : undefined;
   const items = res.body.items.map((th) => ({
     ...commentOut(th, t.page),
     replies: th.replies.map((r) => commentOut(r, t.page)),
+    ...(sources
+      ? {
+          source: sources.lines.has(th.id)
+            ? { file: sources.file, lines: sources.lines.get(th.id) }
+            : null,
+        }
+      : {}),
   }));
   const human = res.body.items.length
-    ? wrapUntrusted(threadsText(res.body.items), `${t.page} comments`) +
+    ? wrapUntrusted(threadsText(res.body.items, sources), `${t.page} comments`) +
       (res.body.next_cursor
         ? `\nmore: awiki comments ${t.page} --cursor ${res.body.next_cursor}`
         : "")
