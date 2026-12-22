@@ -3,6 +3,7 @@ import { HANDOFF_HELP } from "./help-handoff.js";
 import { MANAGE_HELP } from "./help-manage.js";
 import { READ_HELP } from "./help-read.js";
 import { REVIEW_HELP } from "./help-review.js";
+import { SETUP_HELP } from "./help-setup.js";
 
 export const MAIN_HELP = `awiki ${VERSION}: publish pages for humans to review
 
@@ -41,6 +42,7 @@ Commands:
   grant <page> <u>   Give someone read or edit access (ungrant removes it)
   mv <page>          Rename a page or move it to another space
   delete <page>      Move a page to the trash (--yes); restore <page> brings it back
+  setup skills       Teach your coding agents to use awiki
   server             Run the server (SQLite + disk by default, or Postgres)
 
 More commands land milestone by milestone; see the README roadmap.
@@ -88,6 +90,7 @@ Examples:
   ...MANAGE_HELP,
   ...HANDOFF_HELP,
   ...REVIEW_HELP,
+  ...SETUP_HELP,
   login: `Usage: awiki login <url> [--token <token>] [--scopes <list>] [--no-browser]
 
 Signs in and makes <url> the default server.

@@ -116,6 +116,10 @@ mkdirSync(stage, { recursive: true });
 for (const [dir, { copy, to }] of Object.entries(parts)) {
   for (const c of copy) copyBuild(join(root, "packages", dir, c), join(stage, to, c));
 }
+// The agent guides `awiki setup skills` installs; plain files, no package.
+if (!existsSync(join(root, "packages/skills/awiki-publish/SKILL.md")))
+  fail("packages/skills is missing");
+cpSync(join(root, "packages/skills"), join(stage, "lib/skills"), { recursive: true });
 for (const { to } of [parts.cli, parts.core, parts.server]) {
   walk(join(stage, to, "dist"), (f) => f.endsWith(".js") && rewrite(f));
 }

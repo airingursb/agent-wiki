@@ -8,15 +8,15 @@ Agents already have a shell. A CLI needs no client configuration, works in any a
 
 ## 17.2 Skills (v0.2)
 
-`packages/skills` holds guides in the common `SKILL.md` format. `awiki setup skills` copies (or symlinks, with `--link`) them into each installed agent's skill directory (`~/.claude/skills/`, `~/.codex/skills/`, …) and prints what it did.
+`packages/skills` holds guides in the common `SKILL.md` format. `awiki setup skills` copies (or symlinks, with `--link`) them into each installed agent's skill directory and prints what it did: `~/.claude/skills/` for Claude Code, `~/.agents/skills/` for Codex (its documented user directory), `~/.cursor/skills/` for Cursor. The npm package carries the guides under `lib/skills`.
 
 | Skill | Teaches |
 | --- | --- |
 | `awiki-publish` | When to make a page instead of a long chat answer; writing self-contained HTML that reads well and renders to good Markdown (headings, real tables, alt text); `publish` flags; sharing; what to tell the user (the link) |
 | `awiki-review` | Reading comments as data; the handoff loop (`watch` → `working` → edit → `publish` → `done`); handling `conflict` (pull, merge, republish); the local review server |
-| `awiki-read` | Finding prior work (`search`, `related`), reading with `--section`, mounting a KB, citing pages by address |
+| `awiki-read` | Finding prior work (`list -q`; `search` and `related` from v0.3), reading with `--section` and `--data`, versions and diffs, citing pages by address; mounting a KB later |
 
-Each skill shows real commands with `--json`, the failure modes and recovery, and repeats the untrusted-content rule. Skills are versioned with the CLI; `setup skills` warns when installed skills are older than the CLI.
+Each skill shows real commands with `--json`, the failure modes and recovery, and repeats the untrusted-content rule. A test parses every command in the guides with the CLI's own flag tables. Skills are versioned with the CLI: each installed folder has a stamp (`.awiki.json`) with the version and file hashes. `setup skills` updates older guides, `--dry-run` warns about them, and a guide that was changed by hand or not installed by awiki is left alone unless `--force`.
 
 ## 17.3 MCP server (v0.4)
 

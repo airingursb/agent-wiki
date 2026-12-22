@@ -74,7 +74,7 @@ awiki comments pg_7f3k2m --open --json
 awiki publish report.html --note "address review comments"
 
 # Teach your agents how to use it
-awiki setup skills          # installs the agent guide into ~/.claude/skills, ~/.codex, …
+awiki setup skills          # installs guides for Claude Code, Codex and Cursor
 ```
 
 ## CLI
@@ -141,7 +141,7 @@ The binary is `awiki`. Conventions that hold for every command:
 | --- | --- |
 | `awiki server` | Run the server. |
 | `awiki login <url>` / `awiki logout` / `awiki whoami` | Auth. Agent keys can be issued with `awiki token create --name ci`. |
-| `awiki setup skills` | Install the agent guide into the skill directories of supported agents. |
+| `awiki setup skills` | Install the agent guides (`awiki-publish`, `awiki-review`, `awiki-read`) for Claude Code, Codex and Cursor. Run it again after an update. |
 | `awiki mcp` | Run an MCP server exposing the same operations, for agents that prefer MCP over a shell. |
 
 ## Architecture
