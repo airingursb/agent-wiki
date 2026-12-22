@@ -163,12 +163,17 @@ function startOf(text: string, needle: string, end: number, edits: number): numb
 
 const WORD = /[A-Za-z0-9_\u00c0-\u024f]/;
 
-/** Grows a match to whole words, by at most `by` characters a side. */
-function wholeWords(text: string, s: Span, by: number): Span {
+/**
+ * Grows a match to whole words, by at most `by` characters a side, where the
+ * quote's own first or last character is gone. An edge that is intact stays:
+ * the text of neighbouring elements has nothing between it ("Latencyp99 …"),
+ * so growing there would run into the heading above.
+ */
+function wholeWords(text: string, needle: string, s: Span, by: number): Span {
   let { start, end } = s;
   const inside = (i: number) => WORD.test(text[i - 1] ?? "") && WORD.test(text[i] ?? "");
-  for (let n = 0; n < by && inside(start); n++) start--;
-  for (let n = 0; n < by && inside(end); n++) end++;
+  if (text[start] !== needle[0]) for (let n = 0; n < by && inside(start); n++) start--;
+  if (text[end - 1] !== needle.at(-1)) for (let n = 0; n < by && inside(end); n++) end++;
   return { start, end };
 }
 
@@ -254,7 +259,7 @@ export class TextFinder {
     for (const end of ends.slice(0, 20)) {
       const start = startOf(text, needle, end, close.edits);
       if (end <= start) continue;
-      const span = wholeWords(text, { start, end }, max);
+      const span = wholeWords(text, needle, { start, end }, max);
       const rank: [number, number, number] = [context(span), edges(span), -Math.abs(start - near)];
       const by = best ? rank.findIndex((r, i) => r !== best?.rank[i]) : 0;
       if (!best || (by >= 0 && (rank[by] as number) > (best.rank[by] as number)))

@@ -95,6 +95,17 @@ describe("TextFinder (§11.3)", () => {
     expect(found(text, anchor(para, { prefix: "Summary", start: 10 }))).toBe(edited);
   });
 
+  it("stays out of the element next to it, and completes a changed word", () => {
+    // Text nodes of neighbouring elements are joined without a space.
+    const joined = "Latencyp99 latency (ms) dropped by 18%The rest stays.";
+    expect(found(joined, anchor("p99 latency dropped by 18%"))).toBe(
+      "p99 latency (ms) dropped by 18%",
+    );
+    expect(found("The latency always drops. Next.", anchor("latency always dropped"))).toBe(
+      "latency always drops",
+    );
+  });
+
   it("may take a neighbouring word when the end of the quote was cut", () => {
     const text =
       "Intro. p99 latency dropped by 18% after we turned on the shared cache. More text.";
