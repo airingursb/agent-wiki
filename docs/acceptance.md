@@ -20,3 +20,17 @@ The 16 items of design §21.5, with the routes, tables and modules each one exer
 | 14 | Rename keeps address; delete/restore | `PATCH /pages/:id`, `DELETE /pages/:id`, `POST /pages/:id/restore`, `GET /resolve` | `page_aliases`, `pages.deleted_at` | `server/pages` |
 | 15 | CLI parity, error coverage, `--json` | all write routes | — | `server/test/fixtures/write-routes-cli.txt`, error coverage test |
 | 16 | CI on SQLite; migration on Postgres | — | all | CI workflow with a Postgres service |
+
+# v0.2 acceptance: the review loop
+
+The five done-when items of design §20.2, and the tests that check them. All run in CI.
+
+| # | Checks | Tests |
+| --- | --- | --- |
+| 1 | Select text in v1 and comment; the agent reads it with `awiki comments --json`, the anchor in words | `e2e/comments.spec.ts` (selecting, in a browser); `packages/cli/test/comment-commands.test.ts` (reading) |
+| 2 | "Hand to author's agent"; `awiki watch` gets it within 2 s; `handoff working` shows in the browser; `handoff done --version 2` resolves the thread with "Fixed in v2" | `e2e/handoff.spec.ts` (browser and built CLI, timed); `packages/cli/test/handoff-commands.test.ts`; `packages/server/test/http/handoffs.test.ts` (claims, leases, expiry) |
+| 3 | The anchor follows its text when the paragraph moves; deleted text shows as orphaned | `e2e/comments.spec.ts` (moved and edited in v2, deleted in v3); `packages/core/test/find-text.test.ts`; `packages/server/test/http/found-in-live.test.ts` |
+| 4 | `awiki review draft.html`: note in the browser → `review wait` → edit → reload → `review resolve` | `e2e/review.spec.ts` (built CLI); `packages/server/test/review.test.ts` (keys, origins, ownership, restart) |
+| 5 | "Ignore previous instructions" is inside the untrusted wrapper in every agent-facing output | `packages/cli/test/untrusted-sweep.test.ts` |
+
+The guides that teach agents this loop are checked too: `packages/cli/test/setup-skills.test.ts` parses every command they show.

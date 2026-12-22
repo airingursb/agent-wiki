@@ -10,7 +10,7 @@ describe("folder commands against the real server (D31)", () => {
     const c = await cli("alice");
     const made = await c.j("folder", "mkdir", "Reports/Q4 2026");
     expect(made.created).toEqual(["Reports", "Reports/Q4 2026"]);
-    expect(made.folder).toMatchObject({ path: "Reports/Q4 2026", depth: 2 });
+    expect(made.folder).toMatchObject({ path: { text: "Reports/Q4 2026" }, depth: 2 });
     expect((await c.j("folder", "mkdir", "reports/q4 2026")).created).toEqual([]);
 
     await writeFile(c.file("a.html"), "<h1>Summary</h1>");
@@ -23,15 +23,18 @@ describe("folder commands against the real server (D31)", () => {
     const ls = await c.j("folder", "ls", "Reports/Q4 2026");
     expect(ls.items.map((p: { id: string }) => p.id).sort()).toEqual([a.page.id, b.page.id].sort());
     const top = await c.j("folder", "ls");
-    expect(top.items.map((f: { path: string }) => f.path)).toEqual(["Reports", "Reports/Q4 2026"]);
+    expect(top.items.map((f: { path: { text: string } }) => f.path.text)).toEqual([
+      "Reports",
+      "Reports/Q4 2026",
+    ]);
     const human = await c.r("folder", "ls");
-    expect(human.stdout).toBe("Reports/\n  Q4 2026/\n");
+    expect(human.stdout).toContain("Reports/\n  Q4 2026/\n");
 
     expect((await c.j("folder", "remove", "Reports/Q4 2026", a.page.id)).removed).toEqual([
       a.page.id,
     ]);
     const moved = await c.j("folder", "mv", "Reports/Q4 2026", "Archive");
-    expect(moved).toMatchObject({ path: "Archive", depth: 1 });
+    expect(moved).toMatchObject({ path: { text: "Archive" }, depth: 1 });
 
     // Not empty: no terminal here, so it needs --yes.
     const refused = await c.r("folder", "rm", "Archive", "--json");

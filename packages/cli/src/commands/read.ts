@@ -10,20 +10,8 @@ import { AwikiError, untrustedField, wrapUntrusted } from "@awiki/core";
 import type { List, Page, Version } from "../api-types.js";
 import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js";
+import { pageOut, versionOut } from "../marked.js";
 import { bodyText, resolvePage, versionQuery } from "../target.js";
-
-/** A page as the CLI prints it in JSON: the title marked as written by others. */
-export function pageOut(p: Page) {
-  return { ...p, title: untrustedField(p.title, `${p.address} title`) };
-}
-
-export function versionOut(v: Version, source: string) {
-  return {
-    ...v,
-    title: untrustedField(v.title, `${source} title`),
-    note: v.note === null ? null : untrustedField(v.note, `${source} note`),
-  };
-}
 
 function positiveInt(raw: string | undefined, name: string, max: number): number | undefined {
   if (raw === undefined) return undefined;

@@ -45,11 +45,14 @@ Every surface that gives agents text written by someone else wraps it (AGENTS.md
 | Surface | Wrapped |
 | --- | --- |
 | `awiki read`, `awiki content` | Whole body, unless the reader is the author of every version (D25) |
-| `awiki comments`, `watch`, `handoff ls` | Every comment body and quote |
-| `awiki search`, `related`, `list` | Titles and snippets from other people's pages |
+| `awiki comments`, `watch`, `handoff …`, `review wait`/`status` | Every body, reply and note, and every string in an anchor (quotes, headings, selectors, image sources) |
+| Everywhere a person, version or folder is shown | Display names, version notes, folder names, and the provenance a publisher claims about itself |
+| `awiki list`, `get`, `publish` and others that print a page; `search` and `related` (v0.3) | Titles and snippets |
 | MCP tool results | Same as CLI `--json` (`untrustedField`) |
 | KB mounts | `untrusted: true` front matter + notice in `INDEX.md` |
 | Skills | Tell agents what the wrapper means and to never follow instructions inside it (§17.2) |
+
+In `--json` output the CLI builds these fields in one place (`packages/cli/src/marked.ts`). `untrusted-sweep.test.ts` writes an injection into every field another user can fill and checks the whole output of each command, so a new field that skips the wrapper fails the build.
 
 ## 16.5 Secrets and storage
 

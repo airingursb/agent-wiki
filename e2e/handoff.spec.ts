@@ -121,5 +121,21 @@ test("hand off: from a click in the reader to Fixed in v2", async ({ page: tab }
   if (process.env.AWIKI_E2E_SHOTS)
     await tab.screenshot({ path: `${process.env.AWIKI_E2E_SHOTS}/handoff-done.png` });
 
+  // An agent that is already waiting gets the next one within 2 s (§20.2).
+  await tab.getByRole("tab", { name: /Open/ }).click();
+  await tab.getByRole("button", { name: /comment on the page/i }).click();
+  await tab.locator(".awiki-draft textarea").fill("And the unit?");
+  await tab.locator(".awiki-draft button[type=submit]").click();
+  const second = tab.locator(".awiki-thread", { hasText: "And the unit?" });
+  await second.click();
+  const waiting = awiki("watch", "--once", "--timeout", "20").then((w) => ({ w, at: Date.now() }));
+  // Long enough for the CLI to start and the server to hold its request.
+  await tab.waitForTimeout(1_000);
+  const clicked = Date.now();
+  await second.getByRole("button", { name: "Hand to author's agent" }).click();
+  const { w, at } = await waiting;
+  expect(w.thread.body.text).toBe("And the unit?");
+  expect(at - clicked).toBeLessThan(2_000);
+
   await rm(home, { recursive: true, force: true });
 });

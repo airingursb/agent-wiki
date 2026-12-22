@@ -10,8 +10,8 @@ import { AwikiError } from "@awiki/core";
 import type { Page } from "../api-types.js";
 import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { type Ctx, emit, type Output } from "../context.js";
+import { pageOut } from "../marked.js";
 import { resolvePage } from "../target.js";
-import { pageOut } from "./read.js";
 
 /** The settings and their values, as in §8.5 and `DisplayPatch` in the API. */
 export const DISPLAY_SETTINGS = {

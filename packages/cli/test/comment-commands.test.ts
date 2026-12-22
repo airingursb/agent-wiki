@@ -22,7 +22,10 @@ describe("comment commands against the real server (D32)", () => {
       "--quote",
       "p99 latency dropped by 18%",
     );
-    expect(root.anchor).toEqual({ type: "text", quote: { exact: "p99 latency dropped by 18%" } });
+    expect(root.anchor).toMatchObject({
+      type: "text",
+      quote: { exact: { untrusted: true, text: "p99 latency dropped by 18%" } },
+    });
     expect(root.anchor_version).toEqual({ id: pub.version.id, number: 1 });
     expect(root.body).toEqual({
       untrusted: true,
@@ -46,7 +49,7 @@ describe("comment commands against the real server (D32)", () => {
       "--element",
       "body > h1",
     );
-    expect(el.anchor).toEqual({ type: "element", css: "body > h1", tag: "h1" });
+    expect(el.anchor).toMatchObject({ type: "element", css: { text: "body > h1" }, tag: "h1" });
 
     const human = await alice.r("comments", "r.html");
     expect(human.code).toBe(0);

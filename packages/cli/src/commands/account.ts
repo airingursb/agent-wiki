@@ -4,12 +4,13 @@
  */
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { AwikiError, isId } from "@awiki/core";
+import { AwikiError, isId, untrustedField, wrapUntrusted } from "@awiki/core";
 import type { List } from "../api-types.js";
 import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { ApiClient } from "../client.js";
 import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js";
 import { notSignedIn } from "../credentials.js";
+import { personOut } from "../marked.js";
 import { clientString } from "../provenance.js";
 
 export const PROFILE_FLAGS = { name: "string", avatar: "string", "no-avatar": "boolean" } as const;
@@ -288,7 +289,16 @@ export async function invite(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       `${i.id}  ${i.state}${i.used_by ? ` by @${i.used_by.handle}` : ""}  ${i.role}  ${i.note ?? ""}`.trimEnd(),
     );
     if (res.body.next_cursor) lines.push(`more: awiki invite ls --cursor ${res.body.next_cursor}`);
-    return emit(ctx, res.body, lines.length ? lines.join("\n") : "No invites.");
+    const items = res.body.items.map((i) => ({
+      ...i,
+      note: i.note === null ? null : untrustedField(i.note, `${i.id} note`),
+      used_by: i.used_by && personOut(i.used_by),
+    }));
+    return emit(
+      ctx,
+      { ...res.body, items },
+      lines.length ? wrapUntrusted(lines.join("\n"), "invites") : "No invites.",
+    );
   }
   if (sub === "revoke") {
     if (!arg || !isId("invite", arg)) {

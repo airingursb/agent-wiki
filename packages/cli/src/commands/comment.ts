@@ -24,6 +24,7 @@ import type { List } from "../api-types.js";
 import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js";
 import { notSignedIn } from "../credentials.js";
+import { anchorOut, type Handoff, handoffOut, personOut } from "../marked.js";
 import { resolvePage } from "../target.js";
 
 export const COMMENTS_FLAGS = {
@@ -67,6 +68,8 @@ export interface Comment {
   created_at: number;
   edited_at: number | null;
   deleted: boolean;
+  /** Threads only: the latest handoff (§11.5). */
+  handoff?: Handoff | null;
 }
 export interface Thread extends Comment {
   replies: Comment[];
@@ -79,22 +82,21 @@ export function commentOut(c: Comment, page: string) {
   const source = `comment ${c.id} on ${page}`;
   const out: Record<string, unknown> = {
     ...c,
-    author: {
-      ...c.author,
-      display_name: untrustedField(c.author.display_name, `${source} author`),
-    },
+    author: personOut(c.author),
     body: untrustedField(c.body, source),
   };
   if (c.anchor) {
-    out.anchor = c.anchor;
+    out.anchor = anchorOut(c.anchor, `${source} anchor`);
     out.anchor_text = untrustedField(describeAnchor(c.anchor), `${source} anchor`);
   }
   if (c.resolved) {
     out.resolved = {
       ...c.resolved,
+      by: personOut(c.resolved.by),
       note: c.resolved.note === null ? null : untrustedField(c.resolved.note, `${source} note`),
     };
   }
+  if (c.handoff) out.handoff = handoffOut(c.handoff);
   return out;
 }
 

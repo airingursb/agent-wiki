@@ -17,6 +17,7 @@ import { type ApiClient, ApiError } from "../client.js";
 import { normalizeServer } from "../config.js";
 import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js";
 import { notSignedIn } from "../credentials.js";
+import { pageOut, versionOut } from "../marked.js";
 import { collectProvenance, PROVENANCE_MODES, type ProvenanceMode } from "../provenance.js";
 import { folderSpace, resolveFolder } from "./folder.js";
 
@@ -176,7 +177,16 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const human = result.unchanged
     ? `unchanged (v${result.version.number})  ${result.page.url}`
     : `published v${result.version.number}${result.version.forced ? " (forced)" : ""}  ${result.page.url}`;
-  return emit(ctx, { ...result, binding: key }, human);
+  return emit(
+    ctx,
+    {
+      ...result,
+      page: pageOut(result.page),
+      version: versionOut(result.version, `${result.page.address}@${result.version.number}`),
+      binding: key,
+    },
+    human,
+  );
 }
 
 async function readSource(ctx: Ctx, file: string): Promise<string> {
