@@ -46,7 +46,7 @@ When a page gets a new version, anchors made on older versions are resolved agai
 
 In v0.1 step 1's fuzzy match is a whitespace-insensitive match of `exact` (nearest to `position`); bitap comes later. Text highlights use the CSS Custom Highlight API, so the author's DOM is never changed; element and image anchors get an outline. Comment mode for elements and images is not in the reader yet: agents make element anchors with `awiki comment --element <css>`.
 
-Orphaned threads are listed under "No longer found in this version" with the quoted text, and a link to view them on their original version. Results are not written back (anchors stay as authored); the server-side rendition is used to pre-compute a hint for the CLI (`comments --json` reports `found_in_live: true|false|unknown`) (D17).
+Orphaned threads are listed under "No longer found in this version" with the quoted text, and a link to view them on their original version. Results are not written back (anchors stay as authored); the server computes a hint for the CLI from the live version's stored body (`comments --json` reports `found_in_live`: `true`, `false`, or `null` when it can't tell) (D17).
 
 ## 11.4 Reading comments as an agent
 
