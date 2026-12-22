@@ -11,6 +11,10 @@
     "./anchors": {
       "types": "./dist/anchors.d.ts",
       "default": "./dist/anchors.js"
+    },
+    "./find-text": {
+      "types": "./dist/find-text.d.ts",
+      "default": "./dist/find-text.js"
     }
   },
   "scripts": {

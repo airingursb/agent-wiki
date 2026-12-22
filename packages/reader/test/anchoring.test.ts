@@ -1,10 +1,14 @@
 // @vitest-environment happy-dom
+import type { TextAnchor } from "@awiki/core/anchors";
+import { TextFinder } from "@awiki/core/find-text";
 import { beforeEach, describe, expect, it } from "vitest";
-import { buildIndex, locateText, rangeAt, textAnchor } from "../src/bridge/text.js";
+import { buildIndex, rangeAt, type TextIndex, textAnchor } from "../src/bridge/text.js";
 import { parseBridgeMessage, parseHighlightItems } from "../src/protocol.js";
 
 const V1 = `<h1>Summary</h1><p>p99 latency dropped by 18% after the cache.</p>
 <script>var hidden = "p99 latency";</script><h2>Notes</h2><p>The p99 latency dropped by 18% too.</p>`;
+
+const locateText = (index: TextIndex, a: TextAnchor) => new TextFinder(index.text).find(a);
 
 function setBody(html: string) {
   document.body.innerHTML = html;

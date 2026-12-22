@@ -73,6 +73,38 @@ describe("comment commands against the real server (D32)", () => {
     expect((await alice.j("react", reply.id, "eyes", "--remove")).reacted).toBe(false);
   });
 
+  it("says what is still there, and on which lines of the local source", async () => {
+    const alice = await cli("alice", { scopes: COMMENT_SCOPES });
+    const v1 =
+      "<h1>Summary</h1>\n<p>p99 latency dropped by 18% after the cache.</p>\n<p>This one will be deleted.</p>\n";
+    await writeFile(alice.file("src.html"), v1);
+    await alice.j("publish", "src.html");
+    const quote = (q: string) => alice.j("comment", "src.html", "--body", "?", "--quote", q);
+    const kept = await quote("p99 latency dropped by 18% after the cache.");
+    const gone = await quote("This one will be deleted.");
+    await writeFile(
+      alice.file("src.html"),
+      "<h1>Summary</h1>\n<p>New.</p>\n<p>p99 latency dropped\n  by 21% after the cache.</p>\n",
+    );
+    await alice.j("publish", "src.html");
+
+    const { items } = await alice.j("comments", "src.html", "--file", "src.html");
+    const by = (id: string) => items.find((t: { id: string }) => t.id === id);
+    expect(by(kept.id)).toMatchObject({
+      found_in_live: true,
+      source: { file: "src.html", lines: { start: 3, end: 4 } },
+    });
+    expect(by(gone.id)).toMatchObject({ found_in_live: false, source: null });
+    expect((await alice.j("comments", "src.html")).items[0]).not.toHaveProperty("source");
+
+    const human = await alice.r("comments", "src.html", "--file", "src.html");
+    expect(human.stdout).toContain("[src.html:3-4]");
+    expect(human.stdout).toContain("(no longer in the live version)");
+    expect((await alice.r("comments", "src.html", "--file", "nope.html", "--json")).code).not.toBe(
+      0,
+    );
+  });
+
   it("explains refusals: missing scope, bad input", async () => {
     const alice = await cli("alice", { scopes: ["read", "write"] });
     await writeFile(alice.file("s.html"), "<h1>S</h1>");

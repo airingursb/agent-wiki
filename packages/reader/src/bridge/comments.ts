@@ -9,8 +9,9 @@
  * anchors get a data attribute for an outline.
  */
 import type { ElementAnchor, ImageAnchor } from "@awiki/core/anchors";
+import { searchBudget, TextFinder } from "@awiki/core/find-text";
 import { type HighlightItem, parseHighlightItems } from "../protocol.js";
-import { buildIndex, locateText, rangeAt, type TextIndex, textAnchor } from "./text.js";
+import { buildIndex, rangeAt, type TextIndex, textAnchor } from "./text.js";
 
 const MARK = "data-awiki-comment";
 const ACTIVE = "data-awiki-comment-active";
@@ -96,13 +97,15 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
   const locate = () => {
     index = buildIndex(doc);
     const idx = index;
+    const finder = new TextFinder(idx.text);
+    const budget = searchBudget();
     found = [];
     const missing: string[] = [];
     for (const item of items) {
       const a = item.anchor.type === "slide" ? item.anchor.anchor : item.anchor;
       const f: Found = { id: item.id, resolved: item.resolved };
       if (a?.type === "text") {
-        const at = locateText(idx, a);
+        const at = finder.find(a, budget);
         const range = at ? rangeAt(doc, idx, at.start, at.end) : null;
         if (at && range) Object.assign(f, { range, start: at.start, end: at.end });
       } else if (a?.type === "element") {
