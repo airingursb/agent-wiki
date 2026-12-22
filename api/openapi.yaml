@@ -901,6 +901,12 @@ paths:
         - name: state
           in: query
           schema: { type: string, enum: [open, resolved, all], default: all }
+        - name: found_in_live
+          in: query
+          description: |
+            `true` adds `found_in_live` to each thread (§11.3, D17). Off by default: it reads the
+            live version's body, and the reader finds anchors in the real DOM itself.
+          schema: { type: boolean, default: false }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
@@ -3184,6 +3190,14 @@ components:
             handoff:
               description: The thread's latest handoff, or null when it has none (v0.2).
               oneOf: [{ $ref: "#/components/schemas/Handoff" }, { type: "null" }]
+            found_in_live:
+              type: [boolean, "null"]
+              description: |
+                Only with `?found_in_live=true`. Whether the anchor's text, element or image is
+                still in the live version, judged from its stored HTML or Markdown: a hint, the
+                reader has the last word (D17). Null when the server can't tell: the page draws
+                itself with scripts, an element anchor has no `text`, or the page is too large to
+                search. Page anchors are always `true`.
 
     # ── handoffs (§11.5, D21) ──
     HandoffId: { type: string, pattern: "^ho_[0-9a-hjkmnp-tv-z]{12}$" }

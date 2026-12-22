@@ -127,8 +127,14 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 
 ### D17. Re-anchoring in the browser, not written back
 
-- **Recommendation**: the bridge re-anchors on load; results aren't saved; the server only computes a `found_in_live` hint from the rendition for the CLI.
+- Status: **decided** (#101).
+- **Recommendation**: the bridge re-anchors on load; results aren't saved; the server only computes a `found_in_live` hint for the CLI.
 - Why: the browser has the real DOM; writing back re-anchored positions would compound errors across versions.
+- **Details**:
+  - The hint is computed from the live version's stored body, not from the rendition: the rendition is Markdown, so its `**`, `|` and link syntax would hide unchanged quotes.
+  - It is opt-in (`GET /pages/{id}/comments?found_in_live=true`, sent by `awiki comments`), so the reader's thread refreshes don't pay for it.
+  - It is `true`, `false` or `null`. Null means the server can't tell (the text may be drawn by scripts, an element anchor without `text`, a search over budget): an agent should open the page rather than assume the text is gone.
+  - Matching is one function in `core`, shared by the bridge, the server and the CLI, so they agree on what "still there" means.
 
 ### D20. No permission cache
 
