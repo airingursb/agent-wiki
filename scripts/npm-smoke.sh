@@ -50,4 +50,13 @@ asset=$(printf '%s' "$page" | grep -oE '/_shell/assets/[^"]+\.js' | head -1 || t
 curl -fsS -o /dev/null "http://127.0.0.1:$port$asset" || fail "reader asset $asset"
 curl -fsS -o /dev/null "http://127.0.0.1:$((port + 1))/bridge.js" || fail "content origin bridge"
 
+echo "== local review"
+# The background process and @awiki/server/review, from the packed files.
+export XDG_STATE_HOME="$tmp/state" XDG_CONFIG_HOME="$tmp/config"
+printf '<h1>Draft</h1>' >"$tmp/draft.html"
+review=$(cd "$tmp" && "$awiki" review draft.html --no-open --json) || fail "awiki review"
+url=$(printf '%s' "$review" | node -e 'process.stdin.on("data",d=>console.log(JSON.parse(d).url))')
+curl -fsSL -b "$tmp/review-cookies" -c "$tmp/review-cookies" "$url" | grep -q 'id="awiki-shell"' || fail "review page"
+"$awiki" review stop --json >/dev/null || fail "awiki review stop"
+
 echo "ok: awiki $want"

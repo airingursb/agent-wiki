@@ -26,6 +26,11 @@ export interface Io {
   stdoutIsTTY: boolean;
   /** Writes to stdout right away; long-running commands (`server`) print before they return. */
   print?: (text: string) => void;
+  /**
+   * Runs this CLI again with `args` as a background process that outlives this
+   * one, its output going to `logFile` (`awiki review`).
+   */
+  startDetached?: (args: string[], logFile: string) => Promise<{ exited: Promise<unknown> }>;
   /** Resolves with the signal name when the process is asked to stop (SIGINT, SIGTERM). */
   waitForShutdown?: () => Promise<string>;
 }

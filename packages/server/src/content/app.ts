@@ -25,6 +25,9 @@ import { verifyPass } from "./pass.js";
 /** `packages/reader/dist/bridge.js`, from both `src/content` and `dist/content`. */
 const DEFAULT_BRIDGE = fileURLToPath(new URL("../../../reader/dist/bridge.js", import.meta.url));
 
+export const readBridge = (path?: string): Promise<Buffer | null> =>
+  readFile(path ?? DEFAULT_BRIDGE).catch(() => null);
+
 /** CSP for author content (§16.2); `none` drops the `https:` sources (D9). */
 export function contentCsp(appOriginValue: string, external: "https" | "none" = "https"): string {
   const ext = external === "https" ? " https:" : "";
@@ -69,7 +72,7 @@ export function injectBridge(html: string, parentOrigin: string): string {
  * shown escaped in a `<pre>`. The reader still gets headings from the bridge
  * only for HTML; a real renderer is a follow-up.
  */
-function markdownDocument(source: string, title: string): string {
+export function markdownDocument(source: string, title: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:15px/1.6 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem}pre{white-space:pre-wrap;font:inherit}</style></head><body><pre class="awiki-md">${escapeHtml(source)}</pre></body></html>`;
 }
 
@@ -83,7 +86,7 @@ export function createContentApp(deps: AppDeps): Hono {
   });
 
   app.get("/bridge.js", async (c) => {
-    bridge ??= readFile(deps.config.bridgePath ?? DEFAULT_BRIDGE).catch(() => null);
+    bridge ??= readBridge(deps.config.bridgePath);
     const bytes = await bridge;
     if (!bytes) return c.text("Not found", 404);
     c.header("Content-Type", "text/javascript; charset=utf-8");

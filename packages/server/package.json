@@ -11,6 +11,10 @@
     "./start": {
       "types": "./dist/start/index.d.ts",
       "default": "./dist/start/index.js"
+    },
+    "./review": {
+      "types": "./dist/review/index.d.ts",
+      "default": "./dist/review/index.js"
     }
   },
   "scripts": {

@@ -105,12 +105,14 @@ $ awiki watch --json
 
 ## 11.7 Local review server
 
-`awiki review report.html` (or a page selector) is the same loop without a server round-trip, for iterating on a draft before publishing:
+`awiki review report.html` is the same loop without a server round-trip, for iterating on a draft before publishing. It takes a local HTML or Markdown file; for a published page, save its source first (`awiki content <page> --out draft.html`).
 
-1. Starts `http://127.0.0.1:<port>` serving the file inside the same reader shell in **local mode** (no account, notes stored in `.awiki-review/<file>.json` next to the file).
-2. Opens the browser; the person selects text or elements and writes notes.
-3. `awiki review wait` (in the agent's session) blocks until notes arrive (≤ 55 s per call), prints them as JSON.
+1. Starts `http://127.0.0.1:<port>` in the background, serving the file inside the same reader shell in **local mode** (no account, notes stored in `.awiki-review/<file>.json` next to the file, with a `.gitignore` so they stay out of commits). Local mode has no sharing, reactions, handoffs or older versions.
+2. Opens the browser; the person selects text, or comments on the whole page, and writes notes. (Notes on elements come with the reader's comment mode, §11.2.)
+3. `awiki review wait` (in the agent's session) blocks until notes arrive (50 s per call by default), prints them as JSON. Each thread is given out once, and again when the person replies, edits or reopens it.
 4. The agent edits the file; the server watches it and reloads the page; `awiki review resolve <id> --note …` marks notes handled.
 5. `awiki review stop` ends it. Notes can be published later as comments with `awiki publish --with-review-notes` (v0.3, D22).
 
-Only one agent session "owns" a review server; a second `review wait` gets `conflict` unless `--takeover`.
+Only one agent session "owns" a review server; a second `review wait` gets `conflict` (`owned`) unless `--takeover`.
+
+**Security.** Notes become work for an agent, so nothing but the person's browser may write them. The server listens on 127.0.0.1 only and checks `Host` (DNS rebinding); every request needs the review's random key (a `SameSite=Strict` cookie set by the opened address, or a bearer token for the CLI, kept in a 0600 file in the state directory); browser writes also need our `Origin`. The draft runs in the usual sandbox from a second port, with the content origin's CSP, so it can't reach the API. A review with no open tab and no waiting agent stops after 8 hours.

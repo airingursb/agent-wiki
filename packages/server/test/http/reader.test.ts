@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { cssOf } from "../../src/http/shell-assets.js";
 import { passKey, type ServerConfig, verifyPass } from "../../src/index.js";
-import { cssOf } from "../../src/routes/reader.js";
 import { ENGINES } from "../store/harness.js";
 import { ORIGIN, useApp } from "./app.js";
 
