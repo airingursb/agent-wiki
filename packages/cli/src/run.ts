@@ -57,6 +57,7 @@ import {
 } from "./commands/read.js";
 import { REVIEW_FLAGS, review } from "./commands/review.js";
 import { SERVER_FLAGS, server } from "./commands/server.js";
+import { SETUP_FLAGS, setup } from "./commands/setup.js";
 import { SPACE_FLAGS, space } from "./commands/space.js";
 import {
   SUBSCRIBE_FLAGS,
@@ -114,6 +115,7 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   mv: { flags: MV_FLAGS, run: mv },
   delete: { flags: DELETE_FLAGS, run: deleteCommand },
   restore: { flags: RESTORE_FLAGS, run: restore },
+  setup: { flags: SETUP_FLAGS, run: setup },
   server: { flags: SERVER_FLAGS, run: server },
 };
 

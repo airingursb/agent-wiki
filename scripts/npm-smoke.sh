@@ -59,4 +59,8 @@ url=$(printf '%s' "$review" | node -e 'process.stdin.on("data",d=>console.log(JS
 curl -fsSL -b "$tmp/review-cookies" -c "$tmp/review-cookies" "$url" | grep -q 'id="awiki-shell"' || fail "review page"
 "$awiki" review stop --json >/dev/null || fail "awiki review stop"
 
+echo "== skills"
+HOME="$tmp" "$awiki" setup skills --agent claude --json >/dev/null || fail "awiki setup skills"
+[ -s "$tmp/.claude/skills/awiki-review/references/conflicts.md" ] || fail "guides not installed"
+
 echo "ok: awiki $want"

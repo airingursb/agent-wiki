@@ -48,7 +48,7 @@ awiki
 ├─ pdf <page> [-o out.pdf] [--version N] [--paper A4] [--landscape]              [0.4]
 ├─ mcp                                                [0.4]  §17.3
 ├─ kb mount <space|folder> <dir> · kb sync [<dir>] · kb ls · kb unmount <dir>     [0.5]  §13.5
-├─ setup skills [--agent claude|codex|cursor|all] [--dry-run]                     [0.2]  §17.2
+├─ setup skills [--agent claude|codex|cursor|all] [--dry-run] [--link] [--force]   [0.2]  §17.2
 └─ server [--data dir] [--port p] [--content-port p] [--config file]             [0.1]  §18
 ```
 
