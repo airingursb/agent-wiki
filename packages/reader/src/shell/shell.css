@@ -120,6 +120,13 @@ body,
   border-radius: 999px;
   color: var(--awiki-muted);
 }
+.awiki-local {
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 999px;
+  color: var(--awiki-muted);
+}
 .awiki-visibility.vis-public {
   border-color: #d4a72c;
   background: #fff8c5;

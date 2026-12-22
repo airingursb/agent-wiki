@@ -33,6 +33,11 @@ export interface ShellInput {
   share: ShareInput | null;
   /** Who is reading and what the comments panel may offer; the server re-checks every write. */
   viewer: ViewerInput;
+  /**
+   * Set by `awiki review` (§11.7): a draft on this computer, not a page. No
+   * sharing, home, reactions, handoffs or older versions; the rest is the same.
+   */
+  local?: { file: string } | null | undefined;
 }
 
 export interface ViewerInput {
@@ -73,6 +78,11 @@ function parseShare(raw: unknown): ShareInput | null {
   const name = str(owner?.display_name, 200);
   if (typeof r.link_edit !== "boolean" || handle === null || name === null) return null;
   return { link_edit: r.link_edit, owner: { handle, display_name: name } };
+}
+
+function parseLocal(raw: unknown): { file: string } | null {
+  const file = str((raw as Record<string, unknown> | null | undefined)?.file, 1000);
+  return file === null ? null : { file };
 }
 
 const VISIBILITIES = ["private", "password", "internal", "public"] as const;
@@ -131,6 +141,7 @@ export function parseShellInput(raw: unknown): ShellInput | null {
     display: parseDisplay(r.display),
     share: parseShare(r.share),
     viewer: parseViewer(r.viewer),
+    local: parseLocal(r.local),
   };
 }
 

@@ -175,8 +175,12 @@ export function App({ input }: { input: ShellInput }) {
     >
       {display.header !== "none" && (
         <header class="awiki-topbar">
-          <a class="awiki-home-link" href="/" title="All pages">
-            <span class="awiki-sr">All pages</span>
+          <a
+            class="awiki-home-link"
+            href="/"
+            title={input.local ? "Reload the draft" : "All pages"}
+          >
+            <span class="awiki-sr">{input.local ? "Reload the draft" : "All pages"}</span>
             <svg
               width="18"
               height="18"
@@ -206,7 +210,16 @@ export function App({ input }: { input: ShellInput }) {
               </time>
             </span>
           )}
-          <Share pageId={page.id} visibility={page.visibility} share={input.share} />
+          {input.local ? (
+            <span
+              class="awiki-share awiki-local"
+              title="Only on this computer; nothing is published"
+            >
+              Local review
+            </span>
+          ) : (
+            <Share pageId={page.id} visibility={page.visibility} share={input.share} />
+          )}
           {commentsButton}
         </header>
       )}
@@ -234,7 +247,14 @@ export function App({ input }: { input: ShellInput }) {
           }}
         />
       </main>
-      {notice && <LiveNotice notice={notice} pageId={page.id} dismiss={() => setNotice(null)} />}
+      {notice && (
+        <LiveNotice
+          notice={notice}
+          href={input.local ? "/" : `/p/${encodeURIComponent(page.id)}`}
+          local={Boolean(input.local)}
+          dismiss={() => setNotice(null)}
+        />
+      )}
       {comments.enabled && comments.open && <CommentsPanel s={comments} input={shown} />}
       {comments.enabled && input.viewer.can_comment && (
         <SelectionButton s={comments} frame={frame.current} />
@@ -245,11 +265,13 @@ export function App({ input }: { input: ShellInput }) {
 
 function LiveNotice({
   notice,
-  pageId,
+  href,
+  local,
   dismiss,
 }: {
   notice: Notice;
-  pageId: string;
+  href: string;
+  local: boolean;
   dismiss: () => void;
 }) {
   const text =
@@ -261,11 +283,13 @@ function LiveNotice({
           ? `v${notice.number} is available.`
           : notice.kind === "deleted"
             ? "This page was deleted."
-            : "Live updates stopped. Reload to see changes.";
+            : local
+              ? "This review has ended. You can close the tab."
+              : "Live updates stopped. Reload to see changes.";
   return (
     <div class={`awiki-live ${notice.kind}`} role="status">
       <span>{text}</span>
-      {notice.kind === "available" && <a href={`/p/${encodeURIComponent(pageId)}`}>Open it</a>}
+      {notice.kind === "available" && <a href={href}>Open it</a>}
       {notice.kind !== "loading" && (
         <button type="button" class="awiki-live-close" onClick={dismiss} title="Dismiss">
           <span aria-hidden="true">×</span>

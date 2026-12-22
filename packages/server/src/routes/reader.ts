@@ -12,9 +12,6 @@
  * the same neutral page whether or not the page exists (hard rule 9): sign-in
  * for anonymous visitors, a 404 for signed-in ones.
  */
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   type Actor,
   AwikiError,
@@ -36,6 +33,7 @@ import { escapeHtml, htmlPage } from "../http/html.js";
 import { displayOf } from "../http/page-json.js";
 import { parseVersionSelector, resolveVersion } from "../http/pages.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
+import { ShellAssets } from "../http/shell-assets.js";
 import { loadPageAccess } from "../store/pages.js";
 import { getSpace } from "../store/spaces.js";
 import { readCtx } from "../store/tx.js";
@@ -44,74 +42,18 @@ import { mintPass, unlockPage } from "./content-access.js";
 import { homeRoutes } from "./home.js";
 import { sameOrigin } from "./login-pages.js";
 
-const DEFAULT_SHELL_DIR = fileURLToPath(new URL("../../../reader/dist/shell", import.meta.url));
-const SHELL_ENTRY = "src/shell/main.tsx";
 const PAGE_REF = /^(pg_[0-9a-hjkmnp-tv-z]{12})(?:@([^/]{1,64}))?$/;
-const ASSET = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(js|css|map)$/;
-
-type ShellAssets = AppPageAssets;
-
-/**
- * The stylesheets an entry needs: its own and those of every chunk it imports.
- * Vite moves CSS shared by two entries (home.css) into the shared chunk.
- */
-export function cssOf(
-  m: Record<string, { css?: string[]; imports?: string[] }>,
-  entry: string,
-): string[] {
-  const css: string[] = [];
-  const seen = new Set<string>();
-  const walk = (key: string) => {
-    if (seen.has(key)) return;
-    seen.add(key);
-    const chunk = m[key];
-    for (const i of chunk?.imports ?? []) walk(i);
-    for (const c of chunk?.css ?? []) if (!css.includes(c)) css.push(c);
-  };
-  walk(entry);
-  return css;
-}
 
 export function readerRoutes(
   app: Hono<AppEnv>,
   deps: AppDeps,
   unlockFailures: FixedWindowLimiter,
 ): void {
-  const shellDir = deps.config.shellDir ?? DEFAULT_SHELL_DIR;
-  type Manifest = Record<string, { file?: string; css?: string[]; imports?: string[] }>;
-  let manifest: Promise<Manifest | null> | undefined;
-  /** The built files of one Vite entry (`src/shell/main.tsx`, `src/home/main.tsx`). */
-  const loadAssets = async (entry: string = SHELL_ENTRY): Promise<ShellAssets | null> => {
-    manifest ??= readFile(join(shellDir, ".vite", "manifest.json"), "utf8")
-      .then((text) => JSON.parse(text) as Manifest)
-      .catch(() => null);
-    const m = await manifest;
-    // Don't remember a missing build: after `pnpm build` the next request finds it.
-    if (!m) manifest = undefined;
-    const found = m?.[entry];
-    return m && found?.file ? { js: found.file, css: cssOf(m, entry) } : null;
-  };
+  const assets = new ShellAssets(deps.config.shellDir);
 
-  homeRoutes(app, deps, loadAssets);
+  homeRoutes(app, deps, (entry) => assets.entry(entry));
 
-  app.get("/_shell/assets/:file", async (c) => {
-    const file = c.req.param("file");
-    if (!ASSET.test(file)) return c.text("Not found", 404);
-    const bytes = await readFile(join(shellDir, "assets", file)).catch(() => null);
-    if (!bytes) return c.text("Not found", 404);
-    const type = file.endsWith(".css")
-      ? "text/css"
-      : file.endsWith(".js")
-        ? "text/javascript"
-        : "application/json";
-    return new Response(bytes, {
-      headers: {
-        "Content-Type": `${type}; charset=utf-8`,
-        "Cache-Control": "public, max-age=31536000, immutable",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
-  });
+  app.get("/_shell/assets/:file", (c) => assets.serve(c.req.param("file")));
 
   /** The neutral answer for anyone who can't read the page; never names it. */
   const cannotRead = (c: Context<AppEnv>, ref: string, actor: Actor) => {
@@ -185,7 +127,7 @@ export function readerRoutes(
       throw err;
     }
 
-    const shell = await loadAssets();
+    const shell = await assets.entry();
     if (!shell) {
       return htmlPage(
         c,
@@ -239,7 +181,7 @@ async function shellPage(
   access: PageAccess,
   version: VersionsTable,
   actor: Actor,
-  shell: ShellAssets,
+  shell: AppPageAssets,
 ) {
   const ctx = readCtx(deps.db, deps.clock);
   const canShare = manageDenial(actor, access, "share") === null;

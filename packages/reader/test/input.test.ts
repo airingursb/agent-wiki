@@ -26,6 +26,7 @@ describe("parseShellInput", () => {
       display: { ...DEFAULT_DISPLAY, toc: "on" },
       share: null,
       viewer: { me: null, can_comment: false, can_edit: false, can_manage: false },
+      local: null,
     });
   });
 

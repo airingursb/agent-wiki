@@ -196,7 +196,7 @@ function CommentItem({
         <p class="awiki-comment-body">{c.body}</p>
       )}
       {error && <p class="awiki-c-error">{error}</p>}
-      <Reactions c={c} s={s} can={input.viewer.can_comment} />
+      {!input.local && <Reactions c={c} s={s} can={input.viewer.can_comment} />}
     </div>
   );
 }
@@ -235,7 +235,7 @@ export function ThreadCard({
       onFocusIn={() => s.setActive(t.id)}
     >
       {quote && <blockquote class="awiki-quote">{quote}</blockquote>}
-      {orphaned && other && (
+      {orphaned && other && !input.local && (
         <a class="awiki-c-muted" href={`/p/${input.page.id}@${t.anchor_version?.number}`}>
           Made on v{t.anchor_version?.number} — view it there
         </a>
@@ -286,7 +286,7 @@ export function ThreadCard({
               {t.state === "open" ? "Resolve" : "Reopen"}
             </button>
           )}
-          {viewer.can_edit && t.state === "open" && canHandOffAgain(t.handoff) && (
+          {!input.local && viewer.can_edit && t.state === "open" && canHandOffAgain(t.handoff) && (
             <button
               type="button"
               class="awiki-c-btn"

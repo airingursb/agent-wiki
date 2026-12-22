@@ -55,6 +55,7 @@ import {
   VERSIONS_FLAGS,
   versions,
 } from "./commands/read.js";
+import { REVIEW_FLAGS, review } from "./commands/review.js";
 import { SERVER_FLAGS, server } from "./commands/server.js";
 import { SPACE_FLAGS, space } from "./commands/space.js";
 import {
@@ -93,6 +94,7 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   react: { flags: REACT_FLAGS, run: react },
   watch: { flags: WATCH_FLAGS, run: watch },
   handoff: { flags: HANDOFF_FLAGS, run: handoff },
+  review: { flags: REVIEW_FLAGS, run: review },
   subscribe: { flags: SUBSCRIBE_FLAGS, run: subscribe },
   unsubscribe: { flags: UNSUBSCRIBE_FLAGS, run: unsubscribe },
   publish: { flags: PUBLISH_FLAGS, run: publish },

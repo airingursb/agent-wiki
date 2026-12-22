@@ -2,6 +2,7 @@ import { VERSION } from "@awiki/core";
 import { HANDOFF_HELP } from "./help-handoff.js";
 import { MANAGE_HELP } from "./help-manage.js";
 import { READ_HELP } from "./help-read.js";
+import { REVIEW_HELP } from "./help-review.js";
 
 export const MAIN_HELP = `awiki ${VERSION}: publish pages for humans to review
 
@@ -23,6 +24,7 @@ Commands:
   react <cm_> <name> React to a comment (+1, heart, eyes, …)
   handoff <cm_>      Hand a thread to the page author's agent; ls, done, …
   watch              Wait for threads handed to you and claim them
+  review <file>      Collect notes on a local draft in the browser before publishing
   subscribe <page>   Follow a page's events (unsubscribe <page> stops)
   publish <file>     Publish a page, or a new version of a bound file
   pull <page>        Bring a local file up to the live version (merges local edits)
@@ -85,6 +87,7 @@ Examples:
   ...READ_HELP,
   ...MANAGE_HELP,
   ...HANDOFF_HELP,
+  ...REVIEW_HELP,
   login: `Usage: awiki login <url> [--token <token>] [--scopes <list>] [--no-browser]
 
 Signs in and makes <url> the default server.
