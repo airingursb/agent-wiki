@@ -2,12 +2,13 @@
  * `awiki folder` (D31): folders by path ("Reports/Q4"), never by id. The API
  * takes ids; paths are resolved through `GET /spaces/{space}/folders`.
  */
-import { AwikiError } from "@awiki/core";
+import { AwikiError, wrapUntrusted } from "@awiki/core";
 import type { List, Page } from "../api-types.js";
 import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import type { ApiClient } from "../client.js";
 import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js";
 import { notSignedIn } from "../credentials.js";
+import { folderOut, pageOut } from "../marked.js";
 import { resolvePage } from "../target.js";
 
 export const FOLDER_FLAGS = { space: "string", yes: "boolean" } as const;
@@ -124,7 +125,11 @@ export async function folder(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   if (sub === undefined || sub === "ls" || sub === "list") {
     if (!path) {
       const all = await listAllFolders(client, space);
-      return emit(ctx, { space, items: all }, all.length ? tree(all) : `No folders in ${space}.`);
+      return emit(
+        ctx,
+        { space, items: all.map(folderOut) },
+        all.length ? wrapUntrusted(tree(all), `${space} folders`) : `No folders in ${space}.`,
+      );
     }
     const { folder: f } = await resolveFolder(client, space, path);
     const pages = await client.request<List<Page>>("GET", "/pages", {
@@ -139,12 +144,12 @@ export async function folder(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     return emit(
       ctx,
       {
-        folder: f,
-        folders: subfolders,
-        items: pages.body.items,
+        folder: folderOut(f),
+        folders: subfolders.map(folderOut),
+        items: pages.body.items.map(pageOut),
         next_cursor: pages.body.next_cursor,
       },
-      lines.length ? lines.join("\n") : `${f.path} is empty.`,
+      lines.length ? wrapUntrusted(lines.join("\n"), `${f.path} listing`) : `${path} is empty.`,
     );
   }
 
@@ -152,7 +157,7 @@ export async function folder(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     const { folder: f, created } = await resolveFolder(client, space, needPath(), { create: true });
     return emit(
       ctx,
-      { folder: f, created: created.map((x) => x.path) },
+      { folder: folderOut(f), created: created.map((x) => x.path) },
       created.length ? `Created ${f.path} in ${space}.` : `${f.path} already exists.`,
     );
   }
@@ -175,7 +180,7 @@ export async function folder(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     }
     return emit(
       ctx,
-      { folder: f, [sub === "add" ? "added" : "removed"]: pages },
+      { folder: folderOut(f), [sub === "add" ? "added" : "removed"]: pages },
       `${sub === "add" ? "Added" : "Removed"} ${pages.length} page(s) ${sub === "add" ? "to" : "from"} ${f.path}.`,
     );
   }
@@ -196,7 +201,7 @@ export async function folder(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     const res = await client.request<Folder>("PATCH", `/folders/${f.id}`, {
       body: { name, parent_id: parent?.id ?? null },
     });
-    return emit(ctx, res.body, `Moved ${f.path} to ${res.body.path}.`);
+    return emit(ctx, folderOut(res.body), `Moved ${f.path} to ${res.body.path}.`);
   }
 
   if (sub === "rm") {

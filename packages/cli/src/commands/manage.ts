@@ -9,8 +9,8 @@ import type { Page, Visibility } from "../api-types.js";
 import { VISIBILITIES } from "../api-types.js";
 import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { type Ctx, emit, type Output } from "../context.js";
+import { type Person, pageOut, personOut } from "../marked.js";
 import { resolvePage } from "../target.js";
-import { pageOut } from "./read.js";
 
 type ManagedPage = Page & { link_edit?: boolean; deleted_at?: number | null };
 
@@ -86,14 +86,21 @@ export async function grant(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   }
   const user = userRef(args.positionals[1]);
   const t = await resolvePage(ctx, args.positionals[0], stringFlag(args, "server"));
-  const res = await t.client.request<{ user: { handle: string }; scope: string }>(
+  const res = await t.client.request<{ user: Person; scope: string; granted_by: Person }>(
     "PUT",
     `/pages/${t.page}/grants/${encodeURIComponent(user)}`,
     { body: { scope }, idempotent: true },
   );
   return emit(
     ctx,
-    { page: t.page, grant: res.body },
+    {
+      page: t.page,
+      grant: {
+        ...res.body,
+        user: personOut(res.body.user),
+        granted_by: personOut(res.body.granted_by),
+      },
+    },
     `granted ${scope} on ${t.page} to @${res.body.user.handle}`,
   );
 }

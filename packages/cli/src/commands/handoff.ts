@@ -4,37 +4,16 @@
  * bodies and names are written by others: `--json` marks them with
  * `untrustedField`, human output wraps them (hard rule 8).
  */
-import { AwikiError, isId, untrustedField, wrapUntrusted } from "@awiki/core";
+import { AwikiError, isId, wrapUntrusted } from "@awiki/core";
 import type { List } from "../api-types.js";
 import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import type { ApiClient } from "../client.js";
 import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js";
 import { notSignedIn } from "../credentials.js";
+import { type Handoff, handoffOut } from "../marked.js";
 import { agentFromEnv } from "../provenance.js";
 import { resolvePage } from "../target.js";
 import { type Comment, commentOut, type Thread, threadsText } from "./comment.js";
-
-interface UserRef {
-  id: string;
-  handle: string;
-  display_name: string;
-}
-export interface Handoff {
-  id: string;
-  page: string;
-  thread: string;
-  state: string;
-  requested_by: UserRef;
-  target: { user: UserRef; session: string | null };
-  reserved_until: number | null;
-  claim: { session: string | null; until: number } | null;
-  note: string | null;
-  agent_note: string | null;
-  result_version: { id: string; number: number } | null;
-  created_at: number;
-  updated_at: number;
-  expires_at: number;
-}
 
 export const WATCH_FLAGS = { once: "boolean", timeout: "string", page: "string" } as const;
 export const HANDOFF_FLAGS = {
@@ -50,22 +29,6 @@ export const HANDOFF_FLAGS = {
 
 /** The longest one server-side wait may be (`POST /handoffs/watch`). */
 const MAX_WAIT_S = 25;
-
-/** `--json`: what people and agents wrote is marked untrusted. */
-export function handoffOut(h: Handoff) {
-  const src = `handoff ${h.id} on ${h.page}`;
-  const user = (u: UserRef, what: string) => ({
-    ...u,
-    display_name: untrustedField(u.display_name, `${src} ${what}`),
-  });
-  return {
-    ...h,
-    requested_by: user(h.requested_by, "requester"),
-    target: { ...h.target, user: user(h.target.user, "target") },
-    note: h.note === null ? null : untrustedField(h.note, `${src} note`),
-    agent_note: h.agent_note === null ? null : untrustedField(h.agent_note, `${src} agent note`),
-  };
-}
 
 function line(h: Handoff): string {
   const v = h.result_version ? ` v${h.result_version.number}` : "";

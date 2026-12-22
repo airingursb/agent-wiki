@@ -73,7 +73,7 @@ test("review: note, wait, edit, reload, resolve", async ({ page }) => {
   expect(got.notes).toHaveLength(1);
   const [note] = got.notes;
   expect(note.body).toMatchObject({ untrusted: true, text: "Which percentile is on the axis?" });
-  expect(note.anchor.quote.exact).toBe("p99 latency dropped by 18%");
+  expect(note.anchor.quote.exact.text).toBe("p99 latency dropped by 18%");
 
   // The agent fixes the file; the page reloads and the note stays with its text.
   await writeFile(file, draft("p99 latency (ms) dropped by 18%"));
