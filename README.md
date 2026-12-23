@@ -17,7 +17,7 @@ agent ◄── awiki watch / awiki comments ◄───┘
 
 Every page gets a permanent id, immutable versions, anchored comments, four visibility levels and per-page grants, full-text and semantic search, and a Markdown rendition that other agents can read back as context. The CLI is the product: everything a human can do in the browser, an agent can do from the command line with `--json`.
 
-> **Status: early.** v0.1 (publishing, reading, access, spaces, folders and comments) and v0.2 (the agent review loop) work; nothing is released on npm yet. Some commands below belong to later milestones. This README describes the product; the full design is in [docs/design/](./docs/design/) (start with the [overview](./docs/design/00-overview.md)), open choices in [docs/DECISIONS.md](./docs/DECISIONS.md). See [Roadmap](#roadmap).
+> **Status: early.** v0.1 (publishing, reading, access, spaces, folders and comments) and v0.2 (the agent review loop) work, and of v0.3 everything but share links and access requests; nothing is released on npm yet. Some commands below belong to later milestones. This README describes the product; the full design is in [docs/design/](./docs/design/) (start with the [overview](./docs/design/00-overview.md)), open choices in [docs/DECISIONS.md](./docs/DECISIONS.md). See [Roadmap](#roadmap).
 
 ---
 
@@ -98,6 +98,8 @@ The binary is `awiki`. Conventions that hold for every command:
 | `awiki read <page>` | The Markdown rendition, for agents. `--section <heading> --data --check --version` |
 | `awiki content <page>` | Raw source of a version. |
 | `awiki list` / `awiki search "<query>"` | List pages you can see / search their titles and text. `--space --folder --kind --limit` |
+| `awiki related <page>` | Pages about the same thing, with the reasons. |
+| `awiki link <page>` | Link a page to an issue, task or pull request (also `publish --link issue=<url>`); `awiki list --link <url>` finds the pages for one. |
 | `awiki versions <page>` / `awiki diff <page> --from --to` | History and diffs. |
 | `awiki delete <page> --yes` / `awiki restore <page>` | Soft delete and restore. |
 
@@ -112,6 +114,8 @@ The binary is `awiki`. Conventions that hold for every command:
 | `awiki handoff <cm_>` / `awiki comment <page> --body … --handoff` | Hand a thread to the page author's agent (needs edit access). |
 | `awiki handoff ls\|show\|claim\|working\|done\|failed` | List handoffs for you (`--role requested` for yours), and report progress: `working` keeps the 10-minute claim, `done --version N` replies "Fixed in vN" and resolves the thread. |
 | `awiki review <file>` | Review a draft before publishing: open it in a browser on this computer, write notes, and the agent gets them with `awiki review wait`; the page reloads after each fix. |
+| `awiki notifications` | What concerns you: mentions, replies, handoffs, shares. `--unread`; `notifications read` marks them as seen. |
+| `awiki setup hooks` | Tell Claude Code and Codex about threads handed to you when a session starts. |
 | `awiki subscribe <page>` / `awiki unsubscribe <page>` | Follow a page you don't own: its new versions, comments and reactions reach your event stream (`GET /api/v1/events`). |
 
 ### Sharing and organisation
@@ -182,8 +186,8 @@ The binary is `awiki`. Conventions that hold for every command:
 | Milestone | Scope |
 | --- | --- |
 | **v0.1 Publish** (done) | Server with SQLite + disk, or Postgres + S3-compatible storage; `publish / get / read / content / list / versions / diff / pull`; ids, slugs, selectors; base-version conflict protection; provenance; visibility levels and per-page user grants; team spaces with members, settings and pictures; accounts with invites; folders; text-anchored comments with threads, replies and reactions (browser and CLI); shared-with-me and trash; reader shell with TOC; API tokens; npm package and Docker image. |
-| **v0.2 Review loop** | Handoff of a comment thread to the authoring agent and `awiki watch`; live reload and thread refresh over SSE; subscriptions; fuzzy re-anchoring; local `review` server; agent skill pack and `awiki setup skills`. |
-| **v0.3 Find** | Markdown rendition for every kind; keyword + semantic search; related pages; share links, access requests. |
+| **v0.2 Review loop** (done) | Handoff of a comment thread to the authoring agent and `awiki watch`; live reload and thread refresh over SSE; subscriptions; fuzzy re-anchoring; local `review` server; agent skill pack and `awiki setup skills`. |
+| **v0.3 Find** | Keyword search in titles and text, Chinese included; optional semantic search; related pages; links from pages to issues and pull requests; notifications; a session hook for agents; share links and access requests (in progress). |
 | **v0.4 Rich pages** | Assets; slides with presenter mode; web app pages; element and image comments; PDF export; MCP server. |
 | **v0.5 Knowledge base** | `kb mount` / `kb sync`; Postgres + S3 deployment; OIDC. |
 | **Later** | Bilingual pages, suggestion mode, forks and merges, embedded data store for web apps, whiteboards, block-level collaborative docs. |
