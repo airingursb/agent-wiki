@@ -16,6 +16,7 @@ import { createContentApp } from "../content/app.js";
 import { type Db, openPostgres, openSqlite } from "../db/connect.js";
 import { migrate } from "../db/migrate.js";
 import { createApp } from "../index.js";
+import { SearchIndexer } from "../search/indexer.js";
 import { transaction } from "../store/tx.js";
 import { createUser, getUserByHandle } from "../store/users.js";
 import type { StartConfig } from "./config.js";
@@ -130,11 +131,9 @@ export async function startServer(
       trustProxy: start.trustProxy,
     };
     const warnings = checkOrigins(config);
-    const deps = {
-      db,
-      blobs: start.s3 ? new S3BlobStore(start.s3) : new DiskBlobStore(start.blobsDir),
-      config,
-    };
+    const blobs = start.s3 ? new S3BlobStore(start.s3) : new DiskBlobStore(start.blobsDir);
+    const indexer = new SearchIndexer({ db, blobs }, (m) => console.error(m));
+    const deps = { db, blobs, config, indexer };
     const appFetch = createApp(deps).fetch;
     const contentFetch = createContentApp(deps).fetch;
     let app: ServerType;
@@ -162,6 +161,7 @@ export async function startServer(
     const bootstrapPassword = start.bootstrapAdmin
       ? await bootstrapAdmin(db, start.bootstrapAdmin)
       : null;
+    indexer.start();
     return {
       appAddress: addressOf(app),
       contentAddress: addressOf(content),
@@ -171,6 +171,7 @@ export async function startServer(
       warnings,
       async close() {
         await Promise.all(opened.map((s) => new Promise<void>((r) => s.close(() => r()))));
+        await indexer.close();
         await db.close();
       },
     };

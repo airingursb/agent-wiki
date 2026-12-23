@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { Io } from "../src/context.js";
 import { run } from "../src/run.js";
-import { call, cli, SERVER, tokenFor, useRealServer } from "./helpers/real-server.js";
+import { call, cli, indexed, SERVER, tokenFor, useRealServer } from "./helpers/real-server.js";
 
 /**
  * v0.2 acceptance 5 (§20.2, §16.4, hard rule 8): text written by other people
@@ -140,6 +140,7 @@ describe("untrusted text in agent-facing output (§16.4)", () => {
     await mallory.j("folder", "mkdir", `${EVIL}/${EVIL}`, "--space", "shared");
     await mallory.j("folder", "add", EVIL, theirs, "--space", "shared");
 
+    await indexed();
     expect
       .soft(
         await sweep(alice.r, [
@@ -155,6 +156,8 @@ describe("untrusted text in agent-facing output (§16.4)", () => {
           ["versions", theirs],
           ["diff", theirs, "--from", "1", "--to", "2"],
           ["list", "--owner", "bob"],
+          ["search", "ignore", "previous"],
+          ["search", "v2"],
           ["resolve", theirs],
           ["get", page],
           ["versions", page],

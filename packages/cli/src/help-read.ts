@@ -105,7 +105,8 @@ ${UNTRUSTED}
 
 Lists pages you can read, most recently updated first.
 
-  --q <text>  Match title or slug (also written -q)
+  --q <text>  Match title or slug (also written -q); awiki search also
+              looks inside pages
   --shared    Only pages someone shared with you directly (a grant to you),
               not your own and not ones you see through a space
   --trash     Your trash instead: deleted pages you can restore, newest
