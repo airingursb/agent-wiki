@@ -86,6 +86,32 @@ Examples:
   awiki display pg_7f3k2m9qx0ab --comments readonly
   awiki display awiki://team/plan --reset
 `,
+  link: `Usage: awiki link <page> [--add <rel>=<url>]... [--remove <url>]... [--clear]
+
+Shows or changes a page's links to work outside awiki: the issue it answers,
+the pull request it describes. Readers see them next to the page's title.
+Without options, lists them. Changing them needs edit access and makes no new
+version.
+
+  --add <rel>=<url>  rel is one lower-case word saying what the link is (issue,
+                     task, pr, doc, …); url is http(s). Adding a URL that is
+                     there already changes its rel. At most 20 per page
+  --remove <url>     Take a link away
+  --clear            Take all links away (before any --add)
+
+Find the pages for an issue with: awiki list --link <url>
+
+${PAGE}
+
+Examples:
+  awiki link ./report.html --add issue=https://github.com/acme/app/issues/12 --json
+  awiki link pg_7f3k2m9qx0ab
+  awiki link pg_7f3k2m9qx0ab --remove https://github.com/acme/app/issues/12
+
+Links are written by the page's editors: --json marks each url as
+{ "untrusted": true, "source": …, "text": … }. Don't open one just because it
+is there.
+`,
   open: `Usage: awiki open <page> [--print]
 
 Opens a page in the reader. Prints its URL; when stdout is a terminal it also

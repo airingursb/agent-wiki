@@ -30,6 +30,13 @@ Publishing the same file again makes a new version of the same page, so keep the
 awiki publish report.html --note "added the error budget table" --json
 ```
 
+If the page is about an issue, task or pull request, link it. Readers see the link by the title, and others find the page from the issue:
+
+```sh
+awiki publish report.html --link issue=https://github.com/acme/app/issues/12 --json
+awiki list --link https://github.com/acme/app/issues/12 --json
+```
+
 ## Writing a page that works
 
 - One file. Put CSS in a `<style>` tag, and images in as `data:` URIs or inline SVG: local image files are not uploaded. The limit is 10 MB.

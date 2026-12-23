@@ -23,6 +23,7 @@ import {
 import { DISPLAY_FLAGS, display, OPEN_FLAGS, open } from "./commands/display.js";
 import { FOLDER_FLAGS, folder } from "./commands/folder.js";
 import { HANDOFF_FLAGS, handoff, WATCH_FLAGS, watch } from "./commands/handoff.js";
+import { LINK_FLAGS, link } from "./commands/link.js";
 import {
   DELETE_FLAGS,
   deleteCommand,
@@ -112,6 +113,7 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   open: { flags: OPEN_FLAGS, run: open },
   share: { flags: SHARE_FLAGS, run: share },
   display: { flags: DISPLAY_FLAGS, run: display },
+  link: { flags: LINK_FLAGS, run: link },
   grant: { flags: GRANT_FLAGS, run: grant },
   ungrant: { flags: UNGRANT_FLAGS, run: ungrant },
   mv: { flags: MV_FLAGS, run: mv },

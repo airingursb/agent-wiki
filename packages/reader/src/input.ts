@@ -15,6 +15,8 @@ export interface ShellInput {
     /** e.g. `awiki://alice/q4-report`. */
     address: string | null;
     visibility: "private" | "password" | "internal" | "public";
+    /** Links to outside work, http(s) only (§15.6). Absent: none. */
+    links?: PageLink[];
   };
   version: {
     id: string;
@@ -38,6 +40,20 @@ export interface ShellInput {
    * sharing, home, reactions, handoffs or older versions; the rest is the same.
    */
   local?: { file: string } | null | undefined;
+}
+
+export interface PageLink {
+  rel: string;
+  url: string;
+}
+
+function parseLinks(raw: unknown): PageLink[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 20).flatMap((l: Partial<PageLink> | null) => {
+    const rel = str(l?.rel, 32);
+    const url = str(l?.url, 2048);
+    return rel !== null && url !== null && isHttpUrl(url) ? [{ rel, url }] : [];
+  });
 }
 
 export interface ViewerInput {
@@ -130,7 +146,7 @@ export function parseShellInput(raw: unknown): ShellInput | null {
     return null;
   }
   return {
-    page: { id, title, address, visibility },
+    page: { id, title, address, visibility, links: parseLinks(page.links) },
     version: {
       id: vid,
       number,

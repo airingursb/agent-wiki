@@ -8,6 +8,7 @@ import { parseShellInput } from "../input.js";
 import { App } from "./App.js";
 import "./shell.css";
 import "./comments.css";
+import "./links.css";
 
 const root = document.getElementById("awiki-root");
 const raw = document.getElementById("awiki-shell")?.textContent ?? "";

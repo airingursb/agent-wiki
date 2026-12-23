@@ -41,6 +41,7 @@ Commands:
   open <page>        Open a page in the browser (or print its URL)
   share <page>       Change visibility, password or link editing
   display <page>     Change the reader chrome: header, TOC, comments, meta
+  link <page>        Link a page to outside work: an issue, a task, a PR
   grant <page> <u>   Give someone read or edit access (ungrant removes it)
   mv <page>          Rename a page or move it to another space
   delete <page>      Move a page to the trash (--yes); restore <page> brings it back
@@ -340,6 +341,9 @@ overwriting their work. Unchanged content creates no version.
 Options:
   --title <text>       Page title (default: from the page, then the file name)
   --note <text>        One line: what changed
+  --link <rel>=<url>   Link the page to outside work, like
+                       issue=https://github.com/acme/app/issues/12. Repeat it
+                       for more; links from before stay (see awiki link)
   --space <space>      Space for a new page (default: your personal space)
   --folder <path>      Also put the page in this folder, like "Reports/Q4". It
                        must exist (awiki folder mkdir); it is looked up in
