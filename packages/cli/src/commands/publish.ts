@@ -11,7 +11,7 @@ import {
   VISIBILITIES,
   type Visibility,
 } from "../api-types.js";
-import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
+import { boolFlag, listFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { type Binding, bindingKey, getBinding, saveBaseCopy, saveBinding } from "../bindings.js";
 import { type ApiClient, ApiError } from "../client.js";
 import { normalizeServer } from "../config.js";
@@ -20,6 +20,7 @@ import { notSignedIn } from "../credentials.js";
 import { pageOut, versionOut } from "../marked.js";
 import { collectProvenance, PROVENANCE_MODES, type ProvenanceMode } from "../provenance.js";
 import { folderSpace, resolveFolder } from "./folder.js";
+import { addLinks, parseLinks } from "./link.js";
 
 export const PUBLISH_FLAGS = {
   stdin: "boolean",
@@ -28,6 +29,7 @@ export const PUBLISH_FLAGS = {
   space: "string",
   folder: "string",
   note: "string",
+  link: "list",
   kind: "string",
   visibility: "string",
   page: "string",
@@ -76,6 +78,7 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const kind = parseKind(args);
   const visibility = parseVisibility(args);
   const provenanceMode = parseProvenanceMode(args);
+  const links = parseLinks(listFlag(args, "link"));
   const force = boolFlag(args, "force");
   const key = file ? await bindingKey(file, ctx.io.cwd) : null;
 
@@ -152,12 +155,14 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
         `/folders/${folderId}/pages/${encodeURIComponent(result.page.id)}`,
       );
     }
+    if (links.length) result.page = await addLinks(client, result.page, links);
   } else {
     const slug = stringFlag(args, "slug");
     if (slug) fields.slug = slug;
     const space = stringFlag(args, "space");
     if (space) fields.space = space;
     if (folderId) fields.folder = folderId;
+    if (links.length) fields.links = links;
     result = (
       await client.request<PublishResult>("POST", "/pages", { body: fields, idempotent: true })
     ).body;

@@ -4,6 +4,7 @@ import type { ShellInput } from "../input.js";
 import { acceptMessage, type Heading, type ShellMessage, shellMessage } from "../protocol.js";
 import { liveView } from "./api.js";
 import { CommentsPanel, SelectionButton } from "./Comments.js";
+import { Links } from "./Links.js";
 import { Share } from "./Share.js";
 import { Toc } from "./Toc.js";
 import { useComments } from "./useComments.js";
@@ -210,6 +211,7 @@ export function App({ input }: { input: ShellInput }) {
               </time>
             </span>
           )}
+          {page.links && <Links links={page.links} />}
           {input.local ? (
             <span
               class="awiki-share awiki-local"

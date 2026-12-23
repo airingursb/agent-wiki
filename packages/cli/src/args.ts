@@ -1,11 +1,16 @@
 import { AwikiError } from "@awiki/core";
 
-/** How a flag takes its value: `string` flags need one, `boolean` flags never take one. */
-export type FlagSpec = Record<string, "string" | "boolean">;
+/**
+ * How a flag takes its value: `string` flags need one, `list` flags need one
+ * each time and may be repeated, `boolean` flags never take one.
+ */
+export type FlagSpec = Record<string, "string" | "list" | "boolean">;
 
 export interface ParsedArgs {
   positionals: string[];
   flags: Map<string, string | true>;
+  /** Every value of each `list` flag, in order. */
+  lists: Map<string, string[]>;
 }
 
 /** Flags every command accepts. */
@@ -20,6 +25,7 @@ export function parseArgs(argv: string[], spec: FlagSpec, command: string): Pars
   const all: FlagSpec = { ...GLOBAL_FLAGS, ...spec };
   const positionals: string[] = [];
   const flags = new Map<string, string | true>();
+  const lists = new Map<string, string[]>();
   for (let i = 0; i < argv.length; i++) {
     // Single-letter aliases a command declares (`-q` for `--q` in list): `-x` → `--x`.
     const given = argv[i] as string;
@@ -64,14 +70,19 @@ export function parseArgs(argv: string[], spec: FlagSpec, command: string): Pars
         hint: `Run \`awiki ${command} --help\` to see its options.`,
       });
     }
-    flags.set(name, value);
+    if (type === "list") lists.set(name, [...(lists.get(name) ?? []), value]);
+    else flags.set(name, value);
   }
-  return { positionals, flags };
+  return { positionals, flags, lists };
 }
 
 export function stringFlag(args: ParsedArgs, name: string): string | undefined {
   const value = args.flags.get(name);
   return typeof value === "string" ? value : undefined;
+}
+
+export function listFlag(args: ParsedArgs, name: string): string[] {
+  return args.lists.get(name) ?? [];
 }
 
 export function boolFlag(args: ParsedArgs, name: string): boolean {

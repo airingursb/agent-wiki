@@ -9,7 +9,7 @@ POST /api/v1/tokens -> awiki token create
 DELETE /api/v1/tokens/:token_id -> awiki token revoke <tk_>
 POST /api/v1/pages -> awiki publish <file>
 POST /api/v1/pages/:page_id/versions -> awiki publish <file> (bound) / awiki publish --stdin --page <page>
-PATCH /api/v1/pages/:page_id -> awiki share <page> · awiki mv <page> · awiki display <page>
+PATCH /api/v1/pages/:page_id -> awiki share <page> · awiki mv <page> · awiki display <page> · awiki link <page>
 DELETE /api/v1/pages/:page_id -> awiki delete <page> --yes
 POST /api/v1/pages/:page_id/restore -> awiki restore <page>
 POST /api/v1/pages/:page_id/passes -> awiki open <page> (the reader asks for a pass to load the content origin)

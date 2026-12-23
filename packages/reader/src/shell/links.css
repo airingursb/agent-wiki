@@ -1,0 +1,67 @@
+/* The author's links to outside work (§15.6). */
+.awiki-links {
+  position: relative;
+  flex: none;
+  font-size: 12px;
+}
+.awiki-links > a,
+.awiki-links > button {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 1px 9px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 999px;
+  color: var(--awiki-muted);
+  cursor: pointer;
+}
+.awiki-links > :is(a, button):is(:hover, :focus-visible) {
+  border-color: var(--awiki-muted);
+  color: var(--awiki-fg);
+}
+.awiki-links :is(a, button):focus-visible {
+  outline: 2px solid var(--awiki-accent);
+  outline-offset: 2px;
+}
+.awiki-link-rel {
+  font-weight: 600;
+}
+.awiki-links-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 10;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  max-width: min(480px, 80vw);
+  background: var(--awiki-bg);
+  border: 1px solid var(--awiki-line);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 16%);
+}
+.awiki-links-list a {
+  display: flex;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: var(--awiki-fg);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.awiki-links-list a:hover {
+  background: color-mix(in srgb, var(--awiki-fg) 6%, transparent);
+}
+.awiki-links-list .awiki-link-url {
+  color: var(--awiki-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 720px) {
+  .awiki-links {
+    display: none;
+  }
+}

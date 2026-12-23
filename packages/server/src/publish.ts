@@ -9,6 +9,7 @@ import {
   editDenial,
   isSlideDeck,
   manageDenial,
+  type PageLink,
   renderPage,
 } from "@awiki/core";
 import { hashPassword } from "./auth/password.js";
@@ -19,6 +20,7 @@ import { denialError } from "./http/pages.js";
 import { recordBlob } from "./store/blobs.js";
 import type { Ctx } from "./store/context.js";
 import { appendEvent } from "./store/events.js";
+import { setPageLinks } from "./store/page-links.js";
 import {
   dropAlias,
   getPage,
@@ -111,6 +113,7 @@ export interface CreateInput extends PublishInput {
   slug?: string;
   visibility?: PagesTable["visibility"];
   password?: string;
+  links?: PageLink[];
 }
 
 export interface PublishOutcome {
@@ -203,6 +206,7 @@ export async function createPage(
     forced: false,
     provenance: provenanceFor(w, input, false),
   });
+  if (input.links) await setPageLinks(ctx, page.id, input.links, w.actor.userId);
   const live = (await getPage(ctx, page.id)) as PagesTable;
   await appendEvent(ctx, {
     type: "page.created",

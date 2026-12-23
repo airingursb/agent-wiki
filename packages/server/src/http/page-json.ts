@@ -3,6 +3,7 @@ import { type Actor, canEdit, canManage, canRead, type PageAccess } from "@awiki
 import type { ServerConfig } from "../config.js";
 import type { PagesTable, VersionsTable } from "../db/schema.js";
 import type { Ctx } from "../store/context.js";
+import { getPageLinks } from "../store/page-links.js";
 import { getSpace } from "../store/spaces.js";
 import { getUser } from "../store/users.js";
 import { PURGE_AFTER_MS } from "./pages.js";
@@ -56,6 +57,7 @@ export async function pageJson(
     visibility: page.visibility,
     link_edit: page.link_edit === 1,
     display: displayOf(page),
+    links: await getPageLinks(ctx, page.id),
     live: page.live_version_id ? { id: page.live_version_id, number: page.live_number } : null,
     created_at: page.created_at,
     updated_at: page.updated_at,

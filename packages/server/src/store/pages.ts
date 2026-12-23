@@ -250,6 +250,8 @@ export interface ListPagesOptions {
   folderId?: string;
   /** Case-insensitive substring of the title. */
   q?: string;
+  /** Only pages that link to this (normalised) URL (§15.6). */
+  linkUrl?: string;
   /** Only pages with a user grant to this user that they don't own (D34). */
   sharedWith?: string;
   /** The trash instead of live pages: deleted pages the actor could manage, newest deletion first (D34). */
@@ -284,6 +286,13 @@ export function listReadablePages(ctx: Ctx, actor: Actor, o: ListPagesOptions) {
     full = full
       .where("owner_id", "!=", uid)
       .where("id", "in", ctx.q.selectFrom("grants").select("page_id").where("user_id", "=", uid));
+  }
+  if (o.linkUrl) {
+    full = full.where(
+      "id",
+      "in",
+      ctx.q.selectFrom("page_links").select("page_id").where("url", "=", o.linkUrl),
+    );
   }
   if (o.folderId) {
     full = full.where(

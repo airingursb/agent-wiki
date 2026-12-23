@@ -14,6 +14,7 @@ export * from "./errors.js";
 export * from "./find-text.js";
 export * from "./handoffs.js";
 export * from "./ids.js";
+export * from "./page-links.js";
 export * from "./page-text.js";
 export * from "./permissions.js";
 export * from "./permissions-sql.js";

@@ -51,6 +51,11 @@ export type Me =
       personal_space: SpaceRef;
     };
 
+export interface PageLink {
+  rel: string;
+  url: string;
+}
+
 export interface Page {
   id: string;
   space: SpaceRef;
@@ -60,6 +65,7 @@ export interface Page {
   title: string;
   kind: PageKind;
   visibility: Visibility;
+  links: PageLink[];
   live: VersionRef;
 }
 

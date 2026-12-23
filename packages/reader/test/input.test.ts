@@ -23,11 +23,19 @@ describe("parseShellInput", () => {
   it("keeps valid input, titles as given (rendered as text later)", () => {
     expect(parseShellInput(valid)).toEqual({
       ...valid,
+      page: { ...valid.page, links: [] },
       display: { ...DEFAULT_DISPLAY, toc: "on" },
       share: null,
       viewer: { me: null, can_comment: false, can_edit: false, can_manage: false },
       local: null,
     });
+  });
+
+  it("keeps http(s) links only", () => {
+    const ok = { rel: "issue", url: "https://x.example/1" };
+    const links = [ok, { rel: "x", url: "javascript:alert(1)" }, null, { rel: 1, url: ok.url }];
+    const parsed = parseShellInput({ ...valid, page: { ...valid.page, links } });
+    expect(parsed?.page.links).toEqual([ok]);
   });
 
   it("reads the viewer block strictly: only `true` grants anything", () => {

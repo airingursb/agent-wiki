@@ -1,5 +1,5 @@
 /** Validation of `CreatePageRequest` / `PublishVersionRequest` (api/openapi.yaml). */
-import { AwikiError, isId, NAME_PATTERN } from "@awiki/core";
+import { AwikiError, isId, NAME_PATTERN, parsePageLinks } from "@awiki/core";
 import type { CreateInput, Kind, PublishInput, UpdateInput, Writer } from "../publish.js";
 import type { Auth } from "./env.js";
 
@@ -130,6 +130,7 @@ export function parseCreate(
   if (slug !== undefined) out.slug = slug;
   if (visibility !== undefined) out.visibility = visibility;
   if (password !== undefined) out.password = password;
+  if (b.links !== undefined && b.links !== null) out.links = parsePageLinks(b.links);
   if (b.folder !== undefined && b.folder !== null) {
     if (typeof b.folder !== "string" || !isId("folder", b.folder)) {
       throw bad("folder", "`folder` must be a folder id (fd_…).", "pattern");
