@@ -14,81 +14,9 @@ import { ICONS, Icon } from "./icons.js";
 import type { HomeInput } from "./input.js";
 import { KIND_TAG, PageTable } from "./PageTable.js";
 import { NewSpace, SpaceGear, SpaceIcon } from "./Spaces.js";
+import { searchFor, TextMatches } from "./TextMatches.js";
 import { TrashTable } from "./Trash.js";
-
-/**
- * The home page (design: "文档管理"): pages the viewer can read, by space,
- * newest first. Everything shown comes from `GET /api/v1/pages`, which filters
- * by permission before paginating (AGENTS.md hard rule 6). Titles and names are
- * rendered as text.
- */
-export type View =
-  | { type: "all" }
-  | { type: "mine" }
-  | { type: "shared" }
-  | { type: "trash" }
-  | { type: "space"; name: string }
-  | { type: "folder"; id: string; space: string; path: string };
-
-const KINDS: { value: PageKind | null; label: string }[] = [
-  { value: null, label: "All" },
-  { value: "html", label: "HTML" },
-  { value: "md", label: "Markdown" },
-  { value: "slides", label: "Slides" },
-  { value: "app", label: "Apps" },
-];
-
-/** The API query for a view, kind filter and search text. */
-export function queryFor(view: View, kind: PageKind | null, q: string): PageListQuery {
-  const query: PageListQuery = {};
-  if (view.type === "mine") query.owner = "me";
-  if (view.type === "shared") query.shared = "true";
-  if (view.type === "trash") query.trash = "true";
-  if (view.type === "space") query.space = view.name;
-  if (view.type === "folder") query.folder = view.id;
-  if (kind) query.kind = kind;
-  const text = q.trim();
-  if (text) query.q = text.slice(0, 200);
-  return query;
-}
-
-/** "5 min ago", "yesterday", or a date for anything older than a week. */
-export function updatedLabel(ms: number, now: number = Date.now()): string {
-  const diff = Math.max(0, now - ms);
-  const min = Math.round(diff / 60_000);
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  if (min < 1) return "just now";
-  if (min < 60) return rtf.format(-min, "minute");
-  const h = Math.round(min / 60);
-  if (h < 24) return rtf.format(-h, "hour");
-  const d = Math.round(h / 24);
-  if (d < 7) return rtf.format(-d, "day");
-  return new Date(ms).toLocaleDateString(undefined, { dateStyle: "medium" });
-}
-
-/** What the hint under the list says: how an agent does the same thing. */
-export function agentHint(view: View, personal?: string): { lead: string; cmd: string } {
-  if (view.type === "shared") return { lead: "Agents list these with", cmd: "awiki list --shared" };
-  if (view.type === "trash")
-    return { lead: "Agents list and restore these with", cmd: "awiki list --trash" };
-  return { lead: "Agents add pages with", cmd: publishHint(view, personal) };
-}
-
-/** The command an agent runs to add a page here. */
-export function publishHint(view: View, personal?: string): string {
-  if (view.type === "space") return `awiki publish report.html --space ${view.name}`;
-  if (view.type === "folder") {
-    const space = view.space === personal ? "" : ` --space ${view.space}`;
-    return `awiki publish report.html --folder "${view.path}"${space}`;
-  }
-  return "awiki publish report.html";
-}
-
-function sameView(a: View, b: View): boolean {
-  if (a.type === "space" && b.type === "space") return a.name === b.name;
-  if (a.type === "folder" && b.type === "folder") return a.id === b.id;
-  return a.type === b.type && a.type !== "space" && a.type !== "folder";
-}
+import { agentHint, KINDS, queryFor, sameView, updatedLabel, type View } from "./view.js";
 
 interface Note {
   text: string;
@@ -96,6 +24,12 @@ interface Note {
   undo?: () => Promise<void>;
 }
 
+/**
+ * The home page (design: "文档管理"): pages the viewer can read, by space,
+ * newest first. Everything shown comes from `GET /api/v1/pages`, which filters
+ * by permission before paginating (AGENTS.md hard rule 6). Titles and names are
+ * rendered as text.
+ */
 export function Home({ input }: { input: HomeInput }) {
   const [view, setView] = useState<View>({ type: "all" });
   const [kind, setKind] = useState<PageKind | null>(null);
@@ -106,6 +40,9 @@ export function Home({ input }: { input: HomeInput }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
+  const searchBox = useRef<HTMLInputElement>(null);
+  /** Pages found by their text, null while that search runs. */
+  const [inText, setInText] = useState<number | null>(0);
   const { folders, reload: reloadFolders } = useFolders(input.spaces.map((s) => s.name));
   const [note, setNote] = useState<Note | null>(null);
   // A note is about the view it was made in.
@@ -147,6 +84,19 @@ export function Home({ input }: { input: HomeInput }) {
     void load(false);
   }, [query]);
 
+  // "/" goes to the search box, unless the key is being typed somewhere.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const at = e.target as HTMLElement | null;
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (at?.closest?.("input, textarea, select, [contenteditable]")) return;
+      e.preventDefault();
+      searchBox.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   const nav = (
     v: View,
     label: string,
@@ -185,7 +135,7 @@ export function Home({ input }: { input: HomeInput }) {
               ? (input.spaces.find((s) => s.name === view.name && s.kind === "team")?.title ??
                 view.name)
               : (openFolder?.name ?? view.path.split("/").pop());
-  const hint = agentHint(view, personal);
+  const hint = agentHint(view, personal, searchFor(query)?.q.replace(/["$`\\]/g, ""));
   const drop = (id: string) => setItems((prev) => prev?.filter((x) => x.id !== id) ?? prev);
   const onDeleted = (p: PageSummary) => {
     drop(p.id);
@@ -230,12 +180,18 @@ export function Home({ input }: { input: HomeInput }) {
           <Icon d={ICONS.search} />
           <input
             type="search"
+            ref={searchBox}
             aria-label="Search pages"
-            placeholder="Search pages"
+            placeholder="Search titles and text"
             maxLength={200}
             value={q}
             onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)}
           />
+          {!q && (
+            <span class="key" aria-hidden="true">
+              /
+            </span>
+          )}
         </label>
         <AccountMenu me={input.me} />
       </header>
@@ -381,13 +337,16 @@ export function Home({ input }: { input: HomeInput }) {
               onError={setError}
             />
           )}
-          {items && items.length === 0 && !error && <p class="empty">{emptyText}</p>}
+          {items && items.length === 0 && !error && (!searchFor(query) || inText === 0) && (
+            <p class="empty">{emptyText}</p>
+          )}
           {items === null && <p class="empty">Loading…</p>}
           {cursor && (
             <button type="button" class="more" disabled={loading} onClick={() => void load(true)}>
               {loading ? "Loading…" : "Load more"}
             </button>
           )}
+          <TextMatches query={query} shown={new Set(items?.map((p) => p.id))} onCount={setInText} />
           <p class="hint">
             <Icon d={ICONS.term} />
             <span>{hint.lead}</span>

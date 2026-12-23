@@ -5,7 +5,7 @@
 | Who | Route | Gets |
 | --- | --- | --- |
 | Person in a browser | `GET /p/:id[@n]` (app origin) | Reader shell around a sandboxed iframe (§8.2) |
-| Signed-in person | `GET /` (app origin) | Home page: the pages they can read, newest first, by space; search and kind filter, all through `GET /api/v1/pages`. Signed-out visitors go to `/login` |
+| Signed-in person | `GET /` (app origin) | Home page: the pages they can read, newest first, by space; kind filter and title search through `GET /api/v1/pages`, text search through `GET /api/v1/search` (§13.3). Signed-out visitors go to `/login` |
 | Agent | `GET /api/v1/pages/:id/rendition` | Markdown, data, checks (§13.1) |
 | Agent / tool | `GET /api/v1/pages/:id/content` | Raw body of a version |
 | Link unfurler, search engine | `GET /p/:id` without JS | Server-rendered `<title>`, Open Graph tags; body only for `public` pages (§8.7) |
