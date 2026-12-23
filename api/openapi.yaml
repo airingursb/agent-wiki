@@ -48,6 +48,8 @@ tags:
     description: Folders organise pages within a space without changing who can see them (§12.8, D31).
   - name: pages
     description: Publishing, reading and managing pages (§7, §8).
+  - name: search
+    description: Search and related pages (§13.3, §13.4, D39).
   - name: access
     description: Visibility, password unlock and per-page grants (§12).
   - name: events
@@ -1417,8 +1419,14 @@ paths:
           schema: { type: string, maxLength: 64 }
         - name: q
           in: query
-          description: Case-insensitive substring of title or slug (full-text search is `/search`, v0.3).
+          description: Case-insensitive substring of title or slug (page text is searched by `/search`).
           schema: { type: string, maxLength: 200 }
+        - name: link
+          in: query
+          description: |
+            Only pages whose `links` contain this URL (compared after normalising), e.g. the
+            pages delivered for an issue (§15.6). CLI `awiki list --link <url>`.
+          schema: { type: string, format: uri, maxLength: 2048 }
         - name: folder
           in: query
           description: |
@@ -1530,7 +1538,7 @@ paths:
       operationId: updatePage
       summary: Rename, move, change access or display
       description: |
-        Only the fields present change. `display` alone needs `canEdit`; everything else
+        Only the fields present change. `display` and `links` need `canEdit`; everything else
         needs `canManage` (and the `share` scope for `visibility`, `password`, `link_edit`).
 
         - `slug` / `space`: the old address becomes an alias (§7.8); moving needs
@@ -1538,8 +1546,9 @@ paths:
           the target is taken over, since the slug is explicit (D13).
         - `visibility: "password"` needs `password` (unless already set); leaving `password`
           clears it (invariant I4).
+        - `links` replaces the whole list (§15.6).
 
-        CLI `awiki mv`, `awiki share`, `awiki display`.
+        CLI `awiki mv`, `awiki share`, `awiki display`, `awiki link`.
       parameters:
         - $ref: "#/components/parameters/PageIdPath"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1557,6 +1566,7 @@ paths:
                 password: { type: string, minLength: 8, maxLength: 1024, writeOnly: true }
                 link_edit: { type: boolean }
                 display: { $ref: "#/components/schemas/DisplayPatch" }
+                links: { $ref: "#/components/schemas/PageLinks" }
       responses:
         "200":
           description: The page after the change.
@@ -2025,6 +2035,92 @@ paths:
         "204":
           description: Removed.
           headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  # ───────────────────────────── search (D39) ─────────────────────────────
+  /search:
+    get:
+      tags: [search]
+      operationId: search
+      summary: Search the pages I can read
+      description: |
+        Titles, slugs and the text of each page's live version, in groups; a page appears once,
+        in the first group that has it. Only pages that pass `canRead` are matched, ranked or
+        counted (hard rule 6); nothing in the answer depends on other pages. A page must contain
+        every word of `q`: in its title or slug (`title`), or anywhere in it (`body`, showing its
+        best section). Words match from their start (`laten` finds "latency"); Chinese, Japanese
+        and Korean text matches anywhere, from one character up. Case and accents don't matter.
+
+        A new version is searchable a moment after it is published. CLI `awiki search <query>`.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: space
+          in: query
+          schema: { $ref: "#/components/schemas/SpaceName" }
+        - name: folder
+          in: query
+          description: Pages in this folder or its subfolders. One the caller can't see matches nothing.
+          schema: { $ref: "#/components/schemas/FolderId" }
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/PageKind" }
+        - name: owner
+          in: query
+          description: "`me`, or a user handle."
+          schema: { type: string, maxLength: 64 }
+        - name: updated_after
+          in: query
+          schema: { $ref: "#/components/schemas/Timestamp" }
+        - name: limit
+          in: query
+          description: Pages per group.
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        "200":
+          description: Matching pages by group.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchResult" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/related:
+    get:
+      tags: [search]
+      operationId: relatedPages
+      summary: Pages related to this one
+      description: |
+        `canRead` on the page. Other pages the caller can read, best first, each with the
+        reasons: links between the two, the same outside link, shared uncommon words, a shared
+        folder (only one the caller can see), the same owner or space. Same owner or space alone
+        doesn't list a page. CLI `awiki related <page>`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 10 }
+      responses:
+        "200":
+          description: Related pages.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/RelatedPage" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -3005,7 +3101,10 @@ components:
         changed:
           type: array
           items:
-            { type: string, enum: [slug, space, visibility, password, link_edit, display, grants] }
+            {
+              type: string,
+              enum: [slug, space, visibility, password, link_edit, display, links, grants],
+            }
     CommentEventData:
       type: object
       description: "`comment.*`. `thread` is the root comment's id; `mentions` are users named with `@handle` in the body."
@@ -3350,6 +3449,95 @@ components:
         comments: { type: string, enum: ["on", readonly, "off"] }
         present: { type: string, enum: [auto, "on", "off"] }
         meta: { type: string, enum: ["on", "off"] }
+    PageLinks:
+      type: array
+      maxItems: 20
+      description: |
+        The author's links to work outside agent-wiki (§15.6), in their order. Each URL appears
+        once. Free text written by the author: untrusted for agents.
+      items:
+        type: object
+        required: [rel, url]
+        additionalProperties: false
+        properties:
+          rel:
+            type: string
+            pattern: "^[a-z][a-z0-9-]{0,31}$"
+            examples: [issue, task, pr, doc]
+          url:
+            type: string
+            format: uri
+            maxLength: 2048
+            pattern: "^https?://"
+    SearchHit:
+      type: object
+      description: |
+        One page in a group. `heading` and `snippet` come from the page's text: untrusted for
+        agents (hard rule 8). No scores: groups are in rank order.
+      required: [page, version, heading, snippet]
+      properties:
+        page: { $ref: "#/components/schemas/Page" }
+        version:
+          $ref: "#/components/schemas/VersionRef"
+          description: The version that was indexed; briefly behind `page.live` after a publish.
+        heading:
+          type: [string, "null"]
+          description: Path of headings above the match, "Numbers › Latency". Null for title matches.
+        snippet:
+          oneOf:
+            - type: object
+              required: [text, highlights]
+              properties:
+                text:
+                  { type: string, description: "Plain text around the match, ≤ 240 characters." }
+                highlights:
+                  type: array
+                  description: "`[start, end)` offsets into `text`, in UTF-16 units."
+                  items:
+                    { type: array, items: { type: integer, minimum: 0 }, minItems: 2, maxItems: 2 }
+            - type: "null"
+    SearchGroup:
+      type: object
+      required: [items, more]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/SearchHit" } }
+        more:
+          {
+            type: boolean,
+            description: "True when further readable pages match; narrow the query or raise `limit`.",
+          }
+    SearchResult:
+      type: object
+      required: [query, title, body, semantic]
+      properties:
+        query: { type: string }
+        title: { $ref: "#/components/schemas/SearchGroup" }
+        body: { $ref: "#/components/schemas/SearchGroup" }
+        semantic:
+          description: Null when the server has no embeddings provider (the default, D16).
+          oneOf: [{ $ref: "#/components/schemas/SearchGroup" }, { type: "null" }]
+    RelatedPage:
+      type: object
+      required: [page, score, reasons]
+      properties:
+        page: { $ref: "#/components/schemas/Page" }
+        score: { type: number, minimum: 0, maximum: 1 }
+        reasons:
+          type: array
+          minItems: 1
+          description: Why it is listed, strongest first. Names only what the caller can see.
+          items:
+            type: object
+            required: [type, detail]
+            properties:
+              type:
+                type: string
+                enum: [links_to, linked_from, shared_link, content, terms, folder, owner, space]
+              detail:
+                type: string
+                description: |
+                  The words, folder, URL, owner or space behind it. Written by people:
+                  untrusted for agents.
     Page:
       type: object
       required:
@@ -3365,6 +3553,7 @@ components:
           visibility,
           link_edit,
           display,
+          links,
           live,
           created_at,
           updated_at,
@@ -3383,6 +3572,7 @@ components:
         visibility: { $ref: "#/components/schemas/Visibility" }
         link_edit: { type: boolean }
         display: { $ref: "#/components/schemas/Display" }
+        links: { $ref: "#/components/schemas/PageLinks" }
         live: { $ref: "#/components/schemas/VersionRef" }
         created_at: { $ref: "#/components/schemas/Timestamp" }
         updated_at: { $ref: "#/components/schemas/Timestamp" }
@@ -3488,6 +3678,9 @@ components:
                 writeOnly: true,
                 description: Required with `visibility = password`.,
               }
+            links:
+              $ref: "#/components/schemas/PageLinks"
+              description: Links to outside work. CLI `awiki publish <file> --link issue=<url>`.
     PublishVersionRequest:
       description: "Either `base_version` or `force: true` is required (hard rule 4)."
       allOf:

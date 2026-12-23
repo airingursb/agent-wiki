@@ -28,6 +28,8 @@ describe("listMigrations", () => {
       "0009_subscriptions.sqlite.sql",
       "0010_handoffs.sql",
       "0010_handoffs.sqlite.sql",
+      "0012_search.sql",
+      "0012_search.sqlite.sql",
     ]);
     expect(pg).toEqual([
       "0001_init.sql",
@@ -46,6 +48,8 @@ describe("listMigrations", () => {
       "0009_subscriptions.pg.sql",
       "0010_handoffs.sql",
       "0010_handoffs.pg.sql",
+      "0012_search.sql",
+      "0012_search.pg.sql",
     ]);
     expect(listMigrations("pg").map((m) => m.id)).toEqual([
       "0001_init",
@@ -64,6 +68,8 @@ describe("listMigrations", () => {
       "0009_subscriptions",
       "0010_handoffs",
       "0010_handoffs",
+      "0012_search",
+      "0012_search",
     ]);
   });
 

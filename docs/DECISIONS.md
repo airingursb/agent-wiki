@@ -305,8 +305,27 @@ All configurable (`limits.*`, §18.2).
 - Status: **decided** (#92).
 ### D16. CJK tokenisation; embeddings off by default
 
-- **Recommendation**: SQLite FTS5 with the `trigram` tokenizer for body text (works for CJK and substring search) plus `unicode61` for titles; Postgres `pg_trgm` + `tsvector('simple')`. Embeddings provider default `none`.
-- Why: many likely users write Chinese; trigram is built in and needs no extension. Semantic search is opt-in because it needs an external model.
+- Context: the first recommendation was FTS5 `trigram` on SQLite and `pg_trgm` on Postgres. Trigrams can't find a two-character word, which is the most common length in Chinese (§20.3 item 2), and `pg_trgm` is an extension that a restricted role on a shared Supabase project can't create (D29).
+- **Decisions**:
+  - **We split the text, the engine only stores it.** `core/search-terms.ts` turns text into space-separated ASCII tokens: a word is one token (lower case, accents removed); a run of Chinese, Japanese, Korean or other text without spaces becomes overlapping pairs of characters plus its last character. SQLite indexes them with FTS5 (`ascii` tokenizer), Postgres with a GIN index on `to_tsvector('simple', terms)`. Both engines then match alike, with no extension and no dependence on the database's locale.
+  - **Queries use the same function.** A word matches from its start; a run of two or more characters matches as a phrase of pairs, so exactly as a substring; a single character matches as the start of a pair. The same offsets give the highlights.
+  - **Embeddings default to `none`.** Search and related pages work fully without them.
+- Why: one tokenizer that we can test beats two engine-specific ones that behave differently.
+- Status: **decided** (#124).
+
+### D39. Search, related pages and page links
+
+- Context: §13.2–§13.4 and §15.6 describe search, related pages and links; this is the contract for them (#124). Hard rules 6 and 9 say an unreadable page must not be returned, counted or hinted at.
+- **Decisions**:
+  - **No job queue.** `search_pages` records which version, slug and indexer revision a page was indexed with. A background pass indexes every live page where that differs, woken by writes and at start. That covers new pages, renames, upgrades and crashes in one way, and publishing doesn't wait for it. §4.5's queue still waits for something that needs it.
+  - **What is indexed**: the live version only, in chunks split at headings and then by size, plus one chunk for the title and slug. Deleting a page or changing who can read it touches nothing in the index: each query filters by `readableWhere`.
+  - **A page must contain every word of the query**, not necessarily in one section; the body group shows the section that matches best.
+  - **Ranking uses readable pages only.** How rare a word is gets counted over the pages the caller can read, because the engine's own statistics cover every page and would let someone probe for words in private ones through the order of results. No scores are returned.
+  - **Groups instead of pages of results**: `title`, `body` and `semantic`, each with up to `limit` (50) pages and `more`. No cursor: past 50, a narrower query serves better. `semantic` is null without an embeddings provider; its storage comes with that work (#134).
+  - **Related pages** list a page only for a link between the two, the same outside link, shared uncommon words, or a shared folder the caller can see; the same owner or space only raises the score. Every item says why.
+  - **Page links** are `{ rel, url }`, http(s) only, at most 20, each URL once. They belong to the page, not to a version, and need `canEdit`. `GET /pages?link=<url>` finds the pages for an issue. They change nothing about access and nothing fetches them.
+- Why: the index is a cache that can be rebuilt from versions at any time, and access is decided in one place.
+- Status: **decided** (#124).
 
 ### D23. Groups later
 
