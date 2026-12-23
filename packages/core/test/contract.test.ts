@@ -138,6 +138,9 @@ describe("route contract", () => {
     "POST /handoffs/{handoff_id}/working",
     "POST /handoffs/{handoff_id}/done",
     "POST /handoffs/{handoff_id}/failed",
+    // v0.3 search contract (D39)
+    "GET /search",
+    "GET /pages/{page_id}/related",
   ].sort();
 
   it("has exactly the agreed routes", () => {

@@ -254,6 +254,43 @@ export interface HandoffsTable {
   expires_at: number;
 }
 
+/** What was indexed for a page (0012, §13.2, D39). */
+export interface SearchPagesTable {
+  page_id: string;
+  version_id: string;
+  slug: string;
+  indexer: string;
+  indexed_at: number;
+}
+
+/** A searchable piece of a page's live version; ordinal 0 is its title and slug (0012). */
+export interface SearchChunksTable {
+  id: Generated<number>;
+  page_id: string;
+  version_id: string;
+  ordinal: number;
+  heading: string | null;
+  text: string;
+  /** `text` and `heading` as ASCII tokens (core/search-terms.ts). */
+  terms: string;
+}
+
+/** A link from one page's live version to another page (0012, §13.4). */
+export interface PageRefsTable {
+  page_id: string;
+  target_id: string;
+}
+
+/** An author's link from a page to outside work (0012, §15.6). */
+export interface PageLinksTable {
+  page_id: string;
+  url: string;
+  rel: string;
+  position: number;
+  created_by: string;
+  created_at: number;
+}
+
 export interface IdempotencyKeysTable {
   actor_id: string;
   key: string;
@@ -286,6 +323,10 @@ export interface Database {
   reactions: ReactionsTable;
   subscriptions: SubscriptionsTable;
   handoffs: HandoffsTable;
+  search_pages: SearchPagesTable;
+  search_chunks: SearchChunksTable;
+  page_refs: PageRefsTable;
+  page_links: PageLinksTable;
   events: EventsTable;
   jobs: JobsTable;
   idempotency_keys: IdempotencyKeysTable;
@@ -450,6 +491,10 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "updated_at",
     "expires_at",
   ],
+  search_pages: ["page_id", "version_id", "slug", "indexer", "indexed_at"],
+  search_chunks: ["id", "page_id", "version_id", "ordinal", "heading", "text", "terms"],
+  page_refs: ["page_id", "target_id"],
+  page_links: ["page_id", "url", "rel", "position", "created_by", "created_at"],
   events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],
   jobs: [
     "id",

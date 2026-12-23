@@ -46,4 +46,4 @@ The repo will ship examples (`examples/integrations/slack`, `…/lark`, `…/git
 
 ## 15.6 Linking to external work
 
-Pages can carry free-form `links` metadata (v0.3): `[{ rel: "issue", url: "https://github.com/…/issues/12" }, { rel: "task", url: "…" }]`, set with `awiki publish --link issue=<url>`. They are shown in the reader and searchable, so trackers can find "pages delivered for this issue" without agent-wiki knowing about trackers.
+Pages can carry free-form `links` metadata (v0.3, D39): `[{ rel: "issue", url: "https://github.com/…/issues/12" }, { rel: "task", url: "…" }]`, set with `awiki publish --link issue=<url>` or `awiki link <page>`. They are shown in the reader, and `awiki list --link <url>` (`GET /pages?link=`) finds "pages delivered for this issue" without agent-wiki knowing about trackers.
