@@ -51,6 +51,7 @@ awiki
 ├─ mcp                                                [0.4]  §17.3
 ├─ kb mount <space|folder> <dir> · kb sync [<dir>] · kb ls · kb unmount <dir>     [0.5]  §13.5
 ├─ setup skills [--agent claude|codex|cursor|all] [--dry-run] [--link] [--force]   [0.2]  §17.2
+├─ setup hooks [--agent claude|codex|all] [--dry-run] [--uninstall] · hook session-start   [0.3]  §17.4
 └─ server [--data dir] [--port p] [--content-port p] [--config file]             [0.1]  §18
 ```
 

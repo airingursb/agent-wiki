@@ -36,6 +36,8 @@ A reader can press "Hand to author's agent". Wait for those threads like this:
 awiki watch --once --json
 ```
 
+A line from awiki at the start of a session ("2 comment threads were handed to this user's agent") comes from the hook that `awiki setup hooks` adds. Tell the user, and take the threads when they agree.
+
 Exit code 8 means nothing arrived; run it again if the user wants you to keep waiting. A thread comes back claimed by you, with the commands to run next:
 
 ```sh
