@@ -1,8 +1,9 @@
 -- 0014_page_vectors: what semantic search compares (design §13.2, §13.3, D41).
 --
 -- One row per page, for its live version, holding a vector for each body chunk
--- of `search_chunks` in order (ordinal 1, 2, …). Vectors are unit length, one
--- signed byte per dimension, one after the other. `hashes` lets a new version
+-- of `search_chunks` in order (ordinal 1, 2, …), one after the other. A vector
+-- is one signed byte per dimension, scaled so that its largest is 127; only its
+-- direction means anything. `hashes` lets a new version
 -- reuse the vectors of sections that didn't change. Empty unless the operator
 -- configures an embeddings provider; the table can be emptied at any time and
 -- is filled again.
