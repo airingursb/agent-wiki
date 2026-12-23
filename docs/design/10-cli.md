@@ -42,8 +42,8 @@ awiki
 ├─ search "<query>" [--space] [--folder] [--kind] [--limit]                       [0.3]
 ├─ related <page>                                     [0.3]
 ├─ folder ls|mkdir|add|remove|mv|rm "<path>" [--space s] · publish --folder "<path>"   [0.1]  D31
-├─ share-link <page> [--scope] [--expires-at] [--max-uses]                         [0.3]
-├─ access pending · access decide <ar_> --approve|--reject [--scope]              [0.3]
+├─ share-link <page> [--scope] [--expires-in] [--max-uses] [--note] · share-link ls <page> · share-link revoke <sl_> · share-link redeem <url>   [0.3]
+├─ access request <page> [--scope] [--message] · access pending [--page] · access decide <ar_> --approve|--reject [--scope]   [0.3]
 ├─ asset put <file> [--page p] [--alt …] · asset ls · asset get <ast_> [-o] · asset rm <ast_>   [0.4]
 ├─ pdf <page> [-o out.pdf] [--version N] [--paper A4] [--landscape]              [0.4]
 ├─ mcp                                                [0.4]  §17.3

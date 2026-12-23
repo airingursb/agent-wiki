@@ -201,7 +201,7 @@ CREATE TABLE grants (
   PRIMARY KEY (page_id, user_id)
 );
 
-CREATE TABLE share_links (                        -- (v0.3) one-time redeemable grants
+CREATE TABLE share_links (                        -- (v0.3) one-time redeemable grants; as shipped: 0011_sharing (D38)
   id           TEXT PRIMARY KEY,                  -- sl_…
   page_id      TEXT NOT NULL REFERENCES pages(id),
   secret_hash  TEXT NOT NULL UNIQUE,

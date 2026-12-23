@@ -41,7 +41,7 @@ Unexpected server errors are always `internal` with a generic message; stack tra
 | `forbidden` | 403 | no | Authenticated but not allowed; password page locked; token scope missing; commenting while signed out or with comments turned off; claiming a handoff that targets someone else | `{ need: "read" \| "edit" \| "manage" \| "comment" \| "handoff" \| "<scope>", reason?: "password_required" \| "scope" \| "space_restricted" \| "comments_off" \| "not_target" }` | 4 |
 | `not_found` | 404 | no | No such resource, **or** exists but unreadable (§12.9) | `{}` (never confirms existence) | 5 |
 | `gone` | 410 | no | Soft-deleted page, shown only to those who can manage it | `{ deleted_at, purge_at }` | 5 |
-| `conflict` | 409 | no | Stale base version; slug taken or aliased; asset still referenced; review server owned by another session; removing a space's last admin; handle taken at sign-up; folder name taken; a handoff in the wrong state, reserved, held by someone else, already open, or on a resolved thread | `{ reason: "stale_base" \| "slug_taken" \| "slug_aliased" \| "referenced" \| "owned" \| "last_admin" \| "handle_taken" \| "folder_name_taken" \| "handoff_open" \| "handoff_state" \| "handoff_reserved" \| "handoff_claimed_elsewhere" \| "thread_resolved", … }` | 6 |
+| `conflict` | 409 | no | Stale base version; slug taken or aliased; asset still referenced; review server owned by another session; removing a space's last admin; handle taken at sign-up; folder name taken; a handoff in the wrong state, reserved, held by someone else, already open, or on a resolved thread; an access request for access the caller already has, or deciding one that is already decided | `{ reason: "stale_base" \| "slug_taken" \| "slug_aliased" \| "referenced" \| "owned" \| "last_admin" \| "handle_taken" \| "folder_name_taken" \| "handoff_open" \| "handoff_state" \| "handoff_reserved" \| "handoff_claimed_elsewhere" \| "thread_resolved" \| "already_has_access" \| "access_request_decided", … }` | 6 |
 | `payload_too_large` | 413 | no | Body, upload or bundle over the limit (D18) | `{ limit, size }` | 2 |
 | `idempotency_key_reused` | 422 | no | Same `Idempotency-Key`, different request | `{ key }` | 2 |
 | `rate_limited` | 429 | yes | Over a rate limit; `Retry-After` header set | `{ retry_after_ms }` | 7 |
@@ -65,6 +65,8 @@ Unexpected server errors are always `internal` with a generic message; stack tra
 | `handoff_reserved` | `handoff: { id, state }`, `until` (the publishing session claims first, D21) | `awiki watch` after `until` |
 | `handoff_claimed_elsewhere` | `handoff: { id, state }` (another token holds the claim) | `awiki watch` |
 | `thread_resolved` | — | `awiki comment --reopen <cm_>` |
+| `already_has_access` | `level: "read" \| "edit" \| "manage"` (only callers who can read the page get this) | `awiki open <page>` |
+| `access_request_decided` | `request: { id, state }` | `awiki access pending` |
 
 ## 3. CLI exit codes
 

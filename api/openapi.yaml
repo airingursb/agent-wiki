@@ -50,6 +50,8 @@ tags:
     description: Publishing, reading and managing pages (§7, §8).
   - name: access
     description: Visibility, password unlock and per-page grants (§12).
+  - name: sharing
+    description: Share links and access requests (§12.5, §12.10, D38).
   - name: events
     description: Event streams (SSE) and page subscriptions (§15, D37).
   - name: handoffs
@@ -2031,6 +2033,332 @@ paths:
         "410": { $ref: "#/components/responses/Gone" }
         "500": { $ref: "#/components/responses/Internal" }
 
+  # ───────────────────────────── sharing (D38) ─────────────────────────────
+  /pages/{page_id}/share-links:
+    get:
+      tags: [sharing]
+      operationId: listShareLinks
+      summary: Share links of a page
+      description: |
+        `canManage` with the `share` scope. Newest first, revoked, used-up and expired links
+        included (see `state`). Secrets are never returned. CLI `awiki share-link ls <page>`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Share links.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/ShareLink" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+    post:
+      tags: [sharing]
+      operationId: createShareLink
+      summary: Create a share link
+      description: |
+        `canManage` with the `share` scope. Whoever redeems the link while signed in gets a
+        grant of `scope` on this page (§12.5). The link (`<public_url>/share#<secret>`) and
+        its secret are in the response and never shown again; the secret sits in the URL
+        fragment so it never reaches server logs, as with invites (D30). CLI
+        `awiki share-link <page> [--scope read|edit] [--max-uses N] [--expires-in 7d] [--note …]`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scope: { $ref: "#/components/schemas/GrantScope", default: read }
+                max_uses: { type: integer, minimum: 1, maximum: 100, default: 1 }
+                expires_in_days: { type: integer, minimum: 1, maximum: 30, default: 7 }
+                note:
+                  {
+                    type: string,
+                    maxLength: 200,
+                    description: Who it is for. Managers see it; whoever redeems it doesn't.,
+                  }
+      responses:
+        "201":
+          description: Created.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [share_link, secret, url]
+                properties:
+                  share_link: { $ref: "#/components/schemas/ShareLink" }
+                  secret: { $ref: "#/components/schemas/ShareLinkSecret" }
+                  url:
+                    {
+                      type: string,
+                      format: uri,
+                      examples:
+                        [
+                          "https://wiki.example.com/share#Pq3x0yM4bW8nK2vT9rLz6aQe1sDf5gHj7uIo0pXcVbN",
+                        ],
+                    }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /share-links/{share_link_id}:
+    delete:
+      tags: [sharing]
+      operationId: revokeShareLink
+      summary: Revoke a share link
+      description: |
+        `canManage` on its page with the `share` scope. Grants already made through the link
+        stay; remove them with `awiki ungrant`. Revoking a revoked, used-up or expired link
+        succeeds and changes nothing. Unknown, or on a page the caller can't manage → `404`.
+        CLI `awiki share-link revoke <sl_>`.
+      parameters:
+        - name: share_link_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/ShareLinkId" }
+      responses:
+        "204":
+          description: Revoked.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /share-links/redeem:
+    post:
+      tags: [sharing]
+      operationId: redeemShareLink
+      summary: Redeem a share link
+      description: |
+        Any signed-in user, visitors included, through a session or a token with `read`
+        (`redeemDenial`). The secret goes in the body, not the URL.
+
+        - Creates a grant of the link's `scope` for the caller, or raises `read` to `edit`;
+          never lowers one. The use is counted and `granted: true`.
+        - The caller already has that access (owner, space role, grant, or an `internal` /
+          `public` page they can read) → `200` with `granted: false`; no use is counted.
+        - Unknown, revoked, used-up or expired secret, a deleted page, or a page outside
+          the token's space → the same `404`, so the answer never says which.
+        - Rate-limited per client like invites.
+
+        Emits `page.updated` with `changed: ["grants"]` when a grant was made (D37).
+        CLI `awiki share-link redeem <url|secret>`; the reader's `/share` page calls it.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [secret]
+              additionalProperties: false
+              properties:
+                secret: { $ref: "#/components/schemas/ShareLinkSecret" }
+      responses:
+        "200":
+          description: The page the link opens, and whether a grant was made.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [page, scope, granted]
+                properties:
+                  page: { $ref: "#/components/schemas/PageLocator" }
+                  scope: { $ref: "#/components/schemas/GrantScope" }
+                  granted: { type: boolean }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/access-requests:
+    post:
+      tags: [sharing]
+      operationId: requestAccess
+      summary: Ask a page's managers for access
+      description: |
+        Any signed-in user through a session or a token with `read` (`canRequestAccess`).
+        The answer must reveal nothing beyond the page id the caller already has (§12.9):
+
+        - The page exists, isn't deleted, is in the token's space, and the caller lacks the
+          asked scope → a pending request is stored (one per page and requester; a second
+          one keeps the first and its message) and `access.requested` is emitted.
+        - The page doesn't exist, is deleted, or is outside the token's space → nothing is
+          stored.
+        - Both cases answer `202 { "state": "pending" }`, with no request id.
+        - Only a caller who can already read the page learns more: if their access already
+          covers the scope → `409 conflict`, `reason: "already_has_access"`.
+
+        There is no requester-side list: a request on a page that doesn't exist would be
+        missing from it (D38). The requester finds out by being able to open the page, and
+        through `access.decided` on their event stream when it is approved.
+        CLI `awiki access request <page> [--scope read|edit] [--message …]`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scope: { $ref: "#/components/schemas/GrantScope", default: read }
+                message:
+                  {
+                    type: string,
+                    maxLength: 500,
+                    description: "For the managers. Untrusted: wrapped when shown to agents.",
+                  }
+      responses:
+        "202":
+          description: Recorded, if there was anything to record.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state: { type: string, const: pending }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /access-requests:
+    get:
+      tags: [sharing]
+      operationId: listAccessRequests
+      summary: Access requests on pages I manage
+      description: |
+        Requests on pages where the caller passes `canManage(…, "share")`, filtered before
+        pagination (hard rule 6). Newest first. `state` defaults to `pending`. Deleted pages
+        are left out. `message` is written by the requester (untrusted).
+        CLI `awiki access pending`.
+      parameters:
+        - name: state
+          in: query
+          schema: { $ref: "#/components/schemas/AccessRequestState", default: pending }
+        - name: page
+          in: query
+          description: Only requests on this page.
+          schema: { $ref: "#/components/schemas/PageId" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Access requests.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/AccessRequest" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /access-requests/{access_request_id}/approve:
+    post:
+      tags: [sharing]
+      operationId: approveAccessRequest
+      summary: Approve an access request
+      description: |
+        `canManage` on its page with the `share` scope. Creates a grant for the requester, or
+        raises `read` to `edit`; never lowers one. `scope` defaults to what was asked and may
+        be narrower or wider. Emits `page.updated` (`changed: ["grants"]`) and
+        `access.decided`. Already decided → `409 conflict`, `reason: "access_request_decided"`.
+        Unknown, or on a page the caller can't manage → `404`.
+        CLI `awiki access decide <ar_> --approve [--scope read|edit]`.
+      parameters:
+        - $ref: "#/components/parameters/AccessRequestIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scope: { $ref: "#/components/schemas/GrantScope" }
+      responses:
+        "200":
+          description: The request as decided.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessRequest" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /access-requests/{access_request_id}/reject:
+    post:
+      tags: [sharing]
+      operationId: rejectAccessRequest
+      summary: Reject an access request
+      description: |
+        `canManage` on its page with the `share` scope. The requester isn't told (an answer
+        would confirm that the page exists, D38); they may ask again. Emits `access.decided`
+        to the page's managers only. Same `404` and `409` rules as approve.
+        CLI `awiki access decide <ar_> --reject`.
+      parameters:
+        - $ref: "#/components/parameters/AccessRequestIdPath"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The request as decided.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "500": { $ref: "#/components/responses/Internal" }
+
   # ───────────────────────────── events ─────────────────────────────
   /events:
     get:
@@ -2477,6 +2805,11 @@ components:
       required: true
       description: A page id. Other selector forms go through `/resolve` first.
       schema: { $ref: "#/components/schemas/PageId" }
+    AccessRequestIdPath:
+      name: access_request_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/AccessRequestId" }
     FolderPath:
       name: folder_id
       in: path
@@ -2710,6 +3043,8 @@ components:
                 handoff_reserved,
                 handoff_claimed_elsewhere,
                 thread_resolved,
+                already_has_access,
+                access_request_decided,
               ],
           }
         base: { $ref: "#/components/schemas/VersionRef" }
@@ -2945,6 +3280,93 @@ components:
       type: string
       enum: ["+1", "-1", heart, tada, laugh, confused, eyes, rocket, check]
     Fraction: { type: number, minimum: 0, maximum: 1 }
+    # ── sharing (D38) ──
+    ShareLinkId: { type: string, pattern: "^sl_[0-9a-hjkmnp-tv-z]{12}$" }
+    ShareLinkSecret:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{43}$"
+      description: 32 random bytes, base64url. Stored only as its sha256.
+    ShareLink:
+      type: object
+      required:
+        [
+          id,
+          page_id,
+          scope,
+          max_uses,
+          uses,
+          note,
+          created_by,
+          created_at,
+          expires_at,
+          last_used_at,
+          revoked_at,
+          state,
+        ]
+      properties:
+        id: { $ref: "#/components/schemas/ShareLinkId" }
+        page_id: { $ref: "#/components/schemas/PageId" }
+        scope: { $ref: "#/components/schemas/GrantScope" }
+        max_uses: { type: integer, minimum: 1, maximum: 100 }
+        uses: { type: integer, minimum: 0 }
+        note: { type: [string, "null"] }
+        created_by: { $ref: "#/components/schemas/UserRef" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        expires_at: { $ref: "#/components/schemas/Timestamp" }
+        last_used_at: { $ref: "#/components/schemas/TimestampOrNull" }
+        revoked_at: { $ref: "#/components/schemas/TimestampOrNull" }
+        state:
+          type: string
+          enum: [active, used_up, expired, revoked]
+          description: Computed when read; `revoked` wins over the others.
+    AccessRequestId: { type: string, pattern: "^ar_[0-9a-hjkmnp-tv-z]{12}$" }
+    AccessRequestState:
+      type: string
+      enum: [pending, approved, rejected, withdrawn]
+      description: "`withdrawn` is reserved; v0.3 has no route that sets it."
+    AccessRequest:
+      type: object
+      required:
+        [
+          id,
+          page,
+          requester,
+          scope,
+          message,
+          state,
+          decided_scope,
+          decided_by,
+          decided_at,
+          created_at,
+        ]
+      properties:
+        id: { $ref: "#/components/schemas/AccessRequestId" }
+        page: { $ref: "#/components/schemas/PageLocator" }
+        requester: { $ref: "#/components/schemas/UserRef" }
+        scope: { $ref: "#/components/schemas/GrantScope" }
+        message:
+          oneOf: [{ type: string }, { type: "null" }]
+          description: Written by the requester; untrusted (hard rule 8).
+        state: { $ref: "#/components/schemas/AccessRequestState" }
+        decided_scope:
+          oneOf: [{ $ref: "#/components/schemas/GrantScope" }, { type: "null" }]
+          description: The grant made on approval; null otherwise.
+        decided_by: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        decided_at: { $ref: "#/components/schemas/TimestampOrNull" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+    AccessEventData:
+      type: object
+      description: |
+        `access.requested` (delivered to the page's managers) and `access.decided` (to the
+        managers, and to the requester only when approved: a rejection would confirm the page
+        exists). Ids and scopes only; the message is never in an event.
+      required: [page, request, requester, scope]
+      properties:
+        page: { $ref: "#/components/schemas/PageId" }
+        request: { $ref: "#/components/schemas/AccessRequestId" }
+        requester: { $ref: "#/components/schemas/UserId" }
+        scope: { $ref: "#/components/schemas/GrantScope" }
+        state: { $ref: "#/components/schemas/AccessRequestState" }
     # ── events (§15, D37) ──
     EventType:
       type: string
@@ -2963,6 +3385,8 @@ components:
         - reaction.removed
         - handoff.created
         - handoff.updated
+        - access.requested
+        - access.decided
     Event:
       type: object
       description: |
@@ -2985,6 +3409,7 @@ components:
             - $ref: "#/components/schemas/ThreadEventData"
             - $ref: "#/components/schemas/ReactionEventData"
             - $ref: "#/components/schemas/HandoffEventData"
+            - $ref: "#/components/schemas/AccessEventData"
     PageEventData:
       type: object
       description: |

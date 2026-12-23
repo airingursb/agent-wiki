@@ -138,6 +138,15 @@ describe("route contract", () => {
     "POST /handoffs/{handoff_id}/working",
     "POST /handoffs/{handoff_id}/done",
     "POST /handoffs/{handoff_id}/failed",
+    // v0.3 sharing contract (D38)
+    "GET /pages/{page_id}/share-links",
+    "POST /pages/{page_id}/share-links",
+    "DELETE /share-links/{share_link_id}",
+    "POST /share-links/redeem",
+    "POST /pages/{page_id}/access-requests",
+    "GET /access-requests",
+    "POST /access-requests/{access_request_id}/approve",
+    "POST /access-requests/{access_request_id}/reject",
   ].sort();
 
   it("has exactly the agreed routes", () => {

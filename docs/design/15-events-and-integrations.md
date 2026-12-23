@@ -13,7 +13,7 @@ Every state change writes an event row **in the same transaction** as the change
 | `thread.resolved`, `thread.reopened` | page, thread (by = the event's actor) |
 | `reaction.added`, `reaction.removed` | page, thread, comment, name |
 | `handoff.created`, `handoff.updated` | page, thread, handoff, state, target |
-| `grant.changed`, `access.requested`, `access.decided` | page, subject, scope |
+| `access.requested`, `access.decided` (grant changes are `page.updated`, D37) | page, request, requester, scope; managers only, and the requester on approval (D38) |
 
 Payloads contain ids and metadata, **never page or comment bodies and never titles** (D37): receivers fetch what they need with their own access. The schemas are `Event` and `*EventData` in `api/openapi.yaml`.
 

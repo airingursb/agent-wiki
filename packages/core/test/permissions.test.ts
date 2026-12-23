@@ -1,18 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
   type Actor,
+  accessLevel,
   canComment,
   canCreateIn,
   canEdit,
   canManage,
   canRead,
+  canRedeem,
+  canRequestAccess,
   canSeeInTrash,
   commentDenial,
+  coversScope,
   editDenial,
   GRANT_SCOPES,
   manageDenial,
   type PageAccess,
   readDenial,
+  redeemDenial,
   SPACE_ROLES,
   type TokenScope,
   USER_ROLES,
@@ -601,5 +606,81 @@ describe("properties over every combination", () => {
         expect(r || e || m, ctx).toBe(false);
       }
     }
+  });
+});
+
+describe("sharing (D38)", () => {
+  it.each<[string, Actor, PageAccess, ReturnType<typeof accessLevel>]>([
+    ["anonymous on a public page", anon(), page({ visibility: "public" }), null],
+    ["owner", user(), page({ ownerId: ME }), "manage"],
+    ["space admin", user(), page({ spaceRole: "admin" }), "manage"],
+    ["space editor", user(), page({ spaceRole: "editor" }), "edit"],
+    ["edit grant", user(), page({ grant: "edit" }), "edit"],
+    ["read grant", user(), page({ grant: "read" }), "read"],
+    ["member on an internal page", user(), page({ visibility: "internal" }), "read"],
+    ["visitor on an internal page", user("visitor"), page({ visibility: "internal" }), null],
+    ["member on a private page", user(), page(), null],
+    ["owner of a deleted page", user(), page({ ownerId: ME, deleted: true }), null],
+    // Token scopes don't lower what the user has: a grant would add nothing.
+    [
+      "owner through a read-only token",
+      viaToken("member", ["read"]),
+      page({ ownerId: ME }),
+      "manage",
+    ],
+  ])("accessLevel: %s", (_name, actor, p, level) => {
+    expect(accessLevel(actor, p)).toBe(level);
+  });
+
+  it.each<[ReturnType<typeof accessLevel>, "read" | "edit", boolean]>([
+    [null, "read", false],
+    [null, "edit", false],
+    ["read", "read", true],
+    ["read", "edit", false],
+    ["edit", "read", true],
+    ["edit", "edit", true],
+    ["manage", "edit", true],
+  ])("coversScope(%s, %s) = %s", (level, scope, expected) => {
+    expect(coversScope(level, scope)).toBe(expected);
+  });
+
+  it.each<[string, Actor, boolean]>([
+    ["anonymous", anon(), false],
+    ["member session", user(), true],
+    ["visitor session", user("visitor"), true],
+    ["token with read", viaToken("member", ["read"]), true],
+    ["token without read", viaToken("member", ["write"]), false],
+    ["space-restricted token", viaToken("member", ["read"], "sp_other00000000"), true],
+  ])("canRequestAccess: %s", (_name, actor, expected) => {
+    expect(canRequestAccess(actor)).toBe(expected);
+  });
+
+  it.each<[string, Actor, PageAccess, ReturnType<typeof redeemDenial>]>([
+    ["anonymous", anon(), page(), { code: "not_found" }],
+    ["member, private page", user(), page(), null],
+    ["visitor, private page", user("visitor"), page(), null],
+    ["deleted page", user(), page({ deleted: true }), { code: "not_found" }],
+    [
+      "deleted page, even for its owner",
+      user(),
+      page({ ownerId: ME, deleted: true }),
+      { code: "not_found" },
+    ],
+    [
+      "token for another space",
+      viaToken("member", ["read"], "sp_other00000000"),
+      page(),
+      { code: "not_found" },
+    ],
+    ["token for this space", viaToken("member", ["read"], SPACE), page(), null],
+    [
+      "token without read",
+      viaToken("member", ["write"]),
+      page(),
+      { code: "forbidden", need: "read", reason: "scope" },
+    ],
+  ])("redeemDenial: %s", (_name, actor, p, denial) => {
+    expect(redeemDenial(actor, p)).toEqual(denial);
+    expect(canRedeem(actor, p)).toBe(denial === null);
   });
 });

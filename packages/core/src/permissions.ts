@@ -345,3 +345,50 @@ export function canCreateIn(actor: Actor, space: SpaceAccess): boolean {
   if (space.kind === "personal") return space.ownerId === actor.userId;
   return space.role === "editor" || space.role === "admin";
 }
+
+// Sharing: share links and access requests (§12.5, §12.10, D38). ----------------
+// Creating, listing and revoking share links, and deciding access requests, are
+// `canManage(actor, page, "share")`. The two predicates below cover the other side.
+
+/** What a user already has on a page, before token scopes. Null for deleted pages and anonymous actors. */
+export type AccessLevel = "manage" | "edit" | "read" | null;
+
+export function accessLevel(actor: Actor, page: PageAccess): AccessLevel {
+  if (actor.kind === "anonymous" || page.deleted) return null;
+  if (baseManage(actor, page)) return "manage";
+  if (baseEdit(actor, page)) return "edit";
+  if (baseRead(actor, page)) return "read";
+  return null;
+}
+
+/** Whether `level` already gives what a `scope` grant would. A grant never lowers access. */
+export function coversScope(level: AccessLevel, scope: GrantScope): boolean {
+  if (level === "manage" || level === "edit") return true;
+  return level === "read" && scope === "read";
+}
+
+/**
+ * Who may send an access request (§12.10): a signed-in user, through a session
+ * or a token with the `read` scope. It takes no page, because the answer to a
+ * request must not depend on whether the page exists or is readable (D38).
+ */
+export function canRequestAccess(actor: Actor): boolean {
+  return actor.kind === "user" && hasScope(actor, "read");
+}
+
+/**
+ * Why `actor` may not redeem a share link to `page`, or null (D38). Any
+ * signed-in user may, visitors included, through a session or a token with
+ * `read` that isn't restricted to another space. A deleted page, or one
+ * outside the token's space, is `not_found`, the same answer as a dead link.
+ */
+export function redeemDenial(actor: Actor, page: PageAccess): Denial | null {
+  if (actor.kind === "anonymous") return NOT_FOUND;
+  if (!inTokenSpace(actor, page.spaceId) || page.deleted) return NOT_FOUND;
+  if (!hasScope(actor, "read")) return missingScope("read");
+  return null;
+}
+
+export function canRedeem(actor: Actor, page: PageAccess): boolean {
+  return redeemDenial(actor, page) === null;
+}
