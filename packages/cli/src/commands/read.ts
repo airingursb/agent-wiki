@@ -12,6 +12,7 @@ import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js";
 import { pageOut, versionOut } from "../marked.js";
 import { bodyText, resolvePage, versionQuery } from "../target.js";
+import { linksText } from "./link.js";
 
 function positiveInt(raw: string | undefined, name: string, max: number): number | undefined {
   if (raw === undefined) return undefined;
@@ -43,6 +44,7 @@ export async function get(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     wrapUntrusted(page.title, `${page.address} title`),
     `${page.address}  v${version.number} of ${page.live.number}  ${page.kind}  ${page.visibility}`,
     page.url,
+    ...(page.links?.length ? [linksText(page)] : []),
   ].join("\n");
   return emit(
     ctx,
@@ -258,6 +260,7 @@ export const LIST_FLAGS = {
   mine: "boolean",
   owner: "string",
   q: "string",
+  link: "string",
   shared: "boolean",
   trash: "boolean",
   limit: "string",
@@ -286,6 +289,7 @@ export async function list(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       kind: stringFlag(args, "kind"),
       owner: boolFlag(args, "mine") ? "me" : stringFlag(args, "owner"),
       q: stringFlag(args, "q"),
+      link: stringFlag(args, "link"),
       limit: positiveInt(stringFlag(args, "limit"), "limit", 200),
       cursor: stringFlag(args, "cursor"),
     },

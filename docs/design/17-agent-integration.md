@@ -35,7 +35,9 @@ Tool descriptions are generated from the same help text source as the CLI, so th
 
 ## 17.4 Hooks (v0.3)
 
-For agents that support session hooks (e.g. Claude Code `SessionStart`), `awiki setup hooks` adds a hook that runs `awiki handoff ls --mine --json --quiet` and, when handoffs target this machine's recent sessions, injects one line: "2 comments were handed to you on Q4 latency report; run `awiki watch`." No content is injected, only counts and commands.
+`awiki setup hooks` adds a `SessionStart` hook to the agents that have one: Claude Code (`settings.json`) and Codex (`hooks.json`, which the person has to trust first). It runs `awiki hook session-start`, which asks for the pending handoffs that target the user and prints one line when there are any: "awiki: 2 comment threads were handed to this user's agent. Tell the user; if they want you to handle them, run `awiki watch --once --json`." No content is injected, only the count and the command: a title or a note would put someone else's words into the session unasked (hard rule 8). It is silent when nothing is waiting, when signed out, and when the server doesn't answer within 2.5 s, and it always exits 0.
+
+The settings files are the person's: only our own entry is added, updated or removed (`--uninstall`), links and file modes are kept, and a file that isn't plain JSON is left alone. Cursor's session hook isn't documented well enough to rely on yet.
 
 ## 17.5 Agent identity
 

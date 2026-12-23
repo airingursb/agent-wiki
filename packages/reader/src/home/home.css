@@ -320,7 +320,7 @@ body,
 .pages .where {
   font-size: 12px;
 }
-.pages .kind {
+.awiki-home .kind {
   flex-shrink: 0;
   width: 30px;
   height: 28px;
@@ -333,15 +333,15 @@ body,
   background: #ddf4ff;
   color: #0550ae;
 }
-.pages .kind-md {
+.awiki-home .kind-md {
   background: #dafbe1;
   color: #116329;
 }
-.pages .kind-slides {
+.awiki-home .kind-slides {
   background: #fff1e5;
   color: #953800;
 }
-.pages .kind-app {
+.awiki-home .kind-app {
   background: #fbefff;
   color: #6e40c9;
 }

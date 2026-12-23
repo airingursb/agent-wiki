@@ -31,6 +31,10 @@ function mark(value: unknown, source: string, plain: readonly string[]): unknown
 /** Quotes and headings are page text, and selectors are free text too. */
 export const anchorOut = (a: Anchor, source: string) => mark(a, source, ["type", "tag"]);
 
+/** The author's links to outside work: the URLs are free text. */
+export const linksOut = (links: Page["links"], source: string) =>
+  links.map((l) => ({ rel: l.rel, url: untrustedField(l.url, `${source} link`) }));
+
 /** Who published it says so itself, except what the server adds (§7.6). */
 const SERVER_SET = ["actor", "token", "via", "commit"];
 
@@ -39,6 +43,8 @@ export function pageOut(p: Page) {
   return {
     ...p,
     title: untrustedField(p.title, `${p.address} title`),
+    // Absent on servers before v0.3.
+    ...(p.links ? { links: linksOut(p.links, p.address) } : {}),
     ...(owner ? { owner: personOut(owner) } : {}),
   };
 }

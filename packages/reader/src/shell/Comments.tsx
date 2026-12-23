@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ShellInput } from "../input.js";
 import type { Thread } from "./comments-api.js";
 import { Composer, ThreadCard } from "./Thread.js";
@@ -23,6 +23,15 @@ function ordered(threads: Thread[], s: CommentsState): { shown: Thread[]; orphan
 
 export function CommentsPanel({ s, input }: { s: CommentsState; input: ShellInput }) {
   const [tab, setTab] = useState<Tab>("open");
+  // A thread that becomes active is shown, in whichever tab it is. Resolving it later doesn't
+  // switch tabs.
+  const shownFor = useRef<string | null>(null);
+  const state = s.threads?.find((t) => t.id === s.active)?.state;
+  useEffect(() => {
+    if (!state || shownFor.current === s.active) return;
+    shownFor.current = s.active;
+    setTab(state);
+  }, [s.active, state]);
   const all = (s.threads ?? []).filter((t) => !t.deleted || t.replies.some((r) => !r.deleted));
   const open = all.filter((t) => t.state === "open");
   const resolved = all.filter((t) => t.state === "resolved");

@@ -138,6 +138,12 @@ describe("route contract", () => {
     "POST /handoffs/{handoff_id}/working",
     "POST /handoffs/{handoff_id}/done",
     "POST /handoffs/{handoff_id}/failed",
+    // v0.3 search contract (D39)
+    "GET /search",
+    "GET /pages/{page_id}/related",
+    // v0.3 notifications contract (D40)
+    "GET /notifications",
+    "POST /notifications/read",
     // v0.3 sharing contract (D38)
     "GET /pages/{page_id}/share-links",
     "POST /pages/{page_id}/share-links",

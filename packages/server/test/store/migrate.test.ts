@@ -30,6 +30,11 @@ describe("listMigrations", () => {
       "0010_handoffs.sqlite.sql",
       "0011_sharing.sql",
       "0011_sharing.sqlite.sql",
+      "0012_search.sql",
+      "0012_search.sqlite.sql",
+      "0013_notifications.sql",
+      "0014_page_vectors.sql",
+      "0014_page_vectors.sqlite.sql",
     ]);
     expect(pg).toEqual([
       "0001_init.sql",
@@ -50,6 +55,11 @@ describe("listMigrations", () => {
       "0010_handoffs.pg.sql",
       "0011_sharing.sql",
       "0011_sharing.pg.sql",
+      "0012_search.sql",
+      "0012_search.pg.sql",
+      "0013_notifications.sql",
+      "0014_page_vectors.sql",
+      "0014_page_vectors.pg.sql",
     ]);
     expect(listMigrations("pg").map((m) => m.id)).toEqual([
       "0001_init",
@@ -70,6 +80,11 @@ describe("listMigrations", () => {
       "0010_handoffs",
       "0011_sharing",
       "0011_sharing",
+      "0012_search",
+      "0012_search",
+      "0013_notifications",
+      "0014_page_vectors",
+      "0014_page_vectors",
     ]);
   });
 

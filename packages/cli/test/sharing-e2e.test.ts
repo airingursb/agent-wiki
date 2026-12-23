@@ -42,6 +42,11 @@ describe("access requests (§20.3 acceptance item 3)", () => {
     expect(ghost.code).toBe(0);
     expect(ghost.stdout.replaceAll("pg_0000000000aa", alice.id)).toBe(sent.stdout);
 
+    // Airing's notifications (D40) pick the request up for the page's manager only.
+    const bell = await alice.j("notifications");
+    expect(bell.items.map((n: { kind: string }) => n.kind)).toContain("access_request");
+    expect((await bob.j("notifications")).items).toHaveLength(0);
+
     const pending = await alice.j("access", "pending");
     expect(pending.items).toHaveLength(1);
     const req = pending.items[0];
@@ -52,6 +57,10 @@ describe("access requests (§20.3 acceptance item 3)", () => {
     const approved = (await alice.j("access", "decide", req.id, "--approve")).access_request;
     expect(approved).toMatchObject({ state: "approved", decided_scope: "read" });
     const read = await bob.j("read", alice.id);
+    // The approval reaches Bob as "shared with you", from the grant (D40).
+    expect((await bob.j("notifications")).items.map((n: { kind: string }) => n.kind)).toContain(
+      "shared",
+    );
     expect(read.markdown.text).toContain("private notes");
 
     const again = await alice.r("access", "decide", req.id, "--reject", "--json");

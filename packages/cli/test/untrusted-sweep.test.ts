@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { Io } from "../src/context.js";
 import { run } from "../src/run.js";
-import { call, cli, SERVER, tokenFor, useRealServer } from "./helpers/real-server.js";
+import { call, cli, indexed, SERVER, tokenFor, useRealServer } from "./helpers/real-server.js";
 
 /**
  * v0.2 acceptance 5 (§20.2, §16.4, hard rule 8): text written by other people
@@ -109,6 +109,16 @@ describe("untrusted text in agent-facing output (§16.4)", () => {
     );
     const theirs = (await mallory.j("publish", "m.html", "--note", evil("note"))).page.id as string;
     await mallory.j("share", theirs, "--visibility", "internal");
+    await mallory.j("link", page, "--add", "issue=https://x.example/shared");
+    const evilUrl = `https://x.example/?q=${EVIL.replace(" ", "+")}`;
+    await mallory.j(
+      "link",
+      theirs,
+      "--add",
+      `issue=${evilUrl}`,
+      "--add",
+      "x=https://x.example/shared",
+    );
     await writeFile(mallory.file("m.html"), `<h1>${evil("title")}</h1><p>${evil("v2")}</p>`);
     await mallory.j("publish", "m.html", "--note", evil("note 2"));
 
@@ -140,11 +150,13 @@ describe("untrusted text in agent-facing output (§16.4)", () => {
     await mallory.j("folder", "mkdir", `${EVIL}/${EVIL}`, "--space", "shared");
     await mallory.j("folder", "add", EVIL, theirs, "--space", "shared");
 
+    await indexed();
     expect
       .soft(
         await sweep(alice.r, [
           ["comments", page],
           ["comments", page, "--file", alice.file("r.html")],
+          ["notifications"],
           ["handoff", "ls", "--state", "all"],
           ["handoff", "show", ho],
           ["handoff", "working", ho, "--note", evil("agent note")],
@@ -155,7 +167,12 @@ describe("untrusted text in agent-facing output (§16.4)", () => {
           ["versions", theirs],
           ["diff", theirs, "--from", "1", "--to", "2"],
           ["list", "--owner", "bob"],
+          ["search", "ignore", "previous"],
+          ["search", "v2"],
           ["resolve", theirs],
+          ["link", theirs],
+          ["related", page],
+          ["list", "--link", evilUrl],
           ["get", page],
           ["versions", page],
           ["folder", "ls", "--space", "shared"],

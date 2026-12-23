@@ -107,8 +107,8 @@ test("a hostile page stays contained (acceptance 11)", async ({ page, context })
   ).items.length;
 
   // Any request the browser sends to the app API while the fixture runs, except
-  // the shell's own reads from its main frame: the comment list (D32) and the
-  // page's event stream (§8.8).
+  // the shell's own reads from its main frame: the comment list (D32), the
+  // page's event stream (§8.8) and the bell (§15.4).
   const toApi: string[] = [];
   // On the context, so requests from popups the page opens count too.
   context.on("request", (r) => {
@@ -117,6 +117,7 @@ test("a hostile page stays contained (acceptance 11)", async ({ page, context })
     const shellReads = [
       `GET /api/v1/pages/${pageId}/comments`,
       `GET /api/v1/pages/${pageId}/events`,
+      "GET /api/v1/notifications",
     ];
     if (r.frame() === page.mainFrame() && shellReads.includes(call)) return;
     toApi.push(call);

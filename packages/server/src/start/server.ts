@@ -16,6 +16,9 @@ import { createContentApp } from "../content/app.js";
 import { type Db, openPostgres, openSqlite } from "../db/connect.js";
 import { migrate } from "../db/migrate.js";
 import { createApp } from "../index.js";
+import { Embedder } from "../search/embedder.js";
+import { SearchIndexer } from "../search/indexer.js";
+import { Vectors } from "../search/vectors.js";
 import { transaction } from "../store/tx.js";
 import { createUser, getUserByHandle } from "../store/users.js";
 import type { StartConfig } from "./config.js";
@@ -105,6 +108,9 @@ function addressOf(server: ServerType): string {
   return `http://${host}:${a.port}`;
 }
 
+const isLoopback = (url: string) =>
+  /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(new URL(url).hostname);
+
 export async function startServer(
   start: StartConfig,
   env: Record<string, string | undefined> = process.env,
@@ -130,11 +136,17 @@ export async function startServer(
       trustProxy: start.trustProxy,
     };
     const warnings = checkOrigins(config);
-    const deps = {
-      db,
-      blobs: start.s3 ? new S3BlobStore(start.s3) : new DiskBlobStore(start.blobsDir),
-      config,
-    };
+    const blobs = start.s3 ? new S3BlobStore(start.s3) : new DiskBlobStore(start.blobsDir);
+    const vectors = start.embeddings
+      ? { vectors: new Vectors({ db }, new Embedder(start.embeddings)) }
+      : {};
+    if (start.embeddings && !isLoopback(start.embeddings.url)) {
+      warnings.push(
+        `Semantic search is on: the text of every page, private ones included, and every search go to ${new URL(start.embeddings.url).origin} (docs/deploy/semantic-search.md).`,
+      );
+    }
+    const indexer = new SearchIndexer({ db, blobs, ...vectors }, (m) => console.error(m));
+    const deps = { db, blobs, config, indexer, ...vectors };
     const appFetch = createApp(deps).fetch;
     const contentFetch = createContentApp(deps).fetch;
     let app: ServerType;
@@ -162,6 +174,7 @@ export async function startServer(
     const bootstrapPassword = start.bootstrapAdmin
       ? await bootstrapAdmin(db, start.bootstrapAdmin)
       : null;
+    indexer.start();
     return {
       appAddress: addressOf(app),
       contentAddress: addressOf(content),
@@ -171,6 +184,7 @@ export async function startServer(
       warnings,
       async close() {
         await Promise.all(opened.map((s) => new Promise<void>((r) => s.close(() => r()))));
+        await indexer.close();
         await db.close();
       },
     };

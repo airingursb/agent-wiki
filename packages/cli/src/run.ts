@@ -24,6 +24,8 @@ import {
 import { DISPLAY_FLAGS, display, OPEN_FLAGS, open } from "./commands/display.js";
 import { FOLDER_FLAGS, folder } from "./commands/folder.js";
 import { HANDOFF_FLAGS, handoff, WATCH_FLAGS, watch } from "./commands/handoff.js";
+import { HOOK_FLAGS, hook } from "./commands/hook.js";
+import { LINK_FLAGS, link } from "./commands/link.js";
 import {
   DELETE_FLAGS,
   deleteCommand,
@@ -38,6 +40,7 @@ import {
   UNGRANT_FLAGS,
   ungrant,
 } from "./commands/manage.js";
+import { NOTIFICATIONS_FLAGS, notifications } from "./commands/notifications.js";
 import { PUBLISH_FLAGS, publish } from "./commands/publish.js";
 import { PULL_FLAGS, pull } from "./commands/pull.js";
 import {
@@ -57,6 +60,7 @@ import {
   versions,
 } from "./commands/read.js";
 import { REVIEW_FLAGS, review } from "./commands/review.js";
+import { RELATED_FLAGS, related, SEARCH_FLAGS, search } from "./commands/search.js";
 import { SERVER_FLAGS, server } from "./commands/server.js";
 import { SETUP_FLAGS, setup } from "./commands/setup.js";
 import { SHARE_LINK_FLAGS, shareLink } from "./commands/share-link.js";
@@ -95,6 +99,7 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   comments: { flags: COMMENTS_FLAGS, run: comments },
   comment: { flags: COMMENT_FLAGS, run: comment },
   react: { flags: REACT_FLAGS, run: react },
+  notifications: { flags: NOTIFICATIONS_FLAGS, run: notifications },
   watch: { flags: WATCH_FLAGS, run: watch },
   handoff: { flags: HANDOFF_FLAGS, run: handoff },
   review: { flags: REVIEW_FLAGS, run: review },
@@ -109,9 +114,12 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   content: { flags: CONTENT_FLAGS, run: content },
   diff: { flags: DIFF_FLAGS, run: diff },
   list: { flags: LIST_FLAGS, run: list },
+  related: { flags: RELATED_FLAGS, run: related },
+  search: { flags: SEARCH_FLAGS, run: search },
   open: { flags: OPEN_FLAGS, run: open },
   share: { flags: SHARE_FLAGS, run: share },
   display: { flags: DISPLAY_FLAGS, run: display },
+  link: { flags: LINK_FLAGS, run: link },
   grant: { flags: GRANT_FLAGS, run: grant },
   ungrant: { flags: UNGRANT_FLAGS, run: ungrant },
   "share-link": { flags: SHARE_LINK_FLAGS, run: shareLink },
@@ -119,6 +127,7 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   mv: { flags: MV_FLAGS, run: mv },
   delete: { flags: DELETE_FLAGS, run: deleteCommand },
   restore: { flags: RESTORE_FLAGS, run: restore },
+  hook: { flags: HOOK_FLAGS, run: hook },
   setup: { flags: SETUP_FLAGS, run: setup },
   server: { flags: SERVER_FLAGS, run: server },
 };

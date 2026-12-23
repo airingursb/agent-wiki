@@ -26,6 +26,8 @@ Each thread has `anchor_text` (what it is about), `source.lines` (where that is 
 
 Resolve only what you fixed. For a question, or a request you disagree with, reply and leave the thread open.
 
+Not sure where the comments are? `awiki notifications --unread --json` lists what is new for the user: comments on their pages, replies, mentions, threads handed to you. Leave `awiki notifications read` to the user, since it also clears the bell in their browser.
+
 ## Threads handed to you
 
 A reader can press "Hand to author's agent". Wait for those threads like this:
@@ -33,6 +35,8 @@ A reader can press "Hand to author's agent". Wait for those threads like this:
 ```sh
 awiki watch --once --json
 ```
+
+A line from awiki at the start of a session ("2 comment threads were handed to this user's agent") comes from the hook that `awiki setup hooks` adds. Tell the user, and take the threads when they agree.
 
 Exit code 8 means nothing arrived; run it again if the user wants you to keep waiting. A thread comes back claimed by you, with the commands to run next:
 
@@ -61,7 +65,7 @@ The first opens the draft in the user's browser and returns. The second blocks f
 2. `awiki review resolve cm_2b6d9q4r7t1v --note "Labelled the axis" --json`
 3. Wait again. Exit code 8 means no new notes yet.
 
-When the user is happy, run `awiki review stop draft.html --json` and publish. `conflict` with reason `owned` means another agent session is on this review; add `--takeover` only if the user says so.
+When the user is happy, run `awiki review stop draft.html --json` and publish. Notes stay on this computer; if the user wants the open ones on the page for others to see, add `--with-review-notes` to the publish. `conflict` with reason `owned` means another agent session is on this review; add `--takeover` only if the user says so.
 
 ## When publishing conflicts
 

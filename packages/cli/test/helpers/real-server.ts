@@ -9,6 +9,7 @@ import {
   MemoryBlobStore,
   migrate,
   openSqlite,
+  SearchIndexer,
   transaction,
 } from "@awiki/server";
 import { afterAll, beforeAll, expect } from "vitest";
@@ -26,14 +27,20 @@ export const PASSWORD = "correct horse battery";
 export let db: Db;
 export const clock = { t: 1_766_000_000_000, now: () => clock.t };
 export let app: ReturnType<typeof createApp>;
+let indexer: SearchIndexer;
+/** Waits until everything written so far is searchable. */
+export const indexed = () => indexer.idle();
 
 export function useRealServer(): void {
   beforeAll(async () => {
     db = openSqlite(":memory:");
     await migrate(db);
+    const blobs = new MemoryBlobStore();
+    indexer = new SearchIndexer({ db, blobs, clock });
     app = createApp({
       db,
-      blobs: new MemoryBlobStore(),
+      blobs,
+      indexer,
       config: { publicUrl: SERVER, contentUrl: "http://127.0.0.1:7421" },
       clock,
     });
@@ -50,6 +57,7 @@ export function useRealServer(): void {
   });
 
   afterAll(async () => {
+    await indexer.close();
     await db.close();
   });
 }

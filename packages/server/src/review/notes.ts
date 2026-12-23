@@ -249,6 +249,21 @@ export class Notes {
     (n.touched_at ?? 0) > (n.delivered_at ?? 0) &&
     (!n.deleted || this.replies(n).some((r) => !r.deleted));
 
+  /** Open threads with what is left of them, for posting as comments (D22). */
+  openNotes() {
+    return this.data.notes
+      .filter((n) => n.parent_id === null && !n.resolved && !n.deleted)
+      .map((n) => ({
+        id: n.id,
+        by: n.by,
+        body: n.body,
+        anchor: n.anchor && n.anchor.type !== "page" ? n.anchor : null,
+        replies: this.replies(n)
+          .filter((r) => !r.deleted)
+          .map((r) => ({ id: r.id, by: r.by, body: r.body })),
+      }));
+  }
+
   counts() {
     const threads = this.threads();
     const open = threads.filter((t) => t.state === "open").length;
@@ -268,4 +283,9 @@ export class Notes {
     await this.save();
     return out;
   }
+}
+
+/** The open notes kept for a draft, without starting its review. */
+export async function readOpenNotes(file: string) {
+  return (await Notes.open(file, Date.now)).openNotes();
 }

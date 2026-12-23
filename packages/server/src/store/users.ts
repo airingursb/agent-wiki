@@ -40,6 +40,7 @@ export async function createUser(
     created_at: now,
     disabled_at: null,
     avatar_sha256: null,
+    notifications_read_at: null,
   };
   const space: SpacesTable = {
     id: newId("space"),
