@@ -257,7 +257,7 @@ All configurable (`limits.*`, §18.2).
   - Upload is the raw image to `PUT /me/avatar`: PNG, JPEG or WebP by magic bytes, ≤ 1 MiB. **No SVG** (it can carry script). The browser crops and scales to 256×256 before sending, so the server needs no image library (no new dependency).
   - Served from `GET /users/{user}/avatar` to signed-in users only, with `nosniff` and `default-src 'none'`. `UserRef.avatar_url` includes a version so it can be cached.
   - CLI: `awiki profile set --avatar <file>` / `--no-avatar`.
-- Status: **decided**.
+- Status: **decided** (#147).
 
 ### D34. Shared with me and Trash on the page list
 
@@ -345,6 +345,19 @@ All configurable (`limits.*`, §18.2).
   - **Excerpts** are at most 200 characters, read from the comment as it is now, so an edit shows and a deleted comment disappears. Untrusted for agents (hard rule 8).
 - Why: nothing new can leak, because nothing is copied; and the write path doesn't change.
 - Status: **decided** (#129).
+
+### D41. Semantic search: storage, provider and privacy
+
+- Context: §13.2 planned embeddings in `sqlite-vec` / `pgvector`. One is a native module to ship for every platform, the other an extension that a restricted role on a shared Supabase project can't create (D29). Search must stay whole without either (§20.3 item 4).
+- **Decisions**:
+  - **Vectors are plain bytes in our own table** (`0014_page_vectors`), one row per page, and are compared in the server process. One byte per dimension, scaled to the vector's largest value: 512 dimensions of 50,000 sections are 25 MB in memory, and comparing them all takes tens of milliseconds. Past that size a vector index is worth its cost; that is a later decision.
+  - **Provider**: any server with OpenAI's `POST /embeddings` shape, hosted or local (Ollama, llama.cpp, vLLM). `AWIKI_EMBEDDINGS=openai-compatible:<base url>:<model>`, the key in `AWIKI_EMBEDDINGS_KEY` (env only), `embeddings_dims` (default 512; `0` for a model that can't shorten its vectors) and `embeddings_min` (default 0.3), the least similarity that counts, because every model has its own scale.
+  - **It sends page text away.** With a hosted provider, the text of every page, private ones included, and every search query go to that provider. So it is off by default, the server says at start where text goes, and the deployment docs say so first. Titles and text only: no names, ids or addresses.
+  - **Only sections that changed are sent again**, found by hash. A page's vectors are replaced as a whole with its next version, so nothing of old text stays.
+  - **A provider that fails never breaks search.** Indexing tries again later; a query that isn't embedded within 3 s returns an empty `semantic` group next to the keyword results.
+  - **Access** is the same as for keyword search: only vectors of pages in the caller's scope are compared (D39).
+- Why: no new dependency, the same code on both engines, and an operator who can point it at a model on their own machine.
+- Status: **decided** (#147).
 
 ### D23. Groups later
 

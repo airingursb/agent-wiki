@@ -28,7 +28,9 @@ Precedence: flags > env > config file (`--config awiki.toml`) > defaults. The fi
 | `bootstrap_admin` / `AWIKI_BOOTSTRAP_ADMIN` (`--bootstrap-admin`) | none | Handle of an admin created on first start; the one-time password is printed once. Later starts leave an existing handle alone |
 | `AWIKI_PASS_KEY` (env only) | `<data_dir>/secrets/pass.key` (created `0600` on first start) | 32-byte key for content passes and unlock tokens (§8.3), base64 or hex; set it when several instances serve one database |
 | `blobs` / `AWIKI_BLOBS` (`--blobs`) | `disk:<data_dir>/blobs` | or `s3://bucket/prefix?endpoint=…&region=…` (path-style; the endpoint may carry a base path, e.g. Supabase's `https://<ref>.supabase.co/storage/v1/s3`). Credentials only from `AWIKI_S3_ACCESS_KEY_ID` / `AWIKI_S3_SECRET_ACCESS_KEY` (or `AWS_*`, plus `AWS_SESSION_TOKEN`); keep the bucket private |
-| `embeddings` / `AWIKI_EMBEDDINGS` | `none` | §13.2 |
+| `embeddings` / `AWIKI_EMBEDDINGS` | `none` | `openai-compatible:<base url>:<model>` turns on semantic search (§13.3, D41). **Page text, private pages included, and search queries are then sent to that server**; use one you run yourself, or one you trust with all of it |
+| `embeddings_dims`, `embeddings_min` / `AWIKI_EMBEDDINGS_DIMS`, `AWIKI_EMBEDDINGS_MIN` | `512`, `0.3` | Vector length to ask for (`0`: the model's own), and the least similarity that counts as a match |
+| `AWIKI_EMBEDDINGS_KEY` (env only) | none | API key for the embeddings server |
 | `chromium` / `AWIKI_CHROMIUM` | auto-detect | path, or `off` |
 | `content.external` | `https` | `https` or `none` (§16.2) |
 | `signup` | `invite` | `open`, `invite`, `oidc-only` |

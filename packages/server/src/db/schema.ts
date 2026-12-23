@@ -293,6 +293,19 @@ export interface PageLinksTable {
   created_at: number;
 }
 
+/** Vectors of a page's body chunks, for semantic search (0014, D41). */
+export interface PageVectorsTable {
+  page_id: string;
+  version_id: string;
+  model: string;
+  indexer: string;
+  dims: number;
+  hashes: string;
+  /** `dims` signed bytes per chunk. */
+  vectors: Uint8Array;
+  created_at: number;
+}
+
 export interface IdempotencyKeysTable {
   actor_id: string;
   key: string;
@@ -329,6 +342,7 @@ export interface Database {
   search_chunks: SearchChunksTable;
   page_refs: PageRefsTable;
   page_links: PageLinksTable;
+  page_vectors: PageVectorsTable;
   events: EventsTable;
   jobs: JobsTable;
   idempotency_keys: IdempotencyKeysTable;
@@ -498,6 +512,16 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
   search_chunks: ["id", "page_id", "version_id", "ordinal", "heading", "text", "terms"],
   page_refs: ["page_id", "target_id"],
   page_links: ["page_id", "url", "rel", "position", "created_by", "created_at"],
+  page_vectors: [
+    "page_id",
+    "version_id",
+    "model",
+    "indexer",
+    "dims",
+    "hashes",
+    "vectors",
+    "created_at",
+  ],
   events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],
   jobs: [
     "id",
