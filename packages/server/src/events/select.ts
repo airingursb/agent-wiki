@@ -1,4 +1,4 @@
-import { type Actor, readDenial } from "@awiki/core";
+import { type Actor, accessLevel, type PageAccess, readDenial } from "@awiki/core";
 import type { Selectable } from "kysely";
 import type { EventsTable } from "../db/schema.js";
 
@@ -13,6 +13,10 @@ import { loadPageAccess } from "../store/pages.js";
  * delivery, through the one read predicate (hard rule 6): an event goes out
  * only if the receiver can read its page now, or, for a deleted page, could
  * manage it (`readDenial` says `gone` exactly then).
+ *
+ * `access.*` events (D38) go further only to those who manage the page
+ * (`accessLevel` is `manage`), and `access.decided` also to the requester
+ * when it was approved: a rejection would confirm that the page exists.
  */
 
 /** An event as the API shows it (`Event`). */
@@ -50,21 +54,28 @@ export function eventJson(row: EventRow): EventJson {
   };
 }
 
-/** Delivery check per page, cached for one selection. */
+/** Delivery checks per page, cached for one selection. */
 function deliverable(ctx: Ctx, actor: Actor) {
-  const cache = new Map<string, Promise<boolean>>();
-  return (pageId: string | null): Promise<boolean> => {
-    if (pageId === null) return Promise.resolve(false);
+  const cache = new Map<string, Promise<PageAccess | null>>();
+  const access = (pageId: string) => {
     let p = cache.get(pageId);
     if (!p) {
-      p = loadPageAccess(ctx, actor, pageId).then((loaded) => {
-        if (!loaded) return false;
-        const denial = readDenial(actor, loaded.access);
-        return denial === null || denial.code === "gone";
-      });
+      p = loadPageAccess(ctx, actor, pageId).then((loaded) => loaded?.access ?? null);
       cache.set(pageId, p);
     }
     return p;
+  };
+  return async (row: EventRow): Promise<boolean> => {
+    if (row.page_id === null) return false;
+    const a = await access(row.page_id);
+    if (!a) return false;
+    const denial = readDenial(actor, a);
+    if (denial !== null && denial.code !== "gone") return false;
+    if (!row.type.startsWith("access.")) return true;
+    if (accessLevel(actor, a) === "manage") return true;
+    if (row.type !== "access.decided" || actor.kind !== "user") return false;
+    const d = json.parse<Record<string, unknown>>(row.payload);
+    return d.state === "approved" && d.requester === actor.userId;
   };
 }
 
@@ -90,7 +101,7 @@ async function select(
       scanned++;
       lastSeq = Number(row.seq);
       if (o.types && !o.types.has(row.type)) continue;
-      if (!keep(row) || !(await can(row.page_id))) continue;
+      if (!keep(row) || !(await can(row))) continue;
       items.push(eventJson(row));
       if (items.length >= o.limit) return { items, lastSeq, more: true };
     }
@@ -174,6 +185,8 @@ export function selectMyEvents(
     return (row) => {
       const d = data.get(row.id);
       if (!d) return false; // my own, or not about a page
+      // Who gets these is decided at delivery: the page's managers, and the requester on approval.
+      if (row.type.startsWith("access.")) return true;
       if (mine.has(row.page_id as string)) return true;
       if (typeof d.thread === "string" && threads.has(d.thread)) return true;
       if (d.target === userId) return true;

@@ -55,3 +55,9 @@ POST /api/v1/handoffs/:handoff_id/claim -> awiki handoff claim <ho_>
 POST /api/v1/handoffs/:handoff_id/working -> awiki handoff working <ho_>
 POST /api/v1/handoffs/:handoff_id/done -> awiki handoff done <ho_>
 POST /api/v1/handoffs/:handoff_id/failed -> awiki handoff failed <ho_>
+POST /api/v1/pages/:page_id/share-links -> awiki share-link <page>
+DELETE /api/v1/share-links/:share_link_id -> awiki share-link revoke <sl_>
+POST /api/v1/share-links/redeem -> awiki share-link redeem <url>
+POST /api/v1/pages/:page_id/access-requests -> awiki access request <page>
+POST /api/v1/access-requests/:access_request_id/approve -> awiki access decide <ar_> --approve
+POST /api/v1/access-requests/:access_request_id/reject -> awiki access decide <ar_> --reject

@@ -53,3 +53,22 @@ export async function revokeGrant(ctx: Ctx, pageId: string, userId: string): Pro
     .executeTakeFirst();
   return Number(res.numDeletedRows) > 0;
 }
+
+/**
+ * Creates a grant of `scope`, or raises `read` to `edit`; never lowers one
+ * (share links and access requests, D38). Returns whether anything changed.
+ */
+export async function raiseGrant(
+  ctx: Ctx,
+  input: { pageId: string; userId: string; scope: GrantsTable["scope"]; grantedBy: string },
+): Promise<boolean> {
+  const current = await ctx.q
+    .selectFrom("grants")
+    .select("scope")
+    .where("page_id", "=", input.pageId)
+    .where("user_id", "=", input.userId)
+    .executeTakeFirst();
+  if (current && (current.scope === "edit" || current.scope === input.scope)) return false;
+  await putGrant(ctx, input);
+  return true;
+}

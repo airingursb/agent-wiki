@@ -18,6 +18,7 @@ import { inviteLimiter, inviteRoutes } from "./routes/invites.js";
 import { loginPages } from "./routes/login-pages.js";
 import { pageRoutes } from "./routes/pages.js";
 import { readerRoutes } from "./routes/reader.js";
+import { sharingLimiters, sharingRoutes } from "./routes/sharing.js";
 import { spaceRoutes } from "./routes/spaces.js";
 import { tokenRoutes } from "./routes/tokens.js";
 import { versionRoutes } from "./routes/versions.js";
@@ -70,6 +71,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     pageRoutes(app, deps);
     versionRoutes(app, deps);
     grantRoutes(app, deps);
+    sharingRoutes(app, deps, sharingLimiters(deps.clock));
     loginPages(app, deps, failures);
     const unlockFailures = unlockLimiter(deps.clock);
     contentAccessRoutes(app, deps, unlockFailures);
