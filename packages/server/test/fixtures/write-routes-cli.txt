@@ -55,3 +55,4 @@ POST /api/v1/handoffs/:handoff_id/claim -> awiki handoff claim <ho_>
 POST /api/v1/handoffs/:handoff_id/working -> awiki handoff working <ho_>
 POST /api/v1/handoffs/:handoff_id/done -> awiki handoff done <ho_>
 POST /api/v1/handoffs/:handoff_id/failed -> awiki handoff failed <ho_>
+POST /api/v1/notifications/read -> awiki notifications read

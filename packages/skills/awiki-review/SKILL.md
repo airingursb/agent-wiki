@@ -26,6 +26,8 @@ Each thread has `anchor_text` (what it is about), `source.lines` (where that is 
 
 Resolve only what you fixed. For a question, or a request you disagree with, reply and leave the thread open.
 
+Not sure where the comments are? `awiki notifications --unread --json` lists what is new for the user: comments on their pages, replies, mentions, threads handed to you. Leave `awiki notifications read` to the user, since it also clears the bell in their browser.
+
 ## Threads handed to you
 
 A reader can press "Hand to author's agent". Wait for those threads like this:

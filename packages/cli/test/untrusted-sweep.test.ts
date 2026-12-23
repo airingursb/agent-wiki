@@ -156,6 +156,7 @@ describe("untrusted text in agent-facing output (§16.4)", () => {
         await sweep(alice.r, [
           ["comments", page],
           ["comments", page, "--file", alice.file("r.html")],
+          ["notifications"],
           ["handoff", "ls", "--state", "all"],
           ["handoff", "show", ho],
           ["handoff", "working", ho, "--note", evil("agent note")],
