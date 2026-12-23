@@ -23,7 +23,7 @@ A rendition is split into **chunks** at headings, then by size (≈ 1,500 chars,
 
 Only the **live version** of each page is indexed. `search_pages` records what was indexed; a background pass indexes every page whose live version, slug or indexer revision differs, woken by writes and at start (D39). Deleting a page, or changing its visibility, space or grants, needs no re-indexing, because every query filters by `readableWhere`.
 
-Embedding providers are pluggable (`AWIKI_EMBEDDINGS=openai-compatible:<url>:<model>` or `none`). The default is `none`; search degrades to keyword only (D16).
+Embeddings come from any server with an OpenAI-compatible `/embeddings` route (`AWIKI_EMBEDDINGS=openai-compatible:<url>:<model>`, §18.2). The default is `none`: search is keyword only and no text leaves the server (D16, D41).
 
 ## 13.3 Search
 
@@ -33,7 +33,7 @@ Embedding providers are pluggable (`AWIKI_EMBEDDINGS=openai-compatible:<url>:<mo
 | --- | --- | --- |
 | `title` | every query word in the page's title or slug | exact > prefix > other; then recency |
 | `body` | every query word somewhere in the page | the page's best chunk: how often each word occurs, weighted by how rare it is among readable pages; snippet with highlights |
-| `semantic` | vector similarity (if enabled), cosine ≥ 0.75 (initial) | similarity |
+| `semantic` | vector similarity (if enabled), at least `embeddings_min` (0.3, depends on the model); pages the other groups have are left out | similarity |
 
 Filters: `space`, `folder` (incl. sub-folders), `kind`, `owner`, `updated_after`. Results include `page`, `version`, `heading`, `snippet` (untrusted-wrapped in CLI output), never scores (D39).
 

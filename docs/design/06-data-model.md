@@ -391,6 +391,8 @@ Per-dialect files add the text index over `terms`:
 
 `terms` is made by `core/search-terms.ts`, which splits Chinese, Japanese and Korean text into pairs of characters, so neither engine needs a CJK tokenizer or an extension (D16).
 
+`page_vectors` (`0014_page_vectors`, D41) holds the embeddings of a page's chunks when a provider is configured: plain bytes, compared in the server process.
+
 ## 6.6 Invariants
 
 | # | Invariant | Enforced by |

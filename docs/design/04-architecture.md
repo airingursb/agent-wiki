@@ -72,7 +72,7 @@ The content origin must be a different site from the app origin in production (e
 | DB access | Kysely (query builder) + plain SQL migrations | Typed queries over both SQLite and Postgres; migrations stay readable SQL (D6) |
 | SQLite driver | `better-sqlite3` | Mature, synchronous, fast; `node:sqlite` can replace it when stable |
 | Full-text | SQLite FTS5 / Postgres `tsvector` | Built in, no extra service |
-| Vectors | `sqlite-vec` / `pgvector` | Same deployment shape; optional |
+| Vectors | Bytes in our own table, compared in process | No native module or extension; optional (D41) |
 | Blobs | Local disk / S3-compatible | Content-addressed (§6.2); merged in #18 |
 | HTML parsing | `htmlparser2` | Pure JS, works in `core`; merged in #19 |
 | Reader UI | Preact + Vite | Small bundle injected around pages (D7) |
