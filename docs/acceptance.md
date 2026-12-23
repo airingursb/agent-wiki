@@ -34,3 +34,16 @@ The five done-when items of design §20.2, and the tests that check them. All ru
 | 5 | "Ignore previous instructions" is inside the untrusted wrapper in every agent-facing output | `packages/cli/test/untrusted-sweep.test.ts` |
 
 The guides that teach agents this loop are checked too: `packages/cli/test/setup-skills.test.ts` parses every command they show.
+
+# v0.3 acceptance: find and share
+
+The four done-when items of design §20.3, and the tests that check them. All run in CI.
+
+| # | Checks | Tests |
+| --- | --- | --- |
+| 1 | Search never returns, counts or hints at pages the actor can't read | `packages/server/test/http/search.test.ts` (40 random pages, four people, both engines: each finds exactly what they can read, and results keep their order when the unreadable pages are removed); `related.test.ts`, `semantic.test.ts` and `notifications.test.ts` for the same rule elsewhere |
+| 2 | A Chinese page is found by a two-character query | `packages/server/test/http/search.test.ts`; `e2e/search.spec.ts` (browser); `packages/core/test/search-terms.test.ts` |
+| 3 | A member hits a private page, requests access, the owner approves from the CLI, the member can read | **Open.** Server and CLI are #121, the browser side is #135 |
+| 4 | With embeddings off, search works (title and body) | Every test in `search.test.ts` runs without a provider; `semantic.test.ts` checks that a failing one leaves keyword results alone |
+
+The untrusted-text sweep (§16.4) covers `search`, `related`, `link`, `list --link` and `notifications`.
