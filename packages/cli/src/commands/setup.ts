@@ -12,12 +12,14 @@ import { AwikiError, VERSION } from "@awiki/core";
 import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { type Ctx, emit, type Output } from "../context.js";
 import { writeAtomic, writeJson } from "../store.js";
+import { setupHooks } from "./setup-hooks.js";
 
 export const SETUP_FLAGS = {
   agent: "string",
   "dry-run": "boolean",
   link: "boolean",
   force: "boolean",
+  uninstall: "boolean",
 } as const;
 
 /** In the repo (`packages/cli/dist/commands`) and in the npm package (`dist/commands`). */
@@ -159,11 +161,18 @@ async function chosen(ctx: Ctx, want: string | undefined): Promise<Agent[]> {
   });
 }
 
-/** `awiki setup skills [--agent <name>] [--dry-run] [--link] [--force]`. */
+/** `awiki setup skills [--agent <name>] [--dry-run] [--link] [--force]`, `awiki setup hooks …`. */
 export async function setup(ctx: Ctx, args: ParsedArgs): Promise<Output> {
-  if (args.positionals[0] !== "skills" || args.positionals.length > 1) {
-    throw new AwikiError("invalid_argument", "awiki setup can set up: skills.", {
-      next: ["awiki setup skills --dry-run"],
+  const [what, extra] = args.positionals;
+  if (what === "hooks" && extra === undefined) return setupHooks(ctx, args);
+  if (what !== "skills" || extra !== undefined) {
+    throw new AwikiError("invalid_argument", "awiki setup can set up: skills, hooks.", {
+      next: ["awiki setup skills --dry-run", "awiki setup hooks --dry-run"],
+    });
+  }
+  if (boolFlag(args, "uninstall")) {
+    throw new AwikiError("invalid_argument", "--uninstall is for `awiki setup hooks`.", {
+      hint: "To remove the guides, delete their folders.",
     });
   }
   const dry = boolFlag(args, "dry-run");

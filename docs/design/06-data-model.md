@@ -374,28 +374,24 @@ CREATE TABLE idempotency_keys (                   -- §9.4
 
 ## 6.5 Search indexes (per dialect)
 
-Search reads renditions split into **chunks** (§13.2). The portable part:
+Search reads renditions split into **chunks** (§13.2). As shipped: `0012_search` (D16, D39).
 
-```sql
-CREATE TABLE search_chunks (
-  id          INTEGER PRIMARY KEY,
-  page_id     TEXT NOT NULL REFERENCES pages(id),
-  version_id  TEXT NOT NULL REFERENCES versions(id),
-  ordinal     INTEGER NOT NULL,
-  heading     TEXT,                               -- nearest heading path, "Numbers › Latency"
-  text        TEXT NOT NULL
-);
-CREATE INDEX search_chunks_page ON search_chunks (page_id);
-```
+| Table | Holds |
+| --- | --- |
+| `search_pages` | Which version, slug and indexer revision each page was indexed with; a page whose live state differs is indexed again |
+| `search_chunks` | `page_id`, `version_id`, `ordinal` (0 = title and slug), `heading`, `text`, and `terms`: the same text as ASCII tokens |
+| `page_refs` | Links from a page's live version to another page, for related pages (§13.4) |
+| `page_links` | The author's links to outside work (§15.6) |
 
-Per-dialect files add the text and vector indexes:
+Per-dialect files add the text index over `terms`:
 
-| | SQLite (`NNNN_search.sqlite.sql`) | Postgres (`NNNN_search.pg.sql`) |
+| | SQLite (`0012_search.sqlite.sql`) | Postgres (`0012_search.pg.sql`) |
 | --- | --- | --- |
-| Full text | `CREATE VIRTUAL TABLE search_fts USING fts5(title, heading, text, content='search_chunks', content_rowid='id', tokenize='unicode61 remove_diacritics 2')` + triggers | `ALTER TABLE search_chunks ADD COLUMN tsv tsvector GENERATED ALWAYS AS (…) STORED` + GIN index |
-| Vectors | `sqlite-vec` virtual table `search_vec(chunk_id, embedding float[N])` | `pgvector` column + HNSW index |
+| Full text | `CREATE VIRTUAL TABLE search_fts USING fts5(terms, content='search_chunks', content_rowid='id', tokenize='ascii')` + triggers | GIN index on `to_tsvector('simple', terms)` |
 
-CJK text needs a tokenizer that splits ideographs (FTS5 `trigram`, or `pg_bigm`/`zhparser`). See D16.
+`terms` is made by `core/search-terms.ts`, which splits Chinese, Japanese and Korean text into pairs of characters, so neither engine needs a CJK tokenizer or an extension (D16).
+
+`page_vectors` (`0014_page_vectors`, D41) holds the embeddings of a page's chunks when a provider is configured: plain bytes, compared in the server process.
 
 ## 6.6 Invariants
 

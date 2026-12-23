@@ -19,33 +19,34 @@ Every version gets one **rendition**: Markdown + extracted data + checks (`core/
 
 ## 13.2 Indexing
 
-The `index` job splits a rendition into **chunks** at headings, then by size (≈ 1,500 chars, never splitting code fences or tables), each with its heading path. Chunks go into `search_chunks` + the dialect's FTS index (§6.5). With an embedding provider configured, each chunk also gets a vector.
+A rendition is split into **chunks** at headings, then by size (≈ 1,500 chars, not splitting code fences or tables when they fit), each with its heading path. Chunk 0 is the title and slug. Chunks go into `search_chunks` with their search tokens (§6.5, D16). With an embedding provider configured, each chunk also gets a vector.
 
-Only the **live version** of each non-deleted page is indexed. Re-index on: new version, visibility or space change (no content change, but cheap and keeps one path), undelete; remove on delete.
+Only the **live version** of each page is indexed. `search_pages` records what was indexed; a background pass indexes every page whose live version, slug or indexer revision differs, woken by writes and at start (D39). Deleting a page, or changing its visibility, space or grants, needs no re-indexing, because every query filters by `readableWhere`.
 
-Embedding providers are pluggable (`AWIKI_EMBEDDINGS=openai-compatible:<url>:<model>` or `none`). The default is `none`; search degrades to keyword only (D16).
+Embeddings come from any server with an OpenAI-compatible `/embeddings` route (`AWIKI_EMBEDDINGS=openai-compatible:<url>:<model>`, §18.2). The default is `none`: search is keyword only and no text leaves the server (D16, D41).
 
 ## 13.3 Search
 
-`GET /search?q=` and `awiki search` return three groups, de-duplicated by page and filtered by `readableWhere` before ranking and pagination:
+`GET /search?q=` and `awiki search` return three groups, de-duplicated by page and filtered by `readableWhere` before ranking and limits:
 
 | Group | Match | Rank |
 | --- | --- | --- |
-| `title` | query terms in page title or slug | exact > prefix > token match; then recency |
-| `body` | FTS over chunks | BM25; best chunk per page wins; snippet with highlights |
-| `semantic` | vector similarity (if enabled), cosine ≥ 0.75 (initial) | similarity |
+| `title` | every query word in the page's title or slug | exact > prefix > other; then recency |
+| `body` | every query word somewhere in the page | the page's best chunk: how often each word occurs, weighted by how rare it is among readable pages; snippet with highlights |
+| `semantic` | vector similarity (if enabled), at least `embeddings_min` (0.3, depends on the model); pages the other groups have are left out | similarity |
 
-Filters: `space`, `folder` (incl. sub-folders), `kind`, `owner`, `updated_after`. Results include `page`, `version`, `heading`, `snippet` (untrusted-wrapped in CLI output).
+Filters: `space`, `folder` (incl. sub-folders), `kind`, `owner`, `updated_after`. Results include `page`, `version`, `heading`, `snippet` (untrusted-wrapped in CLI output), never scores (D39).
 
 ## 13.4 Related pages (v0.3)
 
 `GET /pages/:id/related` scores other readable pages by:
 
-1. **content**: mean of top-3 chunk cosine similarities (needs embeddings) or shared rare terms (BM25 of the page's top terms) without;
-2. **metadata**: same space (+), shared folders (+), same owner (+ small), links between the pages (++);
-3. **co-reading**: users who read both within 7 days (v0.5, needs read stats §18.6).
+1. **links** between the pages, either way, and the same outside link (§15.6);
+2. **content**: shared uncommon words, rarity counted over readable pages; or mean of top-3 chunk cosine similarities with embeddings;
+3. **metadata**: shared folders the reader can see; same owner and same space as small additions that don't list a page on their own;
+4. **co-reading**: users who read both within 7 days (v0.5, needs read stats §18.6).
 
-The response explains each score (`reasons: ["same folder ‘Design’", "similar section ‘Latency’"]`) so agents can judge relevance.
+The response explains each score (`reasons: [{ type: "folder", detail: "Design" }, { type: "terms", detail: "latency, p99" }]`) so agents can judge relevance.
 
 ## 13.5 Knowledge-base mounts (v0.5)
 

@@ -1,8 +1,10 @@
 import { VERSION } from "@awiki/core";
 import { HANDOFF_HELP } from "./help-handoff.js";
 import { MANAGE_HELP } from "./help-manage.js";
+import { NOTIFICATIONS_HELP } from "./help-notifications.js";
 import { READ_HELP } from "./help-read.js";
 import { REVIEW_HELP } from "./help-review.js";
+import { SEARCH_HELP } from "./help-search.js";
 import { SETUP_HELP } from "./help-setup.js";
 
 export const MAIN_HELP = `awiki ${VERSION}: publish pages for humans to review
@@ -24,6 +26,7 @@ Commands:
   comment <page>     Comment, reply, edit, resolve, reopen or delete
   react <cm_> <name> React to a comment (+1, heart, eyes, …)
   handoff <cm_>      Hand a thread to the page author's agent; ls, done, …
+  notifications      What concerns you: mentions, replies, shares, requests
   watch              Wait for threads handed to you and claim them
   review <file>      Collect notes on a local draft in the browser before publishing
   subscribe <page>   Follow a page's events (unsubscribe <page> stops)
@@ -35,14 +38,18 @@ Commands:
   versions <page>    List a page's versions
   diff <page>        Diff two versions
   list               List pages you can read
+  search <query>     Search the titles and text of pages you can read
+  related <page>     Pages about the same thing, with the reasons
   resolve <page>     Turn any page reference into its id, address and URL
   open <page>        Open a page in the browser (or print its URL)
   share <page>       Change visibility, password or link editing
   display <page>     Change the reader chrome: header, TOC, comments, meta
+  link <page>        Link a page to outside work: an issue, a task, a PR
   grant <page> <u>   Give someone read or edit access (ungrant removes it)
   mv <page>          Rename a page or move it to another space
   delete <page>      Move a page to the trash (--yes); restore <page> brings it back
-  setup skills       Teach your coding agents to use awiki
+  setup skills       Teach your coding agents to use awiki; setup hooks tells
+                     them about threads handed to you when a session starts
   server             Run the server (SQLite + disk by default, or Postgres)
 
 More commands land milestone by milestone; see the README roadmap.
@@ -86,10 +93,12 @@ Examples:
   awiki server --data ./awiki-data --bootstrap-admin alice
   awiki server --database-url "$DATABASE_URL" --public-url https://wiki.example.com --content-url https://content.example.com
 `,
+  ...NOTIFICATIONS_HELP,
   ...READ_HELP,
   ...MANAGE_HELP,
   ...HANDOFF_HELP,
   ...REVIEW_HELP,
+  ...SEARCH_HELP,
   ...SETUP_HELP,
   login: `Usage: awiki login <url> [--token <token>] [--scopes <list>] [--no-browser]
 
@@ -337,6 +346,9 @@ overwriting their work. Unchanged content creates no version.
 Options:
   --title <text>       Page title (default: from the page, then the file name)
   --note <text>        One line: what changed
+  --link <rel>=<url>   Link the page to outside work, like
+                       issue=https://github.com/acme/app/issues/12. Repeat it
+                       for more; links from before stay (see awiki link)
   --space <space>      Space for a new page (default: your personal space)
   --folder <path>      Also put the page in this folder, like "Reports/Q4". It
                        must exist (awiki folder mkdir); it is looked up in
@@ -344,6 +356,9 @@ Options:
   --slug <slug>        Address for a new page (default: from the title)
   --visibility <v>     private, internal or public
   --kind <kind>        html, md or slides (default: detected)
+  --with-review-notes  Also post the open notes of the file's local review
+                       (awiki review) as comments on the new version. Each is
+                       posted once, however often you publish
   --page <page>        Publish to this page (id, awiki://space/slug or URL)
   --base <version>     The version your file is based on (3, v3 or v_…)
   --force              Publish even if the page changed since your base (recorded)

@@ -115,11 +115,14 @@ describe("migrations on SQLite", () => {
   });
 });
 
+/** All but `search_fts` and its shadow tables: SQLite's full-text index is a table, Postgres's isn't. */
 function sqliteColumns(): Columns {
   const db = new DatabaseSync(":memory:");
   for (const f of migrationFiles("sqlite")) db.exec(readFileSync(join(DIR, f), "utf8"));
   const tables = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_fts%'",
+    )
     .all() as { name: string }[];
   const out: Columns = {};
   for (const { name } of tables) {

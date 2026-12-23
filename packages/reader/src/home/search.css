@@ -1,0 +1,71 @@
+/* Pushes the bell and the account menu to the right. */
+.awiki-home-bar .awiki-bell {
+  margin-left: auto;
+}
+.awiki-home-bar .awiki-bell + .awiki-account {
+  margin-left: 0;
+}
+
+/* Text matches under the page list (§13.3). */
+.text-matches h2 {
+  margin: 24px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--h-muted);
+}
+.text-matches ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--h-line);
+  border-radius: 10px;
+}
+.text-matches li {
+  display: flex;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.text-matches li + li {
+  border-top: 1px solid var(--h-soft);
+}
+.text-matches li > div {
+  min-width: 0;
+}
+.text-matches a {
+  color: var(--h-fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+.text-matches a:hover {
+  color: var(--h-accent);
+  text-decoration: underline;
+}
+.text-matches .where {
+  display: block;
+  font-size: 12px;
+  color: var(--h-muted);
+  overflow-wrap: anywhere;
+}
+.text-matches p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.text-matches mark {
+  background: color-mix(in srgb, #ffd33d 45%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+.awiki-home-bar .search .key {
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  min-width: 18px;
+  text-align: center;
+  border: 1px solid var(--h-line);
+  border-radius: 4px;
+}
+.awiki-home-bar .search:focus-within .key {
+  display: none;
+}

@@ -8,14 +8,17 @@ export const API_PREFIX = "/api/v1";
 export const DEFAULT_PORT = 7420;
 
 export * from "./anchors.js";
+export * from "./chunks.js";
 export * from "./diff/index.js";
 export * from "./errors.js";
 export * from "./find-text.js";
 export * from "./handoffs.js";
 export * from "./ids.js";
+export * from "./page-links.js";
 export * from "./page-text.js";
 export * from "./permissions.js";
 export * from "./permissions-sql.js";
 export * from "./rendition/index.js";
+export * from "./search-terms.js";
 export * from "./selector.js";
 export * from "./untrusted.js";

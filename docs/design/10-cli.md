@@ -39,8 +39,10 @@ awiki
 ├─ review <file> [--port p] [--no-open] [--foreground] · review wait [--takeover] · review resolve <id…> · review status · review stop   [0.2]  §11.7
 ├─ subscribe <page> [--event …] · unsubscribe <page>  [0.2]
 ├─ display <page> [--header …] [--toc …] [--comments …] [--present …] [--meta …] [--reset]   [0.2]
-├─ search "<query>" [--space] [--folder] [--kind] [--limit]                       [0.3]
-├─ related <page>                                     [0.3]
+├─ search "<query>" [--space] [--folder] [--kind] [--owner] [--limit]             [0.3]
+├─ notifications [--unread] [--limit] [--cursor] · notifications read [--up-to <ms>]   [0.3]
+├─ related <page> [--limit]                           [0.3]
+├─ link <page> [--add rel=<url>] [--remove <url>] [--clear] · publish --link rel=<url> · list --link <url>   [0.3]
 ├─ folder ls|mkdir|add|remove|mv|rm "<path>" [--space s] · publish --folder "<path>"   [0.1]  D31
 ├─ share-link <page> [--scope] [--expires-in] [--max-uses] [--note] · share-link ls <page> · share-link revoke <sl_> · share-link redeem <url>   [0.3]
 ├─ access request <page> [--scope] [--message] · access pending [--page] · access decide <ar_> --approve|--reject [--scope]   [0.3]
@@ -49,6 +51,7 @@ awiki
 ├─ mcp                                                [0.4]  §17.3
 ├─ kb mount <space|folder> <dir> · kb sync [<dir>] · kb ls · kb unmount <dir>     [0.5]  §13.5
 ├─ setup skills [--agent claude|codex|cursor|all] [--dry-run] [--link] [--force]   [0.2]  §17.2
+├─ setup hooks [--agent claude|codex|all] [--dry-run] [--uninstall] · hook session-start   [0.3]  §17.4
 └─ server [--data dir] [--port p] [--content-port p] [--config file]             [0.1]  §18
 ```
 

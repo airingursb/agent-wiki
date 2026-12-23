@@ -193,7 +193,11 @@ All configurable (`limits.*`, §18.2).
 
 ### D22. Review-server notes and publishing
 
-- **Recommendation**: notes stay local by default; `awiki publish --with-review-notes` turns unresolved notes into comments on the new version (v0.3). Open: see Q5.
+- **Decision**: notes stay local unless asked. `awiki publish <file> --with-review-notes` posts the open threads of the file's review as comments on the new version, with their anchors and replies. Resolved and deleted notes stay behind.
+  - They are posted by the person who publishes. What the agent wrote starts with "Agent:", because a comment has one author and it isn't the agent.
+  - The CLI remembers which note became which comment (state directory, per file and page), so publishing again posts only new notes, and a run that stopped halfway can be repeated.
+- Why: a review is a conversation before publishing; most of it is settled by then. The rest is worth keeping when others will read the page.
+- Status: **decided** (#133). Answers Q5.
 
 ### D26. Grants and team spaces move into v0.1
 
@@ -253,7 +257,7 @@ All configurable (`limits.*`, §18.2).
   - Upload is the raw image to `PUT /me/avatar`: PNG, JPEG or WebP by magic bytes, ≤ 1 MiB. **No SVG** (it can carry script). The browser crops and scales to 256×256 before sending, so the server needs no image library (no new dependency).
   - Served from `GET /users/{user}/avatar` to signed-in users only, with `nosniff` and `default-src 'none'`. `UserRef.avatar_url` includes a version so it can be cached.
   - CLI: `awiki profile set --avatar <file>` / `--no-avatar`.
-- Status: **decided**.
+- Status: **decided** (#147).
 
 ### D34. Shared with me and Trash on the page list
 
@@ -320,8 +324,55 @@ All configurable (`limits.*`, §18.2).
 
 ### D16. CJK tokenisation; embeddings off by default
 
-- **Recommendation**: SQLite FTS5 with the `trigram` tokenizer for body text (works for CJK and substring search) plus `unicode61` for titles; Postgres `pg_trgm` + `tsvector('simple')`. Embeddings provider default `none`.
-- Why: many likely users write Chinese; trigram is built in and needs no extension. Semantic search is opt-in because it needs an external model.
+- Context: the first recommendation was FTS5 `trigram` on SQLite and `pg_trgm` on Postgres. Trigrams can't find a two-character word, which is the most common length in Chinese (§20.3 item 2), and `pg_trgm` is an extension that a restricted role on a shared Supabase project can't create (D29).
+- **Decisions**:
+  - **We split the text, the engine only stores it.** `core/search-terms.ts` turns text into space-separated ASCII tokens: a word is one token (lower case, accents removed); a run of Chinese, Japanese, Korean or other text without spaces becomes overlapping pairs of characters plus its last character. SQLite indexes them with FTS5 (`ascii` tokenizer), Postgres with a GIN index on `to_tsvector('simple', terms)`. Both engines then match alike, with no extension and no dependence on the database's locale.
+  - **Queries use the same function.** A word matches from its start; a run of two or more characters matches as a phrase of pairs, so exactly as a substring; a single character matches as the start of a pair. The same offsets give the highlights.
+  - **Embeddings default to `none`.** Search and related pages work fully without them.
+- Why: one tokenizer that we can test beats two engine-specific ones that behave differently.
+- Status: **decided** (#124).
+
+### D39. Search, related pages and page links
+
+- Context: §13.2–§13.4 and §15.6 describe search, related pages and links; this is the contract for them (#124). Hard rules 6 and 9 say an unreadable page must not be returned, counted or hinted at.
+- **Decisions**:
+  - **No job queue.** `search_pages` records which version, slug and indexer revision a page was indexed with. A background pass indexes every live page where that differs, woken by writes and at start. That covers new pages, renames, upgrades and crashes in one way, and publishing doesn't wait for it. §4.5's queue still waits for something that needs it.
+  - **What is indexed**: the live version only, in chunks split at headings and then by size, plus one chunk for the title and slug. Deleting a page or changing who can read it touches nothing in the index: each query filters by `readableWhere`.
+  - **A page must contain every word of the query**, not necessarily in one section; the body group shows the section that matches best.
+  - **Ranking uses readable pages only.** How rare a word is gets counted over the pages the caller can read, from the words in each section alone; the engines' own statistics (`bm25`) cover every page and would let someone probe for words in private ones through the order of results. No scores are returned.
+  - **Groups instead of pages of results**: `title`, `body` and `semantic`, each with up to `limit` (50) pages and `more`. No cursor: past 50, a narrower query serves better. `semantic` is null without an embeddings provider; its storage comes with that work (#134).
+  - **Related pages** list a page only for a link between the two, the same outside link, shared uncommon words, or a shared folder the caller can see; the same owner or space only raises the score. Every item says why.
+  - **Page links** are `{ rel, url }`, http(s) only, at most 20, each URL once. They belong to the page, not to a version, and need `canEdit`. `GET /pages?link=<url>` finds the pages for an issue. They change nothing about access and nothing fetches them.
+- Why: the index is a cache that can be rebuilt from versions at any time, and access is decided in one place.
+- Status: **decided** (#124).
+
+### D40. Notifications
+
+- Context: §15.4 lists what people are told about. The outbox (D37) already has almost all of it, but never says who was given access, and it is a stream, not a list with a read state.
+- **Decisions**:
+  - **Worked out when asked, not stored.** `GET /notifications` reads the outbox and the `grants` table backwards and keeps what concerns me and what I can read now. A stored copy would outlive the access it was made with (hard rule 9), and would need filling in for every reader on every write.
+  - **One time says what has been seen** (`users.notifications_read_at`, `0013_notifications`): everything up to it is read. There is no read state per item; the bell marks the list as seen when it is opened, like most people expect of one. The mark never goes back, and callers pass the newest time they showed.
+  - **Kinds**: `mention`, `reply`, `comment`, `resolved`, `handoff`, `handoff_result`, `published`, `shared`, `access_request`. One event gives one notification, of the first kind that fits. Nothing I did myself is listed.
+  - **`shared` comes from `grants`**, not from an event: `page.updated` with `changed: ["grants"]` doesn't say who got access, and must not, since every reader of the page receives it. An approved access request and a redeemed share link (D38) end in a grant, so they show as `shared` too.
+  - **Handoffs**: `handoff` when my agent is the target, `handoff_result` when one I asked for is done or failed; the steps between stay in the event stream.
+  - **Reactions are left out**, instead of §15.4's daily batches: they are shown on the comment, and a list that has to be read should hold only what may need an answer.
+  - **90 days**, newest first, with the usual cursor. `unread` counts to 100.
+  - **Excerpts** are at most 200 characters, read from the comment as it is now, so an edit shows and a deleted comment disappears. Untrusted for agents (hard rule 8).
+- Why: nothing new can leak, because nothing is copied; and the write path doesn't change.
+- Status: **decided** (#129).
+
+### D41. Semantic search: storage, provider and privacy
+
+- Context: §13.2 planned embeddings in `sqlite-vec` / `pgvector`. One is a native module to ship for every platform, the other an extension that a restricted role on a shared Supabase project can't create (D29). Search must stay whole without either (§20.3 item 4).
+- **Decisions**:
+  - **Vectors are plain bytes in our own table** (`0014_page_vectors`), one row per page, and are compared in the server process. One byte per dimension, scaled to the vector's largest value: 512 dimensions of 50,000 sections are 25 MB in memory, and comparing them all takes tens of milliseconds. Past that size a vector index is worth its cost; that is a later decision.
+  - **Provider**: any server with OpenAI's `POST /embeddings` shape, hosted or local (Ollama, llama.cpp, vLLM). `AWIKI_EMBEDDINGS=openai-compatible:<base url>:<model>`, the key in `AWIKI_EMBEDDINGS_KEY` (env only), `embeddings_dims` (default 512; `0` for a model that can't shorten its vectors) and `embeddings_min` (default 0.3), the least similarity that counts, because every model has its own scale.
+  - **It sends page text away.** With a hosted provider, the text of every page, private ones included, and every search query go to that provider. So it is off by default, the server says at start where text goes, and `docs/deploy/semantic-search.md` says so first. Titles and text only: no names, ids or addresses.
+  - **Only sections that changed are sent again**, found by hash. A page's vectors are replaced as a whole with its next version, so nothing of old text stays.
+  - **A provider that fails never breaks search.** Indexing tries again later; a query that isn't embedded within 3 s returns an empty `semantic` group next to the keyword results.
+  - **Access** is the same as for keyword search: only vectors of pages in the caller's scope are compared (D39).
+- Why: no new dependency, the same code on both engines, and an operator who can point it at a model on their own machine.
+- Status: **decided** (#147).
 
 ### D23. Groups later
 

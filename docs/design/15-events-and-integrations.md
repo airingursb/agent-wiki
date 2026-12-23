@@ -32,7 +32,7 @@ Space admins and deployment admins register `POST` endpoints for event types in 
 
 ## 15.4 Notifications
 
-In-app first: a bell in the reader and `awiki notifications` (v0.3) list mentions, replies on my threads, comments on my pages, handoff updates, access requests, "your page was shared with you". Batching: reactions are coalesced per day. Email/chat delivery is done by plugins listening to the same events (§15.5).
+In-app first: a bell in the reader and `awiki notifications` (v0.3, D40) list mentions, replies in my threads, comments and new versions on pages I own or follow, resolved threads, handoffs for my agent and results of those I asked for, access requests, and "X shared a page with you". They are worked out from the outbox and the grants when someone looks (`GET /notifications`), so they follow what the person can read at that moment. One time per person says what they have seen. Reactions are not notified. Email/chat delivery is done by plugins listening to the same events (§15.5).
 
 ## 15.5 Plugins and integrations
 
@@ -46,4 +46,4 @@ The repo will ship examples (`examples/integrations/slack`, `…/lark`, `…/git
 
 ## 15.6 Linking to external work
 
-Pages can carry free-form `links` metadata (v0.3): `[{ rel: "issue", url: "https://github.com/…/issues/12" }, { rel: "task", url: "…" }]`, set with `awiki publish --link issue=<url>`. They are shown in the reader and searchable, so trackers can find "pages delivered for this issue" without agent-wiki knowing about trackers.
+Pages can carry free-form `links` metadata (v0.3, D39): `[{ rel: "issue", url: "https://github.com/…/issues/12" }, { rel: "task", url: "…" }]`, set with `awiki publish --link issue=<url>` or `awiki link <page>`. They are shown in the reader, and `awiki list --link <url>` (`GET /pages?link=`) finds "pages delivered for this issue" without agent-wiki knowing about trackers.

@@ -1,7 +1,7 @@
 /** Small pieces shared by the account center's tabs. */
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { updatedLabel } from "../home/Home.js";
+import { updatedLabel } from "../home/view.js";
 import { ApiError } from "./api.js";
 
 export const message = (err: unknown) =>

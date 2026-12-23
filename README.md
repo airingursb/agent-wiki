@@ -97,7 +97,7 @@ The binary is `awiki`. Conventions that hold for every command:
 | `awiki open <page>` | Open the page in the browser (`--print` only prints the URL). |
 | `awiki read <page>` | The Markdown rendition, for agents. `--section <heading> --data --check --version` |
 | `awiki content <page>` | Raw source of a version. |
-| `awiki list` / `awiki search "<query>"` | List / search pages you can see (title, body and semantic hits, deduplicated). `--space --folder --kind --limit` |
+| `awiki list` / `awiki search "<query>"` | List pages you can see / search their titles and text. `--space --folder --kind --limit` |
 | `awiki versions <page>` / `awiki diff <page> --from --to` | History and diffs. |
 | `awiki delete <page> --yes` / `awiki restore <page>` | Soft delete and restore. |
 
@@ -164,7 +164,7 @@ The binary is `awiki`. Conventions that hold for every command:
 
 - **One TypeScript monorepo** (pnpm workspaces): `cli`, `server`, `reader` (browser UI), `core` (types, selectors, rendition, shared by all), `mcp`, `skills`.
 - **Storage.** Metadata in SQLite by default, Postgres for multi-instance deployments; same SQL, one migration set. Version bodies and assets are content-addressed blobs on local disk or any S3-compatible store; the DB only holds pointers.
-- **Search.** SQLite FTS5 / Postgres full-text for keyword search, embeddings in `sqlite-vec` / `pgvector` for semantic search and related pages. The embedding provider is pluggable and optional; without one, search degrades to keyword only.
+- **Search.** SQLite FTS5 / Postgres full-text for keyword search, with Chinese, Japanese and Korean text split so that two characters are enough to find a page. Semantic search is optional and off by default: it needs an embeddings model, local or hosted, and [sends it the text of every page](docs/deploy/semantic-search.md).
 - **Rendering.** Author content is never injected into the platform's DOM. The reader shell (top bar, TOC, comments, presence) wraps the page in a sandboxed iframe served from a separate content origin. Selection and element anchors cross the boundary through `postMessage`.
 - **Background jobs.** Rendition, indexing, cover screenshots and PDF export run in an in-process queue; headless Chromium is used only when installed and is capped in concurrency.
 - **Realtime.** Server-Sent Events push new versions, new comments and handoffs to open pages and to `awiki watch`.

@@ -34,6 +34,7 @@ import { displayOf } from "../http/page-json.js";
 import { parseVersionSelector, resolveVersion } from "../http/pages.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { ShellAssets } from "../http/shell-assets.js";
+import { getPageLinks } from "../store/page-links.js";
 import { loadPageAccess } from "../store/pages.js";
 import { getSpace } from "../store/spaces.js";
 import { readCtx } from "../store/tx.js";
@@ -192,6 +193,7 @@ async function shellPage(
     canShare ? getUser(ctx, page.owner_id) : Promise.resolve(null),
     actor.kind === "user" ? getUser(ctx, actor.userId) : Promise.resolve(undefined),
   ]);
+  const links = await getPageLinks(ctx, page.id);
   const pass = mintPass(deps, ctx, actor, page, version);
   const input = {
     page: {
@@ -199,6 +201,7 @@ async function shellPage(
       title: version.title,
       address: space ? `awiki://${space.name}/${page.slug}` : null,
       visibility: page.visibility,
+      links,
     },
     version: {
       id: version.id,

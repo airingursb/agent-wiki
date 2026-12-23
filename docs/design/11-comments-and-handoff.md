@@ -111,7 +111,7 @@ $ awiki watch --json
 2. Opens the browser; the person selects text, or comments on the whole page, and writes notes. (Notes on elements come with the reader's comment mode, §11.2.)
 3. `awiki review wait` (in the agent's session) blocks until notes arrive (50 s per call by default), prints them as JSON. Each thread is given out once, and again when the person replies, edits or reopens it.
 4. The agent edits the file; the server watches it and reloads the page; `awiki review resolve <id> --note …` marks notes handled.
-5. `awiki review stop` ends it. Notes can be published later as comments with `awiki publish --with-review-notes` (v0.3, D22).
+5. `awiki review stop` ends it. Its open notes can go along as comments: `awiki publish <file> --with-review-notes` (D22).
 
 Only one agent session "owns" a review server; a second `review wait` gets `conflict` (`owned`) unless `--takeover`.
 

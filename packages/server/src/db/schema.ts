@@ -24,6 +24,8 @@ export interface UsersTable {
   created_at: number;
   disabled_at: number | null;
   avatar_sha256: string | null;
+  /** Notifications up to this time have been seen (0013, D40). Null: none yet. */
+  notifications_read_at: number | null;
 }
 
 export interface SpacesTable {
@@ -284,6 +286,56 @@ export interface AccessRequestsTable {
   created_at: number;
 }
 
+/** What was indexed for a page (0012, §13.2, D39). */
+export interface SearchPagesTable {
+  page_id: string;
+  version_id: string;
+  slug: string;
+  indexer: string;
+  indexed_at: number;
+}
+
+/** A searchable piece of a page's live version; ordinal 0 is its title and slug (0012). */
+export interface SearchChunksTable {
+  id: Generated<number>;
+  page_id: string;
+  version_id: string;
+  ordinal: number;
+  heading: string | null;
+  text: string;
+  /** `text` and `heading` as ASCII tokens (core/search-terms.ts). */
+  terms: string;
+}
+
+/** A link from one page's live version to another page (0012, §13.4). */
+export interface PageRefsTable {
+  page_id: string;
+  target_id: string;
+}
+
+/** An author's link from a page to outside work (0012, §15.6). */
+export interface PageLinksTable {
+  page_id: string;
+  url: string;
+  rel: string;
+  position: number;
+  created_by: string;
+  created_at: number;
+}
+
+/** Vectors of a page's body chunks, for semantic search (0014, D41). */
+export interface PageVectorsTable {
+  page_id: string;
+  version_id: string;
+  model: string;
+  indexer: string;
+  dims: number;
+  hashes: string;
+  /** `dims` signed bytes per chunk. */
+  vectors: Uint8Array;
+  created_at: number;
+}
+
 export interface IdempotencyKeysTable {
   actor_id: string;
   key: string;
@@ -316,8 +368,13 @@ export interface Database {
   reactions: ReactionsTable;
   subscriptions: SubscriptionsTable;
   handoffs: HandoffsTable;
+  search_pages: SearchPagesTable;
+  search_chunks: SearchChunksTable;
+  page_refs: PageRefsTable;
+  page_links: PageLinksTable;
   share_links: ShareLinksTable;
   access_requests: AccessRequestsTable;
+  page_vectors: PageVectorsTable;
   events: EventsTable;
   jobs: JobsTable;
   idempotency_keys: IdempotencyKeysTable;
@@ -336,6 +393,7 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "created_at",
     "disabled_at",
     "avatar_sha256",
+    "notifications_read_at",
   ],
   spaces: [
     "id",
@@ -481,6 +539,20 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "created_at",
     "updated_at",
     "expires_at",
+  ],
+  search_pages: ["page_id", "version_id", "slug", "indexer", "indexed_at"],
+  search_chunks: ["id", "page_id", "version_id", "ordinal", "heading", "text", "terms"],
+  page_refs: ["page_id", "target_id"],
+  page_links: ["page_id", "url", "rel", "position", "created_by", "created_at"],
+  page_vectors: [
+    "page_id",
+    "version_id",
+    "model",
+    "indexer",
+    "dims",
+    "hashes",
+    "vectors",
+    "created_at",
   ],
   share_links: [
     "id",

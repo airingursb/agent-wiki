@@ -11,7 +11,7 @@ import {
   VISIBILITIES,
   type Visibility,
 } from "../api-types.js";
-import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
+import { boolFlag, listFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { type Binding, bindingKey, getBinding, saveBaseCopy, saveBinding } from "../bindings.js";
 import { type ApiClient, ApiError } from "../client.js";
 import { normalizeServer } from "../config.js";
@@ -20,6 +20,8 @@ import { notSignedIn } from "../credentials.js";
 import { pageOut, versionOut } from "../marked.js";
 import { collectProvenance, PROVENANCE_MODES, type ProvenanceMode } from "../provenance.js";
 import { folderSpace, resolveFolder } from "./folder.js";
+import { addLinks, parseLinks } from "./link.js";
+import { openNotes, postNotes } from "./review-notes.js";
 
 export const PUBLISH_FLAGS = {
   stdin: "boolean",
@@ -28,6 +30,8 @@ export const PUBLISH_FLAGS = {
   space: "string",
   folder: "string",
   note: "string",
+  link: "list",
+  "with-review-notes": "boolean",
   kind: "string",
   visibility: "string",
   page: "string",
@@ -76,8 +80,18 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const kind = parseKind(args);
   const visibility = parseVisibility(args);
   const provenanceMode = parseProvenanceMode(args);
+  const links = parseLinks(listFlag(args, "link"));
   const force = boolFlag(args, "force");
   const key = file ? await bindingKey(file, ctx.io.cwd) : null;
+
+  const withNotes = boolFlag(args, "with-review-notes");
+  if (withNotes && !key) {
+    throw new AwikiError("invalid_argument", "--with-review-notes needs a file, not --stdin.", {
+      details: { field: "with-review-notes", reason: "stdin" },
+    });
+  }
+  // Read before publishing, so a broken notes file fails first.
+  const notes = withNotes && key ? await openNotes(key) : [];
 
   const target = await resolveTarget(ctx, args, key);
   if (target.page && (stringFlag(args, "slug") || stringFlag(args, "space"))) {
@@ -114,6 +128,7 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       size,
       sha256,
       unchanged_locally: target.binding?.sha256 === sha256,
+      ...(withNotes ? { review_notes: { open: notes.length } } : {}),
     };
     const what = target.page
       ? `update ${target.page} on top of ${base ?? "the live version (forced)"}`
@@ -152,12 +167,14 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
         `/folders/${folderId}/pages/${encodeURIComponent(result.page.id)}`,
       );
     }
+    if (links.length) result.page = await addLinks(client, result.page, links);
   } else {
     const slug = stringFlag(args, "slug");
     if (slug) fields.slug = slug;
     const space = stringFlag(args, "space");
     if (space) fields.space = space;
     if (folderId) fields.folder = folderId;
+    if (links.length) fields.links = links;
     result = (
       await client.request<PublishResult>("POST", "/pages", { body: fields, idempotent: true })
     ).body;
@@ -174,6 +191,9 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     });
   }
 
+  const reviewNotes =
+    withNotes && key ? await postNotes(ctx, client, key, result, notes) : undefined;
+
   const human = result.unchanged
     ? `unchanged (v${result.version.number})  ${result.page.url}`
     : `published v${result.version.number}${result.version.forced ? " (forced)" : ""}  ${result.page.url}`;
@@ -184,8 +204,9 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       page: pageOut(result.page),
       version: versionOut(result.version, `${result.page.address}@${result.version.number}`),
       binding: key,
+      ...(reviewNotes ? { review_notes: reviewNotes } : {}),
     },
-    human,
+    reviewNotes ? `${human}\nreview notes posted: ${reviewNotes.posted}` : human,
   );
 }
 

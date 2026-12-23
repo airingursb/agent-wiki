@@ -1,7 +1,15 @@
 /**
  * `/pages`, `/pages/:id`, `/pages/:id/restore`, `/resolve` (§7, §9, api/openapi.yaml › pages).
  */
-import { API_PREFIX, AwikiError, canCreateIn, isId, parseSelector } from "@awiki/core";
+import {
+  API_PREFIX,
+  AwikiError,
+  canCreateIn,
+  isId,
+  linkUrl,
+  parsePageLinks,
+  parseSelector,
+} from "@awiki/core";
 import type { Context, Hono } from "hono";
 import { hashPassword } from "../auth/password.js";
 import type { PagesTable } from "../db/schema.js";
@@ -22,6 +30,7 @@ import { createPage, storeBody } from "../publish.js";
 import type { Ctx } from "../store/context.js";
 import { appendEvent } from "../store/events.js";
 import { addToFolder } from "../store/folders.js";
+import { setPageLinks } from "../store/page-links.js";
 import {
   findPageBySlug,
   listReadablePages,
@@ -107,6 +116,8 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         details: { field: "q", reason: "invalid" },
       });
     }
+    const link = c.req.query("link");
+    const linked = link === undefined ? undefined : linkUrl(link);
     let spaceId: string | undefined;
     const spaceName = c.req.query("space");
     if (spaceName !== undefined) {
@@ -147,6 +158,7 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       ...(ownerId ? { ownerId } : {}),
       ...(kind ? { kind: kind as PagesTable["kind"] } : {}),
       ...(q ? { q } : {}),
+      ...(linked ? { linkUrl: linked } : {}),
       ...(shared && actor.kind === "user" ? { sharedWith: actor.userId } : {}),
       ...(trash ? { trash: true } : {}),
       ...(cursor ? { after: { at: cursor.u, id: cursor.i } } : {}),
@@ -232,7 +244,7 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const auth = requireUser(c);
     const pageId = c.req.param("page_id");
     const { raw, body } = await rawJson(c);
-    const known = ["slug", "space", "visibility", "password", "link_edit", "display"];
+    const known = ["slug", "space", "visibility", "password", "link_edit", "display", "links"];
     const keys = Object.keys(body);
     const unknown = keys.filter((k) => !known.includes(k));
     if (keys.length === 0 || unknown.length > 0) {
@@ -255,6 +267,7 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       });
     }
     const display = parseDisplayPatch(body.display);
+    const links = body.links === undefined ? undefined : parsePageLinks(body.links);
     const sharing =
       visibility !== undefined || password !== undefined || body.link_edit !== undefined;
     const moving = slug !== undefined || spaceName !== undefined;
@@ -335,6 +348,11 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
             display: JSON.stringify({ ...displayOf(page), ...display }),
           });
           changed.push("display");
+        }
+        if (links) {
+          await setPageLinks(tx, page.id, links, auth.user.id);
+          page = await updatePageSettings(tx, page, {});
+          changed.push("links");
         }
         await appendEvent(tx, {
           type: "page.updated",
