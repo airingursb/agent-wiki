@@ -3,6 +3,7 @@ import { HANDOFF_HELP } from "./help-handoff.js";
 import { MANAGE_HELP } from "./help-manage.js";
 import { READ_HELP } from "./help-read.js";
 import { REVIEW_HELP } from "./help-review.js";
+import { SEARCH_HELP } from "./help-search.js";
 import { SETUP_HELP } from "./help-setup.js";
 
 export const MAIN_HELP = `awiki ${VERSION}: publish pages for humans to review
@@ -35,6 +36,7 @@ Commands:
   versions <page>    List a page's versions
   diff <page>        Diff two versions
   list               List pages you can read
+  search <query>     Search the titles and text of pages you can read
   resolve <page>     Turn any page reference into its id, address and URL
   open <page>        Open a page in the browser (or print its URL)
   share <page>       Change visibility, password or link editing
@@ -90,6 +92,7 @@ Examples:
   ...MANAGE_HELP,
   ...HANDOFF_HELP,
   ...REVIEW_HELP,
+  ...SEARCH_HELP,
   ...SETUP_HELP,
   login: `Usage: awiki login <url> [--token <token>] [--scopes <list>] [--no-browser]
 

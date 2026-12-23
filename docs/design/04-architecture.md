@@ -96,7 +96,7 @@ An in-process queue backed by a `jobs` table (so jobs survive restarts and can b
 | Job | Trigger | Effect |
 | --- | --- | --- |
 | `render` | new version | Markdown rendition → blob, `renditions` row (§13.1) |
-| `index` | rendition ready, visibility change | FTS rows; embeddings if a provider is configured (§13.2) |
+| `index` | new version, rename, upgrade | Search index rows (§13.2). Runs without a queue: it compares `search_pages` with the live pages (D39) |
 | `cover` | new version (if Chromium) | Screenshot of the first screen → asset (§14.6) |
 | `pdf` | `awiki pdf` | Print with Chromium, cache by version (§14.5) |
 | `kb-sync` | page change in a mounted scope | Bumps the change feed cursor (§13.5) |

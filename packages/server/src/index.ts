@@ -18,9 +18,11 @@ import { inviteLimiter, inviteRoutes } from "./routes/invites.js";
 import { loginPages } from "./routes/login-pages.js";
 import { pageRoutes } from "./routes/pages.js";
 import { readerRoutes } from "./routes/reader.js";
+import { searchRoutes } from "./routes/search.js";
 import { spaceRoutes } from "./routes/spaces.js";
 import { tokenRoutes } from "./routes/tokens.js";
 import { versionRoutes } from "./routes/versions.js";
+import { SearchIndexer } from "./search/indexer.js";
 
 export type { AppDeps, AppEnv, Auth } from "./http/env.js";
 
@@ -54,6 +56,11 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
       }
       return c.json({ ok: true });
     });
+    const indexer = deps.indexer ?? new SearchIndexer(deps);
+    app.use(`${API_PREFIX}/pages/*`, async (c, next) => {
+      await next();
+      if (c.req.method !== "GET" && c.res.ok) indexer.wake();
+    });
     app.use(authMiddleware(deps));
     const failures = loginLimiter(deps.clock);
     authRoutes(app, deps, failures);
@@ -70,6 +77,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     pageRoutes(app, deps);
     versionRoutes(app, deps);
     grantRoutes(app, deps);
+    searchRoutes(app, deps);
     loginPages(app, deps, failures);
     const unlockFailures = unlockLimiter(deps.clock);
     contentAccessRoutes(app, deps, unlockFailures);
@@ -79,6 +87,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     c.json(new AwikiError("not_found", "No such route.").toBody(c.get("requestId") ?? null), 404),
   );
   app.onError((err, c) => {
+    if (process.env.DBG) console.log(err);
     const status = (err instanceof AwikiError ? err.status : 500) as ContentfulStatusCode;
     const requestId = c.get("requestId") ?? null;
     if (requestId) c.header("X-Request-Id", requestId);
@@ -99,4 +108,5 @@ export * from "./content/pass.js";
 export * from "./db/connect.js";
 export * from "./db/migrate.js";
 export type { Database } from "./db/schema.js";
+export { SearchIndexer } from "./search/indexer.js";
 export * from "./store/index.js";

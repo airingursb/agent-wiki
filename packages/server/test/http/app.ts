@@ -1,10 +1,12 @@
 import type { Hono } from "hono";
+import { afterAll } from "vitest";
 import {
   type AppEnv,
   createApp,
   createUser,
   hashPassword,
   MemoryBlobStore,
+  SearchIndexer,
   type ServerConfig,
   transaction,
 } from "../../src/index.js";
@@ -20,9 +22,20 @@ export const ORIGIN = "http://localhost:7420";
 export function useApp(engine: Engine, config: ServerConfig = CONFIG) {
   const t = useDb(engine);
   let app: Hono<AppEnv> | undefined;
+  let indexer: SearchIndexer | undefined;
   const get = () => {
-    app ??= createApp({ db: t.db(), blobs: new MemoryBlobStore(), config, clock: t.clock });
+    if (!app) {
+      const deps = { db: t.db(), blobs: new MemoryBlobStore(), config, clock: t.clock };
+      indexer = new SearchIndexer(deps);
+      app = createApp({ ...deps, indexer });
+    }
     return app;
+  };
+  afterAll(() => indexer?.close());
+  /** Waits until everything written so far is searchable. */
+  const indexed = async () => {
+    get();
+    await indexer?.idle();
   };
 
   async function call(
@@ -95,7 +108,7 @@ export function useApp(engine: Engine, config: ServerConfig = CONFIG) {
     return res.json as { token: { id: string; scopes: string[] }; secret: string };
   }
 
-  return { ...t, app: get, call, user, signIn, token };
+  return { ...t, app: get, indexed, call, user, signIn, token };
 }
 
 export function cookieFrom(headers: Headers): string {
