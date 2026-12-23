@@ -24,6 +24,8 @@ export interface UsersTable {
   created_at: number;
   disabled_at: number | null;
   avatar_sha256: string | null;
+  /** Notifications up to this time have been seen (0013, D40). Null: none yet. */
+  notifications_read_at: number | null;
 }
 
 export interface SpacesTable {
@@ -345,6 +347,7 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "created_at",
     "disabled_at",
     "avatar_sha256",
+    "notifications_read_at",
   ],
   spaces: [
     "id",

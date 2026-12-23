@@ -40,6 +40,7 @@ awiki
 ├─ subscribe <page> [--event …] · unsubscribe <page>  [0.2]
 ├─ display <page> [--header …] [--toc …] [--comments …] [--present …] [--meta …] [--reset]   [0.2]
 ├─ search "<query>" [--space] [--folder] [--kind] [--owner] [--limit]             [0.3]
+├─ notifications [--unread] [--limit] [--cursor] · notifications read [--up-to <ms>]   [0.3]
 ├─ related <page> [--limit]                           [0.3]
 ├─ link <page> [--add rel=<url>] [--remove <url>] [--clear] · publish --link rel=<url> · list --link <url>   [0.3]
 ├─ folder ls|mkdir|add|remove|mv|rm "<path>" [--space s] · publish --folder "<path>"   [0.1]  D31
