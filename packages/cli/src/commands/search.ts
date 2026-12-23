@@ -1,9 +1,10 @@
-/** `awiki search` (§13.3). Titles, headings and snippets are page text: untrusted (hard rule 8). */
+/** `awiki search` and `awiki related` (§13.3, §13.4). Titles, headings and snippets are page text: untrusted (hard rule 8). */
 import { AwikiError, untrustedField, wrapUntrusted } from "@awiki/core";
 import type { Page, VersionRef } from "../api-types.js";
 import { boolFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js";
 import { pageOut } from "../marked.js";
+import { resolvePage } from "../target.js";
 import { folderSpace, resolveFolder } from "./folder.js";
 
 export const SEARCH_FLAGS = {
@@ -113,5 +114,44 @@ export async function search(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       semantic: r.semantic && groupOut(r.semantic),
     },
     lines.length ? wrapUntrusted(lines.join("\n"), "search results") : "No pages match.",
+  );
+}
+
+export const RELATED_FLAGS = { limit: "string" } as const;
+
+interface Related {
+  page: Page;
+  score: number;
+  reasons: { type: string; detail: string }[];
+}
+
+export async function related(ctx: Ctx, args: ParsedArgs): Promise<Output> {
+  const limit = limitFlag(args);
+  const t = await resolvePage(ctx, args.positionals[0], stringFlag(args, "server"));
+  const { items } = (
+    await t.client.request<{ items: Related[] }>("GET", `/pages/${t.page}/related`, {
+      query: { limit },
+    })
+  ).body;
+  const lines = items.flatMap((r) => [
+    `${r.score.toFixed(2)}  ${r.page.id}  ${r.page.address}  ${r.page.title}`,
+    `      ${r.reasons.map((x) => `${x.type.replace("_", " ")}: ${x.detail}`).join("; ")}`,
+  ]);
+  return emit(
+    ctx,
+    {
+      page: t.page,
+      items: items.map((r) => ({
+        page: pageOut(r.page),
+        score: r.score,
+        reasons: r.reasons.map((x) => ({
+          type: x.type,
+          detail: untrustedField(x.detail, `${r.page.address} ${x.type}`),
+        })),
+      })),
+    },
+    lines.length
+      ? wrapUntrusted(lines.join("\n"), `pages related to ${t.page}`)
+      : "No related pages.",
   );
 }

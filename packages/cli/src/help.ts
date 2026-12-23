@@ -37,6 +37,7 @@ Commands:
   diff <page>        Diff two versions
   list               List pages you can read
   search <query>     Search the titles and text of pages you can read
+  related <page>     Pages about the same thing, with the reasons
   resolve <page>     Turn any page reference into its id, address and URL
   open <page>        Open a page in the browser (or print its URL)
   share <page>       Change visibility, password or link editing

@@ -17,8 +17,10 @@ import {
   tsQuery,
 } from "@awiki/core";
 import { type Kysely, type RawBuilder, type Selectable, sql } from "kysely";
+import type { Db } from "../db/connect.js";
 import type { PagesTable, SearchChunksTable } from "../db/schema.js";
 import type { Ctx } from "../store/context.js";
+import { type Clock, readCtx, transaction } from "../store/tx.js";
 
 export interface SearchScope {
   spaceId?: string;
@@ -38,6 +40,31 @@ export interface Hit {
 export interface Group {
   hits: Hit[];
   more: boolean;
+}
+
+/**
+ * Runs search queries. On Postgres they go in a transaction that prefers
+ * indexes: for a word most chunks contain, the planner would otherwise read
+ * the whole table and work out every row's `tsvector` again, which it takes
+ * for cheap and which is about 60 times slower than the index.
+ */
+export function searching<T>(
+  db: Db,
+  clock: Clock | undefined,
+  fn: (ctx: Ctx) => Promise<T>,
+): Promise<T> {
+  if (db.dialect !== "pg") return fn(readCtx(db, clock));
+  return transaction(
+    db,
+    async (ctx) => {
+      await sql`SET LOCAL enable_seqscan = off`.execute(ctx.q);
+      // Where only a table scan is possible its cost now counts as huge, which
+      // would make Postgres compile the query first, for longer than it runs.
+      await sql`SET LOCAL jit = off`.execute(ctx.q);
+      return fn(ctx);
+    },
+    clock,
+  );
 }
 
 /** Ids of the pages `actor` can read, within the filters. */

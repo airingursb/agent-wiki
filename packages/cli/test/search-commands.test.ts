@@ -55,3 +55,16 @@ describe("awiki search", () => {
     expect((await a.r("search", "x", "--folder", "Nope", "--json")).code).toBe(5);
   });
 });
+
+it("awiki related says why", async () => {
+  const a = await cli("alice");
+  await writeFile(a.file("one.md"), "# One\n");
+  const one = await a.j("publish", "one.md");
+  await writeFile(a.file("two.md"), `# Two\n\nSee [one](${one.page.url}).\n`);
+  const two = await a.j("publish", "two.md");
+  await indexed();
+  const [first] = (await a.j("related", "one.md")).items;
+  expect(first.page.id).toBe(two.page.id);
+  expect(first.reasons[0]).toMatchObject({ type: "linked_from", detail: { text: "Two" } });
+  expect((await a.r("related", "two.md")).stdout).toContain("links to: One");
+});

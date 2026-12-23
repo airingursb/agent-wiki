@@ -1,10 +1,12 @@
-/** `GET /search` (§13.3, D39, api/openapi.yaml › search). */
+/** `GET /search`, `GET /pages/:id/related` (§13.3, §13.4, D39, api/openapi.yaml › search). */
 import { type Actor, API_PREFIX, AwikiError, isId, queryTerms } from "@awiki/core";
 import type { Context, Hono } from "hono";
 import type { PagesTable } from "../db/schema.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
 import { pageJson } from "../http/page-json.js";
-import { type Group, type SearchScope, searchPages } from "../search/query.js";
+import { loadPage } from "../http/pages.js";
+import { type Group, type SearchScope, searching, searchPages } from "../search/query.js";
+import { relatedPages } from "../search/related.js";
 import type { Ctx } from "../store/context.js";
 import { listFolders } from "../store/folders.js";
 import { loadPageAccess } from "../store/pages.js";
@@ -43,7 +45,9 @@ export function searchRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const ctx = readCtx(deps.db, deps.clock);
     const scope = await parseScope(ctx, actor, c);
     if (!scope) return c.json({ query, title: NOTHING, body: NOTHING, semantic: null });
-    const found = await searchPages(ctx, actor, { query, terms: queryTerms(query), scope, limit });
+    const found = await searching(deps.db, deps.clock, (tx) =>
+      searchPages(tx, actor, { query, terms: queryTerms(query), scope, limit }),
+    );
     const group = async (g: Group) => {
       const items = [];
       for (const hit of g.hits) {
@@ -68,6 +72,30 @@ export function searchRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       body: await group(found.body),
       semantic: null,
     });
+  });
+
+  app.get(`${API_PREFIX}/pages/:page_id/related`, async (c) => {
+    const actor = c.get("auth").actor;
+    const ctx = readCtx(deps.db, deps.clock);
+    const { page } = await loadPage(ctx, actor, c.req.param("page_id"), "read");
+    const limit = smallLimit(c);
+    const found = await searching(deps.db, deps.clock, (tx) =>
+      relatedPages(tx, actor, page, {
+        limit,
+        canSeeFolder: (id) =>
+          visibleFolder(tx, actor, id).then(
+            () => true,
+            () => false,
+          ),
+      }),
+    );
+    const items = [];
+    for (const r of found) {
+      const loaded = await loadPageAccess(ctx, actor, r.pageId);
+      const json = loaded && (await pageJson(ctx, deps.config, actor, loaded.page, loaded.access));
+      if (json?.permissions.read) items.push({ page: json, score: r.score, reasons: r.reasons });
+    }
+    return c.json({ items });
   });
 }
 
