@@ -193,7 +193,11 @@ All configurable (`limits.*`, §18.2).
 
 ### D22. Review-server notes and publishing
 
-- **Recommendation**: notes stay local by default; `awiki publish --with-review-notes` turns unresolved notes into comments on the new version (v0.3). Open: see Q5.
+- **Decision**: notes stay local unless asked. `awiki publish <file> --with-review-notes` posts the open threads of the file's review as comments on the new version, with their anchors and replies. Resolved and deleted notes stay behind.
+  - They are posted by the person who publishes. What the agent wrote starts with "Agent:", because a comment has one author and it isn't the agent.
+  - The CLI remembers which note became which comment (state directory, per file and page), so publishing again posts only new notes, and a run that stopped halfway can be repeated.
+- Why: a review is a conversation before publishing; most of it is settled by then. The rest is worth keeping when others will read the page.
+- Status: **decided** (#133). Answers Q5.
 
 ### D26. Grants and team spaces move into v0.1
 
