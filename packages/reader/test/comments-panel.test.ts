@@ -89,6 +89,8 @@ afterEach(() => {
 
 function fakeApi() {
   globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (url.startsWith("/api/v1/notifications"))
+      return new Response(JSON.stringify({ items: [], next_cursor: null, unread: 0 }));
     const body = init.body ? JSON.parse(init.body as string) : undefined;
     calls.push({ method: init.method ?? "GET", url, body });
     const json = (status: number, data: unknown) =>
@@ -135,6 +137,21 @@ const toggle = (root: HTMLElement) =>
   root.querySelector(".awiki-comments-toggle") as HTMLButtonElement;
 
 describe("comments in the shell (D32)", () => {
+  it("opens at the thread in the address, once the page has placed it", async () => {
+    location.hash = `#${T3}`;
+    try {
+      const { root, sent, fromPage } = await mount();
+      expect(root.querySelector(".awiki-thread.active")?.textContent).toContain("Old paragraph");
+      expect(sent).not.toContainEqual({ awiki: 1, type: "focus", id: T3 });
+      fromPage({ type: "anchors", found: [{ id: T3, top: 300 }], missing: [] });
+      expect(sent.filter((m) => (m as { type: string }).type === "focus")).toEqual([
+        { awiki: 1, type: "focus", id: T3 },
+      ]);
+    } finally {
+      location.hash = "";
+    }
+  });
+
   it("counts open threads, sends highlights, and lists threads as text in page order", async () => {
     const { root, sent, fromPage } = await mount();
     expect(calls[0]).toMatchObject({

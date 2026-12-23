@@ -137,6 +137,8 @@ describe("Home", () => {
   function fakeApi(pages: (url: URL) => { items: unknown[]; next_cursor: string | null }) {
     globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? "GET";
+      if (url.startsWith("/api/v1/notifications"))
+        return new Response(JSON.stringify({ items: [], next_cursor: null, unread: 0 }));
       sent.push({
         method,
         url,

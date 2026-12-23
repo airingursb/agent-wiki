@@ -101,6 +101,29 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
     sendRef.current({ type: "focus", id });
   }, []);
 
+  /** `/p/pg_…#cm_…`, from a notification: shows that thread once the page has placed it. */
+  const target = useRef<string | null>(null);
+  const showTarget = useCallback(() => {
+    const id = target.current;
+    if (id === null || highlightsRef.current.every((x) => x.id !== id)) return;
+    sendRef.current({ type: "focus", id });
+    target.current = null;
+  }, []);
+  useEffect(() => {
+    if (!enabled) return;
+    const onHash = () => {
+      const id = /^#(cm_[0-9a-z]{12})$/.exec(location.hash)?.[1];
+      if (!id) return;
+      target.current = id;
+      setOpen(true);
+      setActiveState(id);
+      showTarget();
+    };
+    onHash();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [enabled, showTarget]);
+
   /** Messages from the page: none of them writes anything. */
   const onBridge = useCallback(
     (msg: BridgeMessage) => {
@@ -120,12 +143,13 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
           top: new Map(msg.found.map((f) => [f.id, f.top])),
           missing: new Set(msg.missing),
         });
+        showTarget();
       } else if (msg.type === "thread-click") {
         setOpen(true);
         setActive(msg.id);
       }
     },
-    [enabled, pushHighlights, setActive],
+    [enabled, pushHighlights, setActive, showTarget],
   );
 
   const startDraft = useCallback((anchor: TextAnchor | null) => {
