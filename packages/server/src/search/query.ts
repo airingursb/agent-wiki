@@ -58,6 +58,9 @@ export function searching<T>(
     db,
     async (ctx) => {
       await sql`SET LOCAL enable_seqscan = off`.execute(ctx.q);
+      // Where only a table scan is possible its cost now counts as huge, which
+      // would make Postgres compile the query first, for longer than it runs.
+      await sql`SET LOCAL jit = off`.execute(ctx.q);
       return fn(ctx);
     },
     clock,
