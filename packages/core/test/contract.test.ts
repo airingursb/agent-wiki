@@ -141,6 +141,9 @@ describe("route contract", () => {
     // v0.3 search contract (D39)
     "GET /search",
     "GET /pages/{page_id}/related",
+    // v0.3 notifications contract (D40)
+    "GET /notifications",
+    "POST /notifications/read",
   ].sort();
 
   it("has exactly the agreed routes", () => {

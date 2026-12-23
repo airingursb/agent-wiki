@@ -54,6 +54,8 @@ tags:
     description: Visibility, password unlock and per-page grants (§12).
   - name: events
     description: Event streams (SSE) and page subscriptions (§15, D37).
+  - name: notifications
+    description: What happened that concerns me, and what I have seen of it (§15.4, D40).
   - name: handoffs
     description: Handing a comment thread to the page author's agent (§11.5, §11.6, D21).
 
@@ -2127,6 +2129,84 @@ paths:
         "410": { $ref: "#/components/responses/Gone" }
         "500": { $ref: "#/components/responses/Internal" }
 
+  # ───────────────────────────── notifications (D40) ─────────────────────────────
+  /notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      summary: My notifications
+      description: |
+        Signed-in users (tokens need `read`). Newest first, from the last 90 days. Worked out
+        when asked, so one about a page I can no longer read, or about a deleted comment, isn't
+        there and isn't counted (hard rule 9). Nothing I did myself is listed, and one event
+        gives at most one notification, of the most specific kind.
+
+        CLI `awiki notifications`.
+      parameters:
+        - name: unread
+          in: query
+          description: "`true`: only those I haven't seen."
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Notifications, and how many are unread.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListEnvelope"
+                  - type: object
+                    required: [unread]
+                    properties:
+                      items: { type: array, items: { $ref: "#/components/schemas/Notification" } }
+                      unread:
+                        type: integer
+                        minimum: 0
+                        maximum: 100
+                        description: How many are unread in all; 100 means 100 or more.
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /notifications/read:
+    post:
+      tags: [notifications]
+      operationId: markNotificationsRead
+      summary: Mark notifications as seen
+      description: |
+        Everything up to and including `up_to` counts as seen: pass the newest `created_at` that
+        was shown, so that one arriving meanwhile stays unread. It never goes back. Tokens need
+        only `read`, since this changes nothing but my own list. CLI `awiki notifications read`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [up_to]
+              additionalProperties: false
+              properties:
+                up_to: { $ref: "#/components/schemas/Timestamp" }
+      responses:
+        "200":
+          description: How many are still unread.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unread]
+                properties:
+                  unread: { type: integer, minimum: 0, maximum: 100 }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+
   # ───────────────────────────── events ─────────────────────────────
   /events:
     get:
@@ -3143,6 +3223,80 @@ components:
         handoff: { $ref: "#/components/schemas/HandoffId" }
         state: { $ref: "#/components/schemas/HandoffState" }
         target: { $ref: "#/components/schemas/UserId" }
+    Notification:
+      type: object
+      required:
+        [
+          id,
+          kind,
+          created_at,
+          unread,
+          page,
+          actor,
+          thread,
+          comment,
+          excerpt,
+          handoff,
+          version,
+          scope,
+        ]
+      properties:
+        id: { type: string, description: "Opaque and stable." }
+        kind:
+          type: string
+          enum:
+            [
+              mention,
+              reply,
+              comment,
+              resolved,
+              handoff,
+              handoff_result,
+              published,
+              shared,
+              access_request,
+            ]
+          description: |
+            - `mention`: a comment names me with `@handle`
+            - `reply`: a reply in a thread I started or replied in
+            - `comment`: any other comment on a page I own or follow
+            - `resolved`: a thread I started was resolved
+            - `handoff`: a thread was handed to my agent
+            - `handoff_result`: a handoff I asked for is `done` or `failed`
+            - `published`: someone else published a version of a page I own or follow
+            - `shared`: someone gave me access to a page
+            - `access_request`: someone asks for access to a page I manage (D38)
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        unread: { type: boolean }
+        page:
+          type: object
+          required: [id, title, address, url]
+          properties:
+            id: { $ref: "#/components/schemas/PageId" }
+            title: { type: string, description: "Untrusted for agents." }
+            address: { type: string }
+            url: { type: string, format: uri }
+        actor: { $ref: "#/components/schemas/UserRef" }
+        thread: { oneOf: [{ $ref: "#/components/schemas/CommentId" }, { type: "null" }] }
+        comment: { oneOf: [{ $ref: "#/components/schemas/CommentId" }, { type: "null" }] }
+        excerpt:
+          type: [string, "null"]
+          maxLength: 200
+          description: |
+            The start of the comment, version note or handoff note, on one line. Written by the
+            actor: untrusted for agents.
+        handoff:
+          oneOf:
+            - type: object
+              required: [id, state]
+              properties:
+                id: { $ref: "#/components/schemas/HandoffId" }
+                state: { $ref: "#/components/schemas/HandoffState" }
+            - type: "null"
+        version: { oneOf: [{ $ref: "#/components/schemas/VersionRef" }, { type: "null" }] }
+        scope:
+          description: "`shared` and `access_request`: read or edit."
+          oneOf: [{ $ref: "#/components/schemas/GrantScope" }, { type: "null" }]
     Subscription:
       type: object
       required: [page, created_at]
