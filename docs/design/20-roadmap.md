@@ -23,7 +23,7 @@ Order: the events contract, then comment events and SSE (with subscriptions and 
 
 ## 20.3 v0.3 Find and share
 
-**Adds**: search (title/body/semantic), related pages, share links, access requests, notifications list, `links` metadata, hooks. (Folders and team space members shipped in v0.1.)
+**Adds**: search (title/body, optionally semantic), related pages, share links, access requests, notifications list, `links` metadata, hooks, publishing with review notes. (Folders and team space members shipped in v0.1.) Choices in D16, D22 and D38–D41; the tests for each item are in `docs/acceptance.md`.
 
 **Done when**:
 1. Search never returns, counts or hints at pages the actor can't read (property test + snapshot of a mixed-permission fixture).
