@@ -18,6 +18,7 @@ import { findPageBySlug, getPage } from "../store/pages.js";
 import { getSpaceByName } from "../store/spaces.js";
 import { type Clock, readCtx, transaction } from "../store/tx.js";
 import { getVersion } from "../store/versions.js";
+import type { Vectors } from "./vectors.js";
 
 /** Bump when chunks or tokens change; the renderer's version is part of it. */
 export const INDEXER = `1/${VERSION}`;
@@ -36,9 +37,11 @@ export class SearchIndexer {
   private timer: ReturnType<typeof setInterval> | null = null;
   /** Page id → when to try it again. */
   private failed = new Map<string, number>();
+  /** After a failure of the embeddings server, when to ask it again. */
+  private vectorsAt = 0;
 
   constructor(
-    private readonly deps: { db: Db; blobs: BlobStore; clock?: Clock },
+    private readonly deps: { db: Db; blobs: BlobStore; clock?: Clock; vectors?: Vectors },
     private readonly log: (message: string) => void = () => {},
   ) {}
 
@@ -83,7 +86,7 @@ export class SearchIndexer {
   private async pass(): Promise<void> {
     while (!this.closed) {
       const pages = await this.stale();
-      if (pages.length === 0) return;
+      if (pages.length === 0) return this.embed();
       for (const page of pages) {
         if (this.closed) return;
         try {
@@ -95,6 +98,26 @@ export class SearchIndexer {
         }
         // Rendering a large page is a long step; let requests in between.
         await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+  }
+
+  /** Vectors for what is indexed, when the operator configured a provider (D41). */
+  private async embed(): Promise<void> {
+    const { vectors } = this.deps;
+    if (!vectors || Date.now() < this.vectorsAt) return;
+    while (!this.closed && !this.again) {
+      const pages = await vectors.stale([]);
+      if (pages.length === 0) return;
+      for (const page of pages) {
+        if (this.closed || this.again) return; // new text first; this goes on after it
+        try {
+          await vectors.index(page);
+        } catch (err) {
+          this.vectorsAt = Date.now() + RETRY_MS;
+          if (!this.closed) this.log(`embeddings: ${(err as Error).message}; trying again later`);
+          return;
+        }
       }
     }
   }

@@ -6,6 +6,7 @@
 import { resolve } from "node:path";
 import { DEFAULT_PORT } from "@awiki/core";
 import { parseS3Url, type S3Options } from "../blobs/s3.js";
+import type { EmbeddingsConfig } from "../search/embedder.js";
 import { parseToml, type TomlValue } from "./toml.js";
 
 export interface StartConfig {
@@ -33,6 +34,8 @@ export interface StartConfig {
   bootstrapAdmin: string | null;
   /** Reverse proxies that append to X-Forwarded-For (0: trust none). */
   trustProxy: number;
+  /** `embeddings`: null when semantic search is off (D41). */
+  embeddings: EmbeddingsConfig | null;
 }
 
 /** Flags as `awiki server` parses them (all optional strings). */
@@ -65,10 +68,13 @@ const KEYS = {
   contentPort: ["content_port", "AWIKI_CONTENT_PORT"],
   host: ["host", "AWIKI_HOST"],
   bootstrapAdmin: ["bootstrap_admin", "AWIKI_BOOTSTRAP_ADMIN"],
+  embeddings: ["embeddings", "AWIKI_EMBEDDINGS"],
+  embeddingsDims: ["embeddings_dims", "AWIKI_EMBEDDINGS_DIMS"],
+  embeddingsMin: ["embeddings_min", "AWIKI_EMBEDDINGS_MIN"],
 } as const;
 
 /** Keys of §18.2 this release reads; others are accepted so later configs still load. */
-const FUTURE_KEYS = /^(embeddings|chromium|signup|limits\.|content\.)/;
+const FUTURE_KEYS = /^(chromium|signup|limits\.|content\.)/;
 
 export class ConfigError extends Error {}
 
@@ -187,8 +193,46 @@ export function loadStartConfig(o: {
       host: get("host") ?? "127.0.0.1",
       bootstrapAdmin: get("bootstrapAdmin") ?? null,
       trustProxy,
+      embeddings: parseEmbeddings(
+        get("embeddings"),
+        get("embeddingsDims"),
+        get("embeddingsMin"),
+        o.env.AWIKI_EMBEDDINGS_KEY,
+      ),
     },
     warnings,
+  };
+}
+
+const PROVIDER =
+  /^openai-compatible:(https?:\/\/(?:[^/:\s@[]+|\[[0-9a-f:]+\])(?::\d+)?(?:\/[^:\s]*)?):(\S+)$/i;
+
+function parseEmbeddings(
+  raw: string | undefined,
+  dimsRaw: string | undefined,
+  minRaw: string | undefined,
+  key: string | undefined,
+): EmbeddingsConfig | null {
+  if (raw === undefined || raw === "none") return null;
+  const m = PROVIDER.exec(raw);
+  if (!m) {
+    throw new ConfigError(
+      "embeddings must be none or openai-compatible:<base url>:<model>, like openai-compatible:http://localhost:11434/v1:nomic-embed-text (the key goes in AWIKI_EMBEDDINGS_KEY).",
+    );
+  }
+  const dims = Number(dimsRaw ?? "512");
+  if (!Number.isInteger(dims) || dims < 0 || dims > 4096)
+    throw new ConfigError(
+      "embeddings_dims must be a whole number from 0 (the model's own) to 4096.",
+    );
+  const min = Number(minRaw ?? "0.3");
+  if (!(min >= 0 && min < 1)) throw new ConfigError("embeddings_min must be from 0 to below 1.");
+  return {
+    url: (m[1] as string).replace(/\/+$/, ""),
+    model: m[2] as string,
+    key: key?.trim() || null,
+    dims,
+    min,
   };
 }
 

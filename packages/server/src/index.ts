@@ -110,5 +110,7 @@ export * from "./content/pass.js";
 export * from "./db/connect.js";
 export * from "./db/migrate.js";
 export type { Database } from "./db/schema.js";
+export { Embedder, type EmbeddingsConfig } from "./search/embedder.js";
 export { SearchIndexer } from "./search/indexer.js";
+export { Vectors } from "./search/vectors.js";
 export * from "./store/index.js";

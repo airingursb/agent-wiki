@@ -4,6 +4,7 @@ import type { ServerConfig } from "../config.js";
 import type { Db } from "../db/connect.js";
 import type { SessionsTable, TokensTable, UsersTable } from "../db/schema.js";
 import type { SearchIndexer } from "../search/indexer.js";
+import type { Vectors } from "../search/vectors.js";
 import type { Clock } from "../store/tx.js";
 
 /** What the routes run against. Tests pass an in-memory SQLite DB and a temp blob dir. */
@@ -14,6 +15,8 @@ export interface AppDeps {
   clock?: Clock;
   /** Keeps the search index up to date. `createApp` makes one when absent. */
   indexer?: SearchIndexer;
+  /** Semantic search, when an embeddings provider is configured (D41). */
+  vectors?: Vectors;
 }
 
 /** Who is calling, as decided by the auth middleware (§4.4 step 1). */

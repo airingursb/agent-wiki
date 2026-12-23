@@ -64,6 +64,7 @@ describe("loadStartConfig", () => {
       blobsDir: "/srv/awiki-data/blobs",
       s3: null,
       trustProxy: 0,
+      embeddings: null,
       databaseCa: null,
       contentExternal: "https",
       port: 7420,
@@ -136,6 +137,7 @@ describe("loadStartConfig", () => {
       blobsDir: "/var/blobs",
       s3: null,
       trustProxy: 0,
+      embeddings: null,
       databaseCa: null,
       contentExternal: "none",
     });
@@ -185,6 +187,7 @@ describe("loadStartConfig", () => {
     expect(load({ env, flags: { blobs: "disk:/x" } }).config).toMatchObject({
       s3: null,
       trustProxy: 0,
+      embeddings: null,
       databaseCa: null,
       blobsDir: "/x",
     });
@@ -206,5 +209,38 @@ describe("loadStartConfig", () => {
   it("warns about unknown file keys but accepts later ones", () => {
     const { warnings } = load({ file: 'dta_dir = "x"\nsignup = "open"\n[limits]\nbody = 1' });
     expect(warnings).toEqual(["awiki.toml: unknown key dta_dir (ignored)"]);
+  });
+
+  it("reads the embeddings provider, its key from env only (D41)", () => {
+    const e = (AWIKI_EMBEDDINGS: string, more: Record<string, string> = {}) =>
+      load({ env: { AWIKI_EMBEDDINGS, ...more } }).config.embeddings;
+    expect(e("none")).toBeNull();
+    expect(e("openai-compatible:http://localhost:11434/v1:nomic-embed-text:latest")).toEqual({
+      url: "http://localhost:11434/v1",
+      model: "nomic-embed-text:latest",
+      key: null,
+      dims: 512,
+      min: 0.3,
+    });
+    expect(e("openai-compatible:http://[::1]:8080:m")?.url).toBe("http://[::1]:8080");
+    expect(
+      e("openai-compatible:https://api.example.com/v1/:m", {
+        AWIKI_EMBEDDINGS_KEY: " k ",
+        AWIKI_EMBEDDINGS_DIMS: "0",
+        AWIKI_EMBEDDINGS_MIN: "0.55",
+      }),
+    ).toEqual({ url: "https://api.example.com/v1", model: "m", key: "k", dims: 0, min: 0.55 });
+    const file = 'embeddings = "openai-compatible:https://e.example/v1:m"\nembeddings_min = "0.4"';
+    expect(load({ file }).config.embeddings?.min).toBe(0.4);
+    for (const bad of [
+      "openai",
+      "openai-compatible:m",
+      "openai-compatible:ftp://x/v1:m",
+      "openai-compatible:https://key@x.example/v1:m",
+    ])
+      expect(() => e(bad), bad).toThrow(ConfigError);
+    const ok = "openai-compatible:https://e.example/v1:m";
+    expect(() => e(ok, { AWIKI_EMBEDDINGS_DIMS: "x" })).toThrow(ConfigError);
+    expect(() => e(ok, { AWIKI_EMBEDDINGS_MIN: "1" })).toThrow(ConfigError);
   });
 });

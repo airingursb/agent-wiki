@@ -5,7 +5,14 @@ import type { PagesTable } from "../db/schema.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
 import { pageJson } from "../http/page-json.js";
 import { loadPage } from "../http/pages.js";
-import { type Group, type SearchScope, searching, searchPages } from "../search/query.js";
+import {
+  type Group,
+  type SearchScope,
+  searching,
+  searchPages,
+  sectionHits,
+  similarPages,
+} from "../search/query.js";
 import { relatedPages } from "../search/related.js";
 import type { Ctx } from "../store/context.js";
 import { listFolders } from "../store/folders.js";
@@ -44,7 +51,14 @@ export function searchRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const limit = smallLimit(c);
     const ctx = readCtx(deps.db, deps.clock);
     const scope = await parseScope(ctx, actor, c);
-    if (!scope) return c.json({ query, title: NOTHING, body: NOTHING, semantic: null });
+    if (!scope) {
+      const semantic = deps.vectors ? NOTHING : null;
+      return c.json({ query, title: NOTHING, body: NOTHING, semantic });
+    }
+    // Asks the embeddings server, so it runs next to the database work, not in its transaction.
+    const similar = deps.vectors
+      ? similarPages(ctx, actor, deps.vectors, { query, scope })
+      : Promise.resolve(null);
     const found = await searching(deps.db, deps.clock, (tx) =>
       searchPages(tx, actor, { query, terms: queryTerms(query), scope, limit }),
     );
@@ -66,11 +80,18 @@ export function searchRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       }
       return { items, more: g.more };
     };
+    const shown = new Set([...found.title.hits, ...found.body.hits].map((h) => h.pageId));
+    const rest = (await similar)?.filter((h) => !shown.has(h.pageId));
     return c.json({
       query,
       title: await group(found.title),
       body: await group(found.body),
-      semantic: null,
+      semantic: rest
+        ? await group({
+            hits: await sectionHits(ctx, rest.slice(0, limit)),
+            more: rest.length > limit,
+          })
+        : null,
     });
   });
 
@@ -82,6 +103,7 @@ export function searchRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const found = await searching(deps.db, deps.clock, (tx) =>
       relatedPages(tx, actor, page, {
         limit,
+        ...(deps.vectors ? { vectors: deps.vectors } : {}),
         canSeeFolder: (id) =>
           visibleFolder(tx, actor, id).then(
             () => true,
