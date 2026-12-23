@@ -21,6 +21,7 @@ import { pageOut, versionOut } from "../marked.js";
 import { collectProvenance, PROVENANCE_MODES, type ProvenanceMode } from "../provenance.js";
 import { folderSpace, resolveFolder } from "./folder.js";
 import { addLinks, parseLinks } from "./link.js";
+import { openNotes, postNotes } from "./review-notes.js";
 
 export const PUBLISH_FLAGS = {
   stdin: "boolean",
@@ -30,6 +31,7 @@ export const PUBLISH_FLAGS = {
   folder: "string",
   note: "string",
   link: "list",
+  "with-review-notes": "boolean",
   kind: "string",
   visibility: "string",
   page: "string",
@@ -82,6 +84,15 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const force = boolFlag(args, "force");
   const key = file ? await bindingKey(file, ctx.io.cwd) : null;
 
+  const withNotes = boolFlag(args, "with-review-notes");
+  if (withNotes && !key) {
+    throw new AwikiError("invalid_argument", "--with-review-notes needs a file, not --stdin.", {
+      details: { field: "with-review-notes", reason: "stdin" },
+    });
+  }
+  // Read before publishing, so a broken notes file fails first.
+  const notes = withNotes && key ? await openNotes(key) : [];
+
   const target = await resolveTarget(ctx, args, key);
   if (target.page && (stringFlag(args, "slug") || stringFlag(args, "space"))) {
     throw new AwikiError("invalid_argument", "--slug and --space only apply to a new page.", {
@@ -117,6 +128,7 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       size,
       sha256,
       unchanged_locally: target.binding?.sha256 === sha256,
+      ...(withNotes ? { review_notes: { open: notes.length } } : {}),
     };
     const what = target.page
       ? `update ${target.page} on top of ${base ?? "the live version (forced)"}`
@@ -179,6 +191,9 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     });
   }
 
+  const reviewNotes =
+    withNotes && key ? await postNotes(ctx, client, key, result, notes) : undefined;
+
   const human = result.unchanged
     ? `unchanged (v${result.version.number})  ${result.page.url}`
     : `published v${result.version.number}${result.version.forced ? " (forced)" : ""}  ${result.page.url}`;
@@ -189,8 +204,9 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       page: pageOut(result.page),
       version: versionOut(result.version, `${result.page.address}@${result.version.number}`),
       binding: key,
+      ...(reviewNotes ? { review_notes: reviewNotes } : {}),
     },
-    human,
+    reviewNotes ? `${human}\nreview notes posted: ${reviewNotes.posted}` : human,
   );
 }
 

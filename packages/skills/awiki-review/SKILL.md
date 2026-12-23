@@ -63,7 +63,7 @@ The first opens the draft in the user's browser and returns. The second blocks f
 2. `awiki review resolve cm_2b6d9q4r7t1v --note "Labelled the axis" --json`
 3. Wait again. Exit code 8 means no new notes yet.
 
-When the user is happy, run `awiki review stop draft.html --json` and publish. `conflict` with reason `owned` means another agent session is on this review; add `--takeover` only if the user says so.
+When the user is happy, run `awiki review stop draft.html --json` and publish. Notes stay on this computer; if the user wants the open ones on the page for others to see, add `--with-review-notes` to the publish. `conflict` with reason `owned` means another agent session is on this review; add `--takeover` only if the user says so.
 
 ## When publishing conflicts
 

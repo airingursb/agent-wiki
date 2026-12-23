@@ -355,6 +355,9 @@ Options:
   --slug <slug>        Address for a new page (default: from the title)
   --visibility <v>     private, internal or public
   --kind <kind>        html, md or slides (default: detected)
+  --with-review-notes  Also post the open notes of the file's local review
+                       (awiki review) as comments on the new version. Each is
+                       posted once, however often you publish
   --page <page>        Publish to this page (id, awiki://space/slug or URL)
   --base <version>     The version your file is based on (3, v3 or v_…)
   --force              Publish even if the page changed since your base (recorded)

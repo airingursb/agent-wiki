@@ -157,4 +157,4 @@ export async function startReview(o: ReviewOptions): Promise<RunningReview> {
   return { url: state.appUrl, key: state.key, stopped, close };
 }
 
-export { notesPath } from "./notes.js";
+export { notesPath, readOpenNotes } from "./notes.js";
