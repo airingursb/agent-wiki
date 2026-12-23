@@ -70,9 +70,11 @@ describe("publish --with-review-notes (D22)", () => {
     const out = await a.j("publish", "d.html", "--with-review-notes");
     expect(out.review_notes).toEqual({ posted: 3, already: 0 });
     const threads = (await a.j("comments", "d.html")).items as Thread[];
-    expect(threads.map((t) => t.body.text)).toEqual(["Which board?", "Add a summary"]);
-    expect(threads[0]).toMatchObject({ anchor: { type: "text" }, anchor_version: { number: 1 } });
-    expect(threads[0]?.replies.map((r) => r.body.text)).toEqual(["Agent: The ops one."]);
+    // The test clock stands still, so the order of the two is not fixed.
+    expect(threads.map((t) => t.body.text).sort()).toEqual(["Add a summary", "Which board?"]);
+    const board = threads.find((t) => t.body.text === "Which board?");
+    expect(board).toMatchObject({ anchor: { type: "text" }, anchor_version: { number: 1 } });
+    expect(board?.replies.map((r) => r.body.text)).toEqual(["Agent: The ops one."]);
 
     // Again, with one more note: only that one.
     clock.t += 60_000;
