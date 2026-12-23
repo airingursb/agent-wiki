@@ -2,9 +2,11 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
-import { agentHint, Home, publishHint, queryFor, updatedLabel } from "../src/home/Home.js";
+import { Home } from "../src/home/Home.js";
 import { type HomeInput, parseHomeInput } from "../src/home/input.js";
+import { parts, searchFor } from "../src/home/TextMatches.js";
 import { purgeLabel } from "../src/home/Trash.js";
+import { agentHint, publishHint, queryFor, updatedLabel } from "../src/home/view.js";
 
 const input: HomeInput = {
   me: { handle: "alice", display_name: "Alice", role: "member", avatar_url: null },
@@ -74,6 +76,25 @@ describe("home helpers", () => {
       lead: "Agents add pages with",
       cmd: "awiki publish report.html",
     });
+  });
+
+  it("searches page text in the same scope, except where search has none", () => {
+    expect(searchFor({ q: "x", space: "eng", kind: "md", cursor: "c" })).toEqual({
+      q: "x",
+      space: "eng",
+      kind: "md",
+    });
+    for (const q of [{}, { q: "x", shared: "true" }, { q: "x", trash: "true" }] as const)
+      expect(searchFor(q)).toBeNull();
+    expect(agentHint({ type: "all" }, "alice", "p99").cmd).toBe('awiki search "p99"');
+  });
+
+  it("splits a snippet at its highlights", () => {
+    expect(parts({ text: "the p99 fell", highlights: [[4, 7]] })).toEqual([
+      { text: "the ", on: false },
+      { text: "p99", on: true },
+      { text: " fell", on: false },
+    ]);
   });
 
   it("says when a deleted page is removed for good", () => {
@@ -201,6 +222,45 @@ describe("Home", () => {
     await flush();
     expect(urls.at(-1)).toBe("/api/v1/pages?limit=50&owner=me&kind=md");
     expect(md?.getAttribute("aria-pressed")).toBe("true");
+    expect(el.querySelector(".empty")?.textContent).toBe("No pages match.");
+  });
+
+  it("shows pages that match in their text under the title matches", async () => {
+    const hit = (n: number, text: string) => ({
+      page: page(n),
+      heading: "Report › Latency",
+      snippet: { text, highlights: [[0, 3]] },
+    });
+    let body = [hit(1, "p99 a"), hit(2, "p99 <b>x</b>")];
+    fakeApi((u) =>
+      u.pathname.endsWith("/search")
+        ? ({ title: { items: [], more: false }, body: { items: body, more: false } } as never)
+        : { items: u.searchParams.get("q") === "none" ? [] : [page(1)], next_cursor: null },
+    );
+    const el = await mount();
+    expect(el.querySelector(".text-matches")).toBeNull();
+    const type = async (q: string) => {
+      const box = el.querySelector("input[type=search]") as HTMLInputElement;
+      act(() => {
+        box.value = q;
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 300));
+      });
+      await flush();
+    };
+    await type("p99");
+    expect(urls).toContain("/api/v1/search?q=p99&limit=10");
+    // Page 1 is in the table already.
+    const items = [...el.querySelectorAll(".text-matches li")];
+    expect(items).toHaveLength(1);
+    expect(items[0]?.querySelector("p")?.textContent).toBe("p99 <b>x</b>");
+    expect(items[0]?.querySelector("mark")?.textContent).toBe("p99");
+    expect(items[0]?.textContent).toContain("alice · Report › Latency");
+    expect(el.querySelector(".empty")).toBeNull();
+    body = [];
+    await type("none");
     expect(el.querySelector(".empty")?.textContent).toBe("No pages match.");
   });
 

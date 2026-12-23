@@ -114,6 +114,32 @@ export interface PageListQuery {
   cursor?: string;
 }
 
+export interface SearchQuery {
+  q: string;
+  space?: string;
+  folder?: string;
+  owner?: "me";
+  kind?: PageKind;
+  limit?: number;
+}
+
+export interface SearchHit {
+  page: PageSummary;
+  /** Path of headings above the match, or null. */
+  heading: string | null;
+  snippet: { text: string; highlights: [number, number][] } | null;
+}
+
+/** `GET /search` (§13.3): title matches and text matches, each page once. */
+export function searchText(query: SearchQuery): Promise<{
+  title: { items: SearchHit[]; more: boolean };
+  body: { items: SearchHit[]; more: boolean };
+}> {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) if (v !== undefined) params.set(k, String(v));
+  return call("GET", `/search?${params}`);
+}
+
 /** Moves a page to the trash (`awiki delete`). Needs `canManage`. */
 export function deletePage(pageId: string): Promise<PageSummary> {
   return call("DELETE", `/pages/${enc(pageId)}`);
