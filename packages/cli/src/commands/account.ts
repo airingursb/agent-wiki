@@ -188,14 +188,15 @@ export async function sessions(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   });
 }
 
-/** `7d` → 7. Invites last 1–30 days. */
-export function parseDays(raw: string | undefined): number {
+/** `7d` → 7. Invites and share links last 1–30 days. */
+export function parseDays(raw: string | undefined, flag = "expires"): number {
   if (raw === undefined) return 7;
   const m = /^(\d+)d?$/.exec(raw);
   const days = m ? Number(m[1]) : Number.NaN;
   if (!Number.isInteger(days) || days < 1 || days > 30) {
-    throw new AwikiError("invalid_argument", `Bad --expires "${raw}".`, {
+    throw new AwikiError("invalid_argument", `Bad --${flag} "${raw}".`, {
       hint: "Use days from 1d to 30d, e.g. 7d.",
+      details: { field: flag, reason: "invalid" },
     });
   }
   return days;

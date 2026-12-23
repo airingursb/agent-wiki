@@ -4,6 +4,7 @@ import { MANAGE_HELP } from "./help-manage.js";
 import { READ_HELP } from "./help-read.js";
 import { REVIEW_HELP } from "./help-review.js";
 import { SETUP_HELP } from "./help-setup.js";
+import { SHARING_HELP } from "./help-sharing.js";
 
 export const MAIN_HELP = `awiki ${VERSION}: publish pages for humans to review
 
@@ -40,6 +41,8 @@ Commands:
   share <page>       Change visibility, password or link editing
   display <page>     Change the reader chrome: header, TOC, comments, meta
   grant <page> <u>   Give someone read or edit access (ungrant removes it)
+  share-link <page>  Make a link that gives one page to whoever opens it; ls, revoke, redeem
+  access             Ask for access to a page; pending and decide for managers
   mv <page>          Rename a page or move it to another space
   delete <page>      Move a page to the trash (--yes); restore <page> brings it back
   setup skills       Teach your coding agents to use awiki
@@ -91,6 +94,7 @@ Examples:
   ...HANDOFF_HELP,
   ...REVIEW_HELP,
   ...SETUP_HELP,
+  ...SHARING_HELP,
   login: `Usage: awiki login <url> [--token <token>] [--scopes <list>] [--no-browser]
 
 Signs in and makes <url> the default server.
