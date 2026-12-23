@@ -109,8 +109,16 @@ describe("untrusted text in agent-facing output (§16.4)", () => {
     );
     const theirs = (await mallory.j("publish", "m.html", "--note", evil("note"))).page.id as string;
     await mallory.j("share", theirs, "--visibility", "internal");
+    await mallory.j("link", page, "--add", "issue=https://x.example/shared");
     const evilUrl = `https://x.example/?q=${EVIL.replace(" ", "+")}`;
-    await mallory.j("link", theirs, "--add", `issue=${evilUrl}`);
+    await mallory.j(
+      "link",
+      theirs,
+      "--add",
+      `issue=${evilUrl}`,
+      "--add",
+      "x=https://x.example/shared",
+    );
     await writeFile(mallory.file("m.html"), `<h1>${evil("title")}</h1><p>${evil("v2")}</p>`);
     await mallory.j("publish", "m.html", "--note", evil("note 2"));
 
@@ -162,6 +170,7 @@ describe("untrusted text in agent-facing output (§16.4)", () => {
           ["search", "v2"],
           ["resolve", theirs],
           ["link", theirs],
+          ["related", page],
           ["list", "--link", evilUrl],
           ["get", page],
           ["versions", page],

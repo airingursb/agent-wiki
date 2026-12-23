@@ -57,7 +57,7 @@ import {
   versions,
 } from "./commands/read.js";
 import { REVIEW_FLAGS, review } from "./commands/review.js";
-import { SEARCH_FLAGS, search } from "./commands/search.js";
+import { RELATED_FLAGS, related, SEARCH_FLAGS, search } from "./commands/search.js";
 import { SERVER_FLAGS, server } from "./commands/server.js";
 import { SETUP_FLAGS, setup } from "./commands/setup.js";
 import { SPACE_FLAGS, space } from "./commands/space.js";
@@ -109,6 +109,7 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   content: { flags: CONTENT_FLAGS, run: content },
   diff: { flags: DIFF_FLAGS, run: diff },
   list: { flags: LIST_FLAGS, run: list },
+  related: { flags: RELATED_FLAGS, run: related },
   search: { flags: SEARCH_FLAGS, run: search },
   open: { flags: OPEN_FLAGS, run: open },
   share: { flags: SHARE_FLAGS, run: share },
