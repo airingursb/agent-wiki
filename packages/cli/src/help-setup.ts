@@ -2,8 +2,9 @@
 
 export const SETUP_HELP: Record<string, string> = {
   setup: `Usage: awiki setup skills [--agent claude|codex|cursor|all] [--dry-run] [--link] [--force]
+       awiki setup hooks [--agent claude|codex|all] [--dry-run] [--uninstall]
 
-Installs guides that teach coding agents to use awiki: awiki-publish,
+skills: installs guides that teach coding agents to use awiki: awiki-publish,
 awiki-review and awiki-read. Without --agent, for every supported agent found
 on this computer:
 
@@ -20,8 +21,28 @@ or one awiki did not install, is left alone with a warning.
                   they always match it
   --force         Replace changed or foreign guides too
 
+hooks: adds a hook that runs when an agent session starts. If comment threads
+were handed to you, the agent gets one line with their number and the command to
+take one. Nothing people wrote is passed on, and with nothing waiting it prints
+nothing. It is added to:
+
+  claude   ~/.claude/settings.json (or in $CLAUDE_CONFIG_DIR)
+  codex    ~/.codex/hooks.json (or in $CODEX_HOME); Codex asks you to trust it
+
+The rest of these files stays as it is. --uninstall takes the hook out again.
+
 Examples:
   awiki setup skills --dry-run --json
   awiki setup skills --agent claude
+  awiki setup hooks --dry-run
+  awiki setup hooks --uninstall
+`,
+  hook: `Usage: awiki hook session-start
+
+What the hook from "awiki setup hooks" runs. Prints one line when comment
+threads were handed to your agent, and nothing otherwise. It gives up after a
+few seconds and never fails, so it can't hold up a session.
+
+  --json  { "handoffs": <how many are waiting> }
 `,
 };

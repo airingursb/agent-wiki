@@ -48,7 +48,8 @@ Commands:
   grant <page> <u>   Give someone read or edit access (ungrant removes it)
   mv <page>          Rename a page or move it to another space
   delete <page>      Move a page to the trash (--yes); restore <page> brings it back
-  setup skills       Teach your coding agents to use awiki
+  setup skills       Teach your coding agents to use awiki; setup hooks tells
+                     them about threads handed to you when a session starts
   server             Run the server (SQLite + disk by default, or Postgres)
 
 More commands land milestone by milestone; see the README roadmap.
