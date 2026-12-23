@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Bell } from "../bell/Bell.js";
 import { activeHeading, showToc, tocItems } from "../display.js";
 import type { ShellInput } from "../input.js";
 import { acceptMessage, type Heading, type ShellMessage, shellMessage } from "../protocol.js";
@@ -223,6 +224,7 @@ export function App({ input }: { input: ShellInput }) {
             <Share pageId={page.id} visibility={page.visibility} share={input.share} />
           )}
           {commentsButton}
+          {input.viewer.me && !input.local && <Bell />}
         </header>
       )}
       {display.header === "none" && !comments.open && commentsButton}

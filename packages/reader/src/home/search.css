@@ -1,3 +1,11 @@
+/* Pushes the bell and the account menu to the right. */
+.awiki-home-bar .awiki-bell {
+  margin-left: auto;
+}
+.awiki-home-bar .awiki-bell + .awiki-account {
+  margin-left: 0;
+}
+
 /* Text matches under the page list (§13.3). */
 .text-matches h2 {
   margin: 24px 0 8px;

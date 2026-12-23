@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Bell } from "../bell/Bell.js";
 import {
   ApiError,
   listPages,
@@ -193,6 +194,7 @@ export function Home({ input }: { input: HomeInput }) {
             </span>
           )}
         </label>
+        <Bell />
         <AccountMenu me={input.me} />
       </header>
       <div class="awiki-home-body">
