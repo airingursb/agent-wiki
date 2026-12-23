@@ -38,6 +38,7 @@ import {
   UNGRANT_FLAGS,
   ungrant,
 } from "./commands/manage.js";
+import { NOTIFICATIONS_FLAGS, notifications } from "./commands/notifications.js";
 import { PUBLISH_FLAGS, publish } from "./commands/publish.js";
 import { PULL_FLAGS, pull } from "./commands/pull.js";
 import {
@@ -95,6 +96,7 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   comments: { flags: COMMENTS_FLAGS, run: comments },
   comment: { flags: COMMENT_FLAGS, run: comment },
   react: { flags: REACT_FLAGS, run: react },
+  notifications: { flags: NOTIFICATIONS_FLAGS, run: notifications },
   watch: { flags: WATCH_FLAGS, run: watch },
   handoff: { flags: HANDOFF_FLAGS, run: handoff },
   review: { flags: REVIEW_FLAGS, run: review },

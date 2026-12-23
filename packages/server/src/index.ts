@@ -16,6 +16,7 @@ import { grantRoutes } from "./routes/grants.js";
 import { handoffRoutes } from "./routes/handoffs.js";
 import { inviteLimiter, inviteRoutes } from "./routes/invites.js";
 import { loginPages } from "./routes/login-pages.js";
+import { notificationRoutes } from "./routes/notifications.js";
 import { pageRoutes } from "./routes/pages.js";
 import { readerRoutes } from "./routes/reader.js";
 import { searchRoutes } from "./routes/search.js";
@@ -74,6 +75,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     const tail = new OutboxTail(deps.db, deps.config.events?.pollMs ?? 250);
     eventRoutes(app, deps, tail);
     handoffRoutes(app, deps, tail);
+    notificationRoutes(app, deps);
     pageRoutes(app, deps);
     versionRoutes(app, deps);
     grantRoutes(app, deps);

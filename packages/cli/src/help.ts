@@ -1,6 +1,7 @@
 import { VERSION } from "@awiki/core";
 import { HANDOFF_HELP } from "./help-handoff.js";
 import { MANAGE_HELP } from "./help-manage.js";
+import { NOTIFICATIONS_HELP } from "./help-notifications.js";
 import { READ_HELP } from "./help-read.js";
 import { REVIEW_HELP } from "./help-review.js";
 import { SEARCH_HELP } from "./help-search.js";
@@ -25,6 +26,7 @@ Commands:
   comment <page>     Comment, reply, edit, resolve, reopen or delete
   react <cm_> <name> React to a comment (+1, heart, eyes, …)
   handoff <cm_>      Hand a thread to the page author's agent; ls, done, …
+  notifications      What concerns you: mentions, replies, shares, requests
   watch              Wait for threads handed to you and claim them
   review <file>      Collect notes on a local draft in the browser before publishing
   subscribe <page>   Follow a page's events (unsubscribe <page> stops)
@@ -90,6 +92,7 @@ Examples:
   awiki server --data ./awiki-data --bootstrap-admin alice
   awiki server --database-url "$DATABASE_URL" --public-url https://wiki.example.com --content-url https://content.example.com
 `,
+  ...NOTIFICATIONS_HELP,
   ...READ_HELP,
   ...MANAGE_HELP,
   ...HANDOFF_HELP,
