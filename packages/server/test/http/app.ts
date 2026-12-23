@@ -4,11 +4,13 @@ import {
   type AppEnv,
   createApp,
   createUser,
+  type Embedder,
   hashPassword,
   MemoryBlobStore,
   SearchIndexer,
   type ServerConfig,
   transaction,
+  Vectors,
 } from "../../src/index.js";
 import { type Engine, uniq, useDb } from "../store/harness.js";
 
@@ -19,13 +21,14 @@ export const CONFIG: ServerConfig = {
 export const ORIGIN = "http://localhost:7420";
 
 /** A real app over a migrated database for one describe block. */
-export function useApp(engine: Engine, config: ServerConfig = CONFIG) {
+export function useApp(engine: Engine, config: ServerConfig = CONFIG, embedder?: Embedder) {
   const t = useDb(engine);
   let app: Hono<AppEnv> | undefined;
   let indexer: SearchIndexer | undefined;
   const get = () => {
     if (!app) {
-      const deps = { db: t.db(), blobs: new MemoryBlobStore(), config, clock: t.clock };
+      const base = { db: t.db(), blobs: new MemoryBlobStore(), config, clock: t.clock };
+      const deps = embedder ? { ...base, vectors: new Vectors(base, embedder) } : base;
       indexer = new SearchIndexer(deps);
       app = createApp({ ...deps, indexer });
     }

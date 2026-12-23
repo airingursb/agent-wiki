@@ -21,6 +21,7 @@ import type { Db } from "../db/connect.js";
 import type { PagesTable, SearchChunksTable } from "../db/schema.js";
 import type { Ctx } from "../store/context.js";
 import { type Clock, readCtx, transaction } from "../store/tx.js";
+import type { SemanticHit, Vectors } from "./vectors.js";
 
 export interface SearchScope {
   spaceId?: string;
@@ -261,4 +262,36 @@ async function titleHits(ctx: Ctx, pageIds: string[]): Promise<Hit[]> {
     const versionId = version.get(id);
     return versionId ? [{ pageId: id, versionId, heading: null, snippet: null }] : [];
   });
+}
+
+/** Pages in scope that mean something close to the query. Empty when the provider doesn't answer. */
+export async function similarPages(
+  ctx: Ctx,
+  actor: Actor,
+  vectors: Vectors,
+  o: { query: string; scope: SearchScope },
+): Promise<SemanticHit[]> {
+  try {
+    const ids = await scopeIds(ctx, actor, o.scope).execute();
+    return await vectors.search(ctx, o.query, new Set(ids.map((r) => r.id)));
+  } catch {
+    return []; // keyword results are there; the indexer logs what is wrong
+  }
+}
+
+/** The sections semantic hits point at, shown from their start. */
+export async function sectionHits(ctx: Ctx, found: SemanticHit[]): Promise<Hit[]> {
+  const out: Hit[] = [];
+  for (const h of found) {
+    const c = await ctx.q
+      .selectFrom("search_chunks")
+      .select(["version_id", "heading", "text"])
+      .where("page_id", "=", h.pageId)
+      .where("ordinal", "=", h.ordinal)
+      .executeTakeFirst();
+    if (!c) continue; // indexed again since
+    const snippet = c.text ? searchSnippet(c.text, []) : null;
+    out.push({ pageId: h.pageId, versionId: c.version_id, heading: c.heading, snippet });
+  }
+  return out;
 }

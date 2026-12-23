@@ -10,6 +10,7 @@ import type { PagesTable } from "../db/schema.js";
 import type { Ctx } from "../store/context.js";
 import { getUser } from "../store/users.js";
 import { scopeIds, termHits } from "./query.js";
+import type { Vectors } from "./vectors.js";
 
 export type ReasonType =
   "links_to" | "linked_from" | "shared_link" | "content" | "terms" | "folder" | "owner" | "space";
@@ -23,6 +24,9 @@ export interface Related {
 const WEIGHT = { links_to: 0.5, linked_from: 0.5, shared_link: 0.4, folder: 0.25 } as const;
 /** Sharing all of a page's telling words. */
 const TERMS_WEIGHT = 0.7;
+/** Similar as a whole, by their vectors, when there are any (D41). */
+const CONTENT_WEIGHT = 0.6;
+const CONTENT_ABOVE = 0.25;
 /** Same owner or space says little, so neither lists a page by itself. */
 const HINT_WEIGHT = 0.05;
 
@@ -129,7 +133,11 @@ export async function relatedPages(
   ctx: Ctx,
   actor: Actor,
   page: PagesTable,
-  o: { limit: number; canSeeFolder: (folderId: string) => Promise<boolean> },
+  o: {
+    limit: number;
+    canSeeFolder: (folderId: string) => Promise<boolean>;
+    vectors?: Vectors;
+  },
 ): Promise<Related[]> {
   const ids = scopeIds(ctx, actor, {}) as never;
   const found = new Map<string, { type: ReasonType; detail: string; weight: number }[]>();
@@ -177,6 +185,14 @@ export async function relatedPages(
     if (visible.get(r.folder_id)) add(r.page_id, "folder", r.name, WEIGHT.folder);
   }
   for (const w of words) add(w.pageId, "terms", w.words.join(", "), TERMS_WEIGHT * w.share);
+  if (o.vectors) {
+    const all = await scopeIds(ctx, actor, {}).execute();
+    // Two texts on any subject are more alike than a question and its answer.
+    const min = Math.min(0.9, o.vectors.embedder.config.min + CONTENT_ABOVE);
+    const alike = await o.vectors.alike(ctx, page.id, new Set(all.map((r) => r.id)), min);
+    for (const a of alike)
+      add(a.pageId, "content", `${Math.round(a.score * 100)}% alike`, CONTENT_WEIGHT * a.score);
+  }
   if (found.size === 0) return [];
 
   const rows = await ctx.q
