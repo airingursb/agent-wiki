@@ -70,7 +70,7 @@ import {
   unsubscribe,
 } from "./commands/subscribe.js";
 import { TOKEN_FLAGS, token } from "./commands/token.js";
-import type { Ctx, Io, Output } from "./context.js";
+import { type Ctx, FailedWithReport, type Io, type Output } from "./context.js";
 import { COMMAND_HELP, MAIN_HELP } from "./help.js";
 import { renderError } from "./output.js";
 import { resolvePaths } from "./paths.js";
@@ -194,6 +194,10 @@ export async function run(argv: string[], io: Io = defaultIo()): Promise<RunResu
     const out = await command.run(ctx, args);
     return { code: out.code ?? 0, stdout: out.stdout, stderr: "" };
   } catch (err) {
+    if (err instanceof FailedWithReport) {
+      const { stderr, code } = renderError(err.error, json);
+      return { code, stdout: err.stdout, stderr };
+    }
     const { stderr, code } = renderError(err, json);
     return { code, stdout: "", stderr };
   }

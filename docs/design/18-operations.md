@@ -44,6 +44,33 @@ Precedence: flags > env > config file (`--config awiki.toml`) > defaults. The fi
 - Blobs are content-addressed and immutable, so incremental copies (`rsync`, `rclone`) are safe at any time.
 - Restore check: `awiki server verify` re-hashes a sample of blobs and checks every `versions.body_sha256` exists (v0.5).
 
+Usage (#151). Both commands read the same settings as `awiki server` (`--data`, `--database-url`, `--blobs`, `--config`, `AWIKI_*`, §18.2) and talk to the database and blob store directly.
+
+```sh
+# SQLite: online backup, safe while the server runs. Refuses to overwrite <out>.
+cd /srv && awiki server backup ./backups/awiki-2026-12-25.sqlite --data ./awiki-data
+# It does not copy blobs; it prints the command (absolute, quoted paths), e.g.:
+rsync -a '/srv/awiki-data/blobs/' '/srv/backups/awiki-2026-12-25-blobs/'
+```
+
+- Copy blobs **after** the database backup: a blob is written before the row that names it (I3, §6.6), so every blob the backup refers to is already on disk when the copy starts.
+- The copy is taken in one backup step, so writes to a busy server can't keep restarting it. It is written to a temporary file created `0600` (it holds password and token hashes and private pages), checked with `quick_check`, and hard-linked into place, so an existing `<out>` is never replaced (`invalid_argument`, `reason: "exists"`); file systems without hard links fall back to check-then-rename. The directory of `<out>` must exist (`invalid_argument`, `reason: "parent_missing"`). The printed copy commands single-quote every argument.
+- On Postgres, `awiki server backup` refuses (`invalid_argument`, `details.reason: "postgres"`) and points at `pg_dump`/PITR.
+
+```sh
+# Restore check: put the backup at <dir>/awiki.sqlite, point --blobs at the copy.
+awiki server verify --data ./restored --blobs disk:./backups/awiki-2026-12-25-blobs
+awiki server verify --database-url "$DATABASE_URL" --blobs "s3://bucket/blobs?endpoint=…" --sample 1000
+```
+
+- `verify` runs `PRAGMA quick_check` on a SQLite file, checks every distinct `versions.body_sha256` with the store's `has`, then reads back and re-hashes a random sample of the present blobs (`--sample <n>`, default 100; `0` only checks existence). Only version bodies are checked, not renditions, assets or avatars. It never writes and does not run migrations.
+- Each missing or corrupt blob (and each `quick_check` problem) is printed with the versions (page id, number, version id) that use it; stderr gets the error object `internal` ("verify found N missing and M corrupt blobs", `details: {}`) and the exit code is 1. A clean run exits 0. `--json` prints `{ ok, versions, blobs, rehashed, database, blob_store, quick_check, problems[] }` on stdout either way.
+- A database `verify` can't use falls in one of three kinds (#154):
+  - **Not an awiki database** — the file is not SQLite (`SQLITE_NOTADB`), or the SQLite file or Postgres schema has no `versions` table: `invalid_argument` (exit 2), `details: { field: "data", reason: "not_a_database" | "no_versions_table" }`. The `--data` / `--database-url` given is wrong; point it at the restored database.
+  - **Damaged** — it is an awiki SQLite file but `SQLITE_CORRUPT` or a failing `quick_check` stops the read (on Postgres, `XX001`/`XX002`): `internal` (exit 1, not retryable), the same kind as a missing blob; it is a verdict on the backup. (A failing `quick_check` that still lets the versions be read is reported in `quick_check` with the rest of the report.)
+  - **Can't be opened now** — no permission, locked or busy, I/O error, Postgres not reachable (`SQLITE_CANTOPEN`, `SQLITE_PERM`, `SQLITE_BUSY`/`LOCKED`, `EACCES`, connection errors, …): `unavailable` (exit 7, retryable), `details: { dependency: "sqlite" | "postgres" }`; nothing was verified. Errors not recognised as one of the first two kinds land here.
+- A blob bucket that can't be reached is also `unavailable` (`dependency: "s3"`); the bucket is listed first, so a wrong bucket name is `unavailable` rather than "every blob missing".
+
 ## 18.4 Retention and cleanup
 
 | Data | Kept |
