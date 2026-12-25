@@ -75,11 +75,11 @@ awiki server verify --database-url "$DATABASE_URL" --blobs "s3://bucket/blobs?en
 
 | Data | Kept |
 | --- | --- |
-| Versions, renditions, blobs | Forever (GC of unreferenced blobs is later) |
+| Versions, renditions, blobs | Forever, unless their page is purged: a purged page's versions and renditions are deleted with it. Blobs stay until GC of unreferenced blobs (later) |
 | Soft-deleted pages | 30 days, then purged (rows; blobs stay until GC) |
 | Idempotency keys | 7 days (D4) |
 | Passes | Not stored (stateless) |
-| Handoffs | Finished ones 90 days |
+| Handoffs | Finished ones 90 days; a purged page's handoffs are deleted with it |
 | Events | 90 days (webhook cursors must not fall behind; deliveries older than that are dropped and logged) |
 | Sessions | until expiry (then deleted) |
 | Jobs | `done` 7 days, `failed` 30 days after their last update |
