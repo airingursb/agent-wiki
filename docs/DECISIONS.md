@@ -307,6 +307,21 @@ All configurable (`limits.*`, §18.2).
   - **Tokens** read both streams with the `read` scope.
 - Why: the reader and agents get the same feed, and an event never says more than the receiver could already read.
 - Status: **decided** (#92).
+### D38. Share links and access requests
+
+- Context: v0.3 adds both (§12.5, §12.10, §20.3 acceptance item 3). §12.9 says a request for access "reveals nothing but the id they already have", and private pages must stay private (hard rule 9). Contract issue #120.
+- **Decisions**:
+  - **Share links** (`0011_sharing`): created, listed and revoked by those who pass `canManage(…, "share")`. `scope` read or edit (default read), `max_uses` 1–100 (default 1), `expires_in_days` 1–30 (default 7), an optional note for managers. The secret is 32 random bytes in the URL fragment (`<public_url>/share#<secret>`), stored as sha256, sent to `POST /share-links/redeem` in the body: the same pattern as invites (D30), and why redeem isn't `/share-links/:secret/redeem` as §9.6 first had it.
+  - **Redeeming** needs a signed-in user (`redeemDenial`): visitors may, so a link is how outsiders get one page. It creates a grant or raises read to edit, never lowers one; if the caller already has that access no use is counted (`granted: false`). Every dead case (unknown, revoked, used up, expired, deleted page, token for another space) is one `404`. Uses are counted with a compare-and-set, so concurrent redemptions can't exceed `max_uses`. Revoking a link leaves the grants it made.
+  - **Access requests** need a signed-in user (`canRequestAccess`), and always answer `202 { state: "pending" }` with no id, whether or not the page exists, is deleted or is readable; a request is stored only when there is a page to ask about. The single exception is a caller who can already read the page and already has the asked access: `409 already_has_access`, which tells them nothing new. At most one pending request per page and requester; a repeat keeps the first.
+  - **No requester-side list**, and **no event to the requester on rejection**: either would confirm that a page exists. The requester learns of approval from `access.decided` on their stream (they can read the page by then) or by opening it.
+  - **Deciding** is `canManage(…, "share")`. Approval creates or raises a grant (`decided_scope`, default the asked scope, may differ) and emits `page.updated` with `changed: ["grants"]` (D37) and `access.decided`. Deciding twice is `409 access_request_decided`. `GET /access-requests` lists requests on pages the caller manages, filtered before pagination.
+  - **Events**: `access.requested` and `access.decided` carry ids and scopes only, never the message. They are delivered to those who can manage the page, and `access.decided` also to the requester when approved.
+  - **Messages are untrusted** (hard rule 8): the CLI and MCP wrap them; ≤ 500 chars.
+  - **`accessLevel` / `coversScope`** in `core/permissions.ts` decide "already has access" from the user's base rights (owner, space role, grant, internal/public), not from token scopes, so a grant is never made for access the user already has. An unlocked password isn't such a right: it lapses after 24 hours, so someone who typed it can still redeem a link or ask for access.
+- Why: links and requests both turn into ordinary grants, so `canRead`/`readableWhere` don't change; and nothing a requester sees depends on a page they can't read.
+- Status: **decided** (#120).
+
 ### D16. CJK tokenisation; embeddings off by default
 
 - Context: the first recommendation was FTS5 `trigram` on SQLite and `pg_trgm` on Postgres. Trigrams can't find a two-character word, which is the most common length in Chinese (§20.3 item 2), and `pg_trgm` is an extension that a restricted role on a shared Supabase project can't create (D29).

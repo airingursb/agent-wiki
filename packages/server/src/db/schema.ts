@@ -256,6 +256,36 @@ export interface HandoffsTable {
   expires_at: number;
 }
 
+/** A secret link that turns into a grant when redeemed (0011, §12.5, D38). */
+export interface ShareLinksTable {
+  id: string;
+  page_id: string;
+  secret_hash: string;
+  scope: "read" | "edit";
+  max_uses: number;
+  uses: number;
+  note: string | null;
+  created_by: string;
+  created_at: number;
+  expires_at: number;
+  last_used_at: number | null;
+  revoked_at: number | null;
+}
+
+/** A request for read or edit on a page (0011, §12.10, D38). */
+export interface AccessRequestsTable {
+  id: string;
+  page_id: string;
+  requester_id: string;
+  scope: "read" | "edit";
+  message: string | null;
+  state: "pending" | "approved" | "rejected" | "withdrawn";
+  decided_scope: "read" | "edit" | null;
+  decided_by: string | null;
+  decided_at: number | null;
+  created_at: number;
+}
+
 /** What was indexed for a page (0012, §13.2, D39). */
 export interface SearchPagesTable {
   page_id: string;
@@ -342,6 +372,8 @@ export interface Database {
   search_chunks: SearchChunksTable;
   page_refs: PageRefsTable;
   page_links: PageLinksTable;
+  share_links: ShareLinksTable;
+  access_requests: AccessRequestsTable;
   page_vectors: PageVectorsTable;
   events: EventsTable;
   jobs: JobsTable;
@@ -520,6 +552,32 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "dims",
     "hashes",
     "vectors",
+    "created_at",
+  ],
+  share_links: [
+    "id",
+    "page_id",
+    "secret_hash",
+    "scope",
+    "max_uses",
+    "uses",
+    "note",
+    "created_by",
+    "created_at",
+    "expires_at",
+    "last_used_at",
+    "revoked_at",
+  ],
+  access_requests: [
+    "id",
+    "page_id",
+    "requester_id",
+    "scope",
+    "message",
+    "state",
+    "decided_scope",
+    "decided_by",
+    "decided_at",
     "created_at",
   ],
   events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],

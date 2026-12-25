@@ -144,6 +144,15 @@ describe("route contract", () => {
     // v0.3 notifications contract (D40)
     "GET /notifications",
     "POST /notifications/read",
+    // v0.3 sharing contract (D38)
+    "GET /pages/{page_id}/share-links",
+    "POST /pages/{page_id}/share-links",
+    "DELETE /share-links/{share_link_id}",
+    "POST /share-links/redeem",
+    "POST /pages/{page_id}/access-requests",
+    "GET /access-requests",
+    "POST /access-requests/{access_request_id}/approve",
+    "POST /access-requests/{access_request_id}/reject",
     // §18.6 metrics (#156); outside /api/v1
     "GET /metrics",
   ].sort();

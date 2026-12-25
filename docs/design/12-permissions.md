@@ -147,4 +147,4 @@ Each row is a `Denial` from `core/permissions.ts`.
 
 ## 12.10 Access requests (v0.3)
 
-A member who hits a page they can't read can request `read` or `edit` with a message. Managers get a notification (§15.4) and decide in the browser or with `awiki access decide <ar_> --approve`. Approval creates a grant. At most one pending request per (page, requester).
+A member who hits a page they can't read can request `read` or `edit` with a message. Managers get a notification (§15.4) and decide in the browser or with `awiki access decide <ar_> --approve`. Approval creates a grant. At most one pending request per (page, requester). The request is answered the same way whether or not the page exists or is readable, and the requester is never told of a rejection; see D38 for this and for share links (one-time redeemable grants, §12.5).
