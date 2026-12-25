@@ -117,10 +117,21 @@ blobs are elsewhere).
 
 When something is wrong, each missing or corrupt blob is printed with the
 versions that use it, stderr gets the error object (code internal, "verify
-found N missing and M corrupt blobs") and the exit code is 1. A file that is
-not a readable awiki database is also internal, exit 1. A database or S3
-bucket that can't be reached (including a wrong bucket name) is unavailable,
-exit 7, and nothing is verified.
+found N missing and M corrupt blobs") and the exit code is 1.
+
+A database verify can't use is one of three kinds:
+  not an awiki database   not SQLite, or no versions table (SQLite or
+                          Postgres): invalid_argument, exit 2, details
+                          { field "data", reason "not_a_database" /
+                          "no_versions_table" }. Fix --data / --database-url.
+  damaged                 SQLite corrupt so the versions can't be read:
+                          internal, exit 1, like a missing blob; restore
+                          another backup.
+  can't be opened now     no permission, locked/busy, Postgres down:
+                          unavailable, exit 7, retryable, details
+                          { dependency "sqlite" / "postgres" }.
+An S3 bucket that can't be reached (including a wrong bucket name) is also
+unavailable, exit 7 (dependency "s3"). Nothing is verified in these cases.
 
 --json prints { ok, versions, blobs, rehashed, database, blob_store,
 quick_check, problems: [{ sha256, problem: "missing" | "corrupt", versions:

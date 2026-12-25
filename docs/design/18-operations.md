@@ -64,7 +64,11 @@ awiki server verify --database-url "$DATABASE_URL" --blobs "s3://bucket/blobs?en
 
 - `verify` runs `PRAGMA quick_check` on a SQLite file, checks every distinct `versions.body_sha256` with the store's `has`, then reads back and re-hashes a random sample of the present blobs (`--sample <n>`, default 100; `0` only checks existence). Only version bodies are checked, not renditions, assets or avatars. It never writes and does not run migrations.
 - Each missing or corrupt blob (and each `quick_check` problem) is printed with the versions (page id, number, version id) that use it; stderr gets the error object `internal` ("verify found N missing and M corrupt blobs", `details: {}`) and the exit code is 1. A clean run exits 0. `--json` prints `{ ok, versions, blobs, rehashed, database, blob_store, quick_check, problems[] }` on stdout either way.
-- A restored file that is not a SQLite database, or has no `versions` table, is also `internal` (exit 1, not retryable): it is a verdict on the backup. A database or bucket that can't be reached is `unavailable` (exit 7), not a verdict; for S3 the bucket is listed first, so a wrong bucket name is `unavailable` rather than "every blob missing".
+- A database `verify` can't use falls in one of three kinds (#154):
+  - **Not an awiki database** — the file is not SQLite (`SQLITE_NOTADB`), or the SQLite file or Postgres schema has no `versions` table: `invalid_argument` (exit 2), `details: { field: "data", reason: "not_a_database" | "no_versions_table" }`. The `--data` / `--database-url` given is wrong; point it at the restored database.
+  - **Damaged** — it is an awiki SQLite file but `SQLITE_CORRUPT` or a failing `quick_check` stops the read (on Postgres, `XX001`/`XX002`): `internal` (exit 1, not retryable), the same kind as a missing blob; it is a verdict on the backup. (A failing `quick_check` that still lets the versions be read is reported in `quick_check` with the rest of the report.)
+  - **Can't be opened now** — no permission, locked or busy, I/O error, Postgres not reachable (`SQLITE_CANTOPEN`, `SQLITE_PERM`, `SQLITE_BUSY`/`LOCKED`, `EACCES`, connection errors, …): `unavailable` (exit 7, retryable), `details: { dependency: "sqlite" | "postgres" }`; nothing was verified. Errors not recognised as one of the first two kinds land here.
+- A blob bucket that can't be reached is also `unavailable` (`dependency: "s3"`); the bucket is listed first, so a wrong bucket name is `unavailable` rather than "every blob missing".
 
 ## 18.4 Retention and cleanup
 

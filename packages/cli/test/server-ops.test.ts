@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -277,7 +277,7 @@ for (const engine of engines) {
         });
       });
 
-      it("calls a restored file that isn't a database internal (exit 1), not unavailable", async () => {
+      it("calls a restored file that isn't SQLite invalid_argument (exit 2)", async () => {
         const restored = join(dir, "garbage");
         await mkdir(restored);
         await writeFile(join(restored, "awiki.sqlite"), "not sqlite at all ".repeat(300));
@@ -285,15 +285,37 @@ for (const engine of engines) {
           ["server", "verify", "--data", restored, "--blobs", `disk:${blobsDir}`, "--json"],
           ioFor(dir, env),
         );
-        expect(r.code).toBe(1);
+        expect(r.code).toBe(2);
         expect(r.stdout).toBe("");
         expect(JSON.parse(r.stderr).error).toMatchObject({
-          code: "internal",
+          code: "invalid_argument",
           retryable: false,
-          details: {},
-          message: expect.stringMatching(/not a usable awiki database/),
+          details: { field: "data", reason: "not_a_database" },
+          message: expect.stringMatching(/not an awiki database/),
         });
       });
+
+      it.skipIf(process.getuid?.() === 0)(
+        "calls a database it can't open unavailable (exit 7)",
+        async () => {
+          const restored = join(dir, "locked-out");
+          await mkdir(restored);
+          const file = join(restored, "awiki.sqlite");
+          await copyFile(join(data, "awiki.sqlite"), file);
+          await chmod(file, 0o000);
+          const r = await run(
+            ["server", "verify", "--data", restored, "--blobs", `disk:${blobsDir}`, "--json"],
+            ioFor(dir, env),
+          );
+          await chmod(file, 0o600);
+          expect(r.code).toBe(7);
+          expect(JSON.parse(r.stderr).error).toMatchObject({
+            code: "unavailable",
+            retryable: true,
+            details: { dependency: "sqlite" },
+          });
+        },
+      );
 
       it("needs a file name, and an existing database", async () => {
         const none = await run(["server", "backup", "--data", data, "--json"], ioFor(dir, env));

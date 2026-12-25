@@ -8,13 +8,20 @@
  */
 import { existsSync } from "node:fs";
 import { AwikiError, isAwikiError } from "@awiki/core";
-import BetterSqlite3 from "better-sqlite3";
 import { DiskBlobStore } from "../blobs/disk.js";
 import { S3BlobStore } from "../blobs/s3.js";
 import { type BlobStore, sha256Hex } from "../blobs/store.js";
 import { type Db, openPostgres, openSqlite } from "../db/connect.js";
 import { sqlitePath } from "./backup.js";
 import type { StartConfig } from "./config.js";
+import {
+  checkPostgres,
+  checkSqliteFile,
+  classifyPostgresError,
+  classifySqliteError,
+  damagedDatabase,
+  isDbError,
+} from "./verify-db.js";
 
 export const DEFAULT_VERIFY_SAMPLE = 100;
 
@@ -184,44 +191,7 @@ export interface VerifyDeps {
   fetch?: typeof fetch;
 }
 
-/**
- * The restored file can't be used as an awiki database at all. Not retryable:
- * running again gives the same answer, so it is a verdict on the backup, the
- * same kind as a missing blob (exit 1), not an outage (§18.3, docs/errors.md).
- */
-function unusableDatabase(file: string, why: string): AwikiError {
-  return new AwikiError("internal", `${file} is not a usable awiki database: ${why}`, {
-    hint: "The backup is damaged or this is the wrong file. Restore another backup to <dir>/awiki.sqlite and verify again.",
-    details: {},
-  });
-}
-
 const QUICK_CHECK_SHOWN = 5;
-
-/**
- * Runs `PRAGMA quick_check` on a SQLite file and makes sure it holds an awiki
- * schema. Throws when the file can't even be read as a database.
- */
-function checkSqliteFile(file: string): string[] {
-  let raw: BetterSqlite3.Database | null = null;
-  try {
-    raw = new BetterSqlite3(file, { fileMustExist: true });
-    raw.pragma("busy_timeout = 5000");
-    const lines = (raw.pragma("quick_check") as { quick_check: string }[]).map(
-      (r) => r.quick_check,
-    );
-    const versions = raw
-      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'versions'")
-      .get();
-    if (!versions) throw unusableDatabase(file, "it has no versions table.");
-    return lines;
-  } catch (err) {
-    if (isAwikiError(err)) throw err;
-    throw unusableDatabase(file, `${(err as Error).message}.`);
-  } finally {
-    raw?.close();
-  }
-}
 
 /** Opens the database and blob store `awiki server` would use, without migrating, and verifies them. */
 export async function verifyServer(
@@ -268,26 +238,42 @@ export async function verifyServer(
       );
     }
   }
-  const db: Db = start.databaseUrl
-    ? openPostgres({
-        url: start.databaseUrl,
-        schema: start.databaseSchema,
-        ...(start.databaseCa ? { ca: start.databaseCa } : {}),
-        max: 4,
-      })
-    : openSqlite(file);
+  // Never the URL: it may carry a password.
+  const pgWhere = `Postgres schema ${start.databaseSchema}`;
+  const classify = (err: unknown) =>
+    start.databaseUrl ? classifyPostgresError(pgWhere, err) : classifySqliteError(file, err);
+  let db: Db;
+  try {
+    db = start.databaseUrl
+      ? openPostgres({
+          url: start.databaseUrl,
+          schema: start.databaseSchema,
+          ...(start.databaseCa ? { ca: start.databaseCa } : {}),
+          max: 4,
+        })
+      : openSqlite(file);
+  } catch (err) {
+    throw classify(err);
+  }
   const sound = quickCheck === null || (quickCheck.length === 1 && quickCheck[0] === "ok");
   try {
+    if (start.databaseUrl) await checkPostgres(db, pgWhere);
     let report: VerifyReport;
     try {
       report = await verifyStore(db, blobs, options);
     } catch (err) {
+      if (isAwikiError(err)) throw err;
       // A damaged file may fail as soon as the versions table is read.
-      if (sound || isAwikiError(err)) throw err;
-      throw unusableDatabase(
-        file,
-        `quick_check: ${(quickCheck ?? []).slice(0, QUICK_CHECK_SHOWN).join("; ")}`,
-      );
+      if (!sound) {
+        throw damagedDatabase(
+          file,
+          `quick_check: ${(quickCheck ?? []).slice(0, QUICK_CHECK_SHOWN).join("; ")}`,
+        );
+      }
+      // Database errors are sorted into the three kinds (verify-db.ts); the
+      // blob store's own errors are left to the caller.
+      if (isDbError(err)) throw classify(err);
+      throw err;
     }
     return {
       ...report,

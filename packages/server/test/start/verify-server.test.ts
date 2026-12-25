@@ -1,8 +1,11 @@
-import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { chmod, mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isAwikiError } from "@awiki/core";
 import BetterSqlite3 from "better-sqlite3";
+import pg from "pg";
 import { afterEach, describe, expect, it } from "vitest";
 import { DiskBlobStore } from "../../src/blobs/disk.js";
 import { openSqlite } from "../../src/db/connect.js";
@@ -24,6 +27,17 @@ async function tempDir(): Promise<string> {
   const d = await mkdtemp(join(tmpdir(), "awiki-verify-server-"));
   dirs.push(d);
   return d;
+}
+
+const PG_URL = process.env.AWIKI_TEST_PG_URL;
+
+/** A local port nothing listens on. */
+async function closedPort(): Promise<number> {
+  const srv = createServer();
+  await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+  const { port } = srv.address() as { port: number };
+  await new Promise<void>((ok) => srv.close(() => ok()));
+  return port;
 }
 
 const configFor = (flags: Record<string, string>, env: Record<string, string> = {}) =>
@@ -121,21 +135,25 @@ describe("verifyServer on S3", () => {
   });
 });
 
-describe("verifyServer on a damaged SQLite file", () => {
-  it("calls a file that isn't SQLite internal, not retryable", async () => {
+/**
+ * The three ways a database can't be used (§18.3): not an awiki database
+ * (invalid_argument), damaged (internal), can't be opened now (unavailable).
+ */
+describe("verifyServer: not an awiki database is invalid_argument (exit 2)", () => {
+  it("on a file that isn't SQLite", async () => {
     const data = await tempDir();
     const start = configFor({ data });
     await mkdir(start.blobsDir, { recursive: true });
     await writeFile(sqlitePath(start), "garbage, not a database ".repeat(500));
     const err = await rejection(verifyServer(start));
-    expect(err.code).toBe("internal");
+    expect(err.code).toBe("invalid_argument");
     expect(err.retryable).toBe(false);
-    expect(err.exitCode).toBe(1);
-    expect(err.details).toEqual({});
-    expect(err.message).toMatch(/not a usable awiki database: file is not a database/);
+    expect(err.exitCode).toBe(2);
+    expect(err.details).toEqual({ field: "data", reason: "not_a_database" });
+    expect(err.message).toMatch(/is not an awiki database: it is not a SQLite database/);
   });
 
-  it("calls a SQLite file without a versions table internal", async () => {
+  it("on a SQLite file without a versions table", async () => {
     const data = await tempDir();
     const start = configFor({ data });
     await mkdir(start.blobsDir, { recursive: true });
@@ -143,8 +161,106 @@ describe("verifyServer on a damaged SQLite file", () => {
     raw.exec("CREATE TABLE notes (x TEXT)");
     raw.close();
     const err = await rejection(verifyServer(start));
+    expect(err.code).toBe("invalid_argument");
+    expect(err.exitCode).toBe(2);
+    expect(err.details).toEqual({ field: "data", reason: "no_versions_table" });
+  });
+
+  it.skipIf(!PG_URL)("on a Postgres schema without a versions table", async () => {
+    const data = await tempDir();
+    const schema = `t_${randomBytes(6).toString("hex")}`;
+    const admin = new pg.Client({ connectionString: PG_URL });
+    await admin.connect();
+    try {
+      // The schema exists but was never migrated; then one that doesn't exist at all.
+      await admin.query(`CREATE SCHEMA ${schema}`);
+      await admin.query(`CREATE TABLE ${schema}.notes (x text)`);
+      await mkdir(join(data, "blobs"), { recursive: true });
+      for (const s of [schema, `${schema}_none`]) {
+        const start = configFor(
+          { data, databaseUrl: PG_URL as string },
+          { AWIKI_DATABASE_SCHEMA: s },
+        );
+        const err = await rejection(verifyServer(start));
+        expect(err.code).toBe("invalid_argument");
+        expect(err.exitCode).toBe(2);
+        expect(err.details).toEqual({ field: "data", reason: "no_versions_table" });
+        expect(err.message).toContain(`Postgres schema ${s}`);
+        expect(err.message).not.toContain(PG_URL as string);
+      }
+    } finally {
+      await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      await admin.end();
+    }
+  });
+});
+
+describe("verifyServer: a database that can't be opened now is unavailable (exit 7)", () => {
+  it.skipIf(process.getuid?.() === 0)("on a SQLite file this user can't read", async () => {
+    const start = await seededDataDir();
+    await chmod(sqlitePath(start), 0o000);
+    try {
+      const err = await rejection(verifyServer(start));
+      expect(err.code).toBe("unavailable");
+      expect(err.retryable).toBe(true);
+      expect(err.exitCode).toBe(7);
+      expect(err.details).toEqual({ dependency: "sqlite" });
+    } finally {
+      await chmod(sqlitePath(start), 0o600);
+    }
+  });
+
+  it("on a SQLite file another process holds locked", { timeout: 20_000 }, async () => {
+    const start = await seededDataDir((raw) => raw.pragma("journal_mode = DELETE"));
+    const holder = new BetterSqlite3(sqlitePath(start));
+    holder.exec("BEGIN EXCLUSIVE");
+    try {
+      const err = await rejection(verifyServer(start));
+      expect(err.code).toBe("unavailable");
+      expect(err.exitCode).toBe(7);
+      expect(err.details).toEqual({ dependency: "sqlite" });
+      expect(err.message).toMatch(/locked|busy/i);
+    } finally {
+      holder.exec("ROLLBACK");
+      holder.close();
+    }
+  });
+
+  it("on a Postgres server that isn't listening", async () => {
+    const data = await tempDir();
+    await mkdir(join(data, "blobs"), { recursive: true });
+    const port = await closedPort();
+    const url = `postgres://awiki:secret@127.0.0.1:${port}/awiki`;
+    const err = await rejection(verifyServer(configFor({ data, databaseUrl: url })));
+    expect(err.code).toBe("unavailable");
+    expect(err.exitCode).toBe(7);
+    expect(err.details).toEqual({ dependency: "postgres" });
+    expect(err.message).not.toContain("secret");
+  });
+});
+
+describe("verifyServer: a damaged SQLite file is internal (exit 1)", () => {
+  it("when the schema page is damaged behind a valid header", async () => {
+    const start = await seededDataDir((raw) => raw.pragma("journal_mode = DELETE"));
+    const file = sqlitePath(start);
+    // Keep the 100-byte "SQLite format 3" header, smash the rest of page 1
+    // (sqlite_master's b-tree): a real SQLite file, not readable garbage.
+    const header = Buffer.alloc(100);
+    const fh = await open(file, "r+");
+    try {
+      await fh.read(header, 0, 100, 0);
+      expect(header.subarray(0, 15).toString()).toBe("SQLite format 3");
+      const pageSize = header.readUInt16BE(16);
+      await fh.write(Buffer.alloc(pageSize - 100, 0xa5), 0, pageSize - 100, 100);
+    } finally {
+      await fh.close();
+    }
+    const err = await rejection(verifyServer(start));
     expect(err.code).toBe("internal");
-    expect(err.message).toMatch(/no versions table/);
+    expect(err.retryable).toBe(false);
+    expect(err.exitCode).toBe(1);
+    expect(err.details).toEqual({});
+    expect(err.message).toMatch(/damaged database: .*malformed/);
   });
 
   it("puts quick_check problems in the report and fails it", async () => {
@@ -169,6 +285,8 @@ describe("verifyServer on a damaged SQLite file", () => {
     await smashTable(sqlitePath(start), "versions");
     const err = await rejection(verifyServer(start));
     expect(err.code).toBe("internal");
-    expect(err.message).toMatch(/quick_check|malformed|not a database/);
+    expect(err.exitCode).toBe(1);
+    expect(err.details).toEqual({});
+    expect(err.message).toMatch(/damaged database: .*(quick_check|malformed)/);
   });
 });
