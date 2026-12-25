@@ -1,5 +1,6 @@
 import { newId } from "@awiki/core";
 import { describe, expect, it } from "vitest";
+import { TABLES } from "../../src/db/schema.js";
 import {
   CLEANUP_JOB,
   CleanupScheduler,
@@ -61,6 +62,19 @@ for (const engine of ENGINES) {
       expect(await count(db, "pages", "id", linker.id)).toBe(1);
       expect(await count(db, "versions", "page_id", linker.id)).toBe(1);
       expect(await blobCount(db)).toBe(blobs);
+    });
+
+    it("covers every table that names a page", async () => {
+      const db = t.db();
+      const owner = (await makeUser(db, t.clock)).user;
+      const other = (await makeUser(db, t.clock)).user;
+      const { page, version } = await seedPage(db, t.clock, owner.id, other.id);
+      const covered = Object.keys(await rowsOf(db, page.id, version.id));
+      // Events have no foreign key and outlive their page (§18.4); refs are counted both ways.
+      const naming = Object.entries(TABLES)
+        .filter(([name, columns]) => columns.includes("page_id") && name !== "events")
+        .map(([name]) => (name === "page_refs" ? "page_refs_from" : name));
+      expect(covered).toEqual(expect.arrayContaining(naming));
     });
 
     it("keeps pages that are live, restored, or deleted less than 30 days ago", async () => {

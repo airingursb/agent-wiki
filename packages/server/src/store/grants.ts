@@ -53,3 +53,33 @@ export async function revokeGrant(ctx: Ctx, pageId: string, userId: string): Pro
     .executeTakeFirst();
   return Number(res.numDeletedRows) > 0;
 }
+
+/**
+ * Creates a grant of `scope`, or raises `read` to `edit`; never lowers one
+ * (share links and access requests, D38). One statement, so a `read` that races
+ * an `edit` for the same person can't undo it. Returns whether anything changed.
+ */
+export async function raiseGrant(
+  ctx: Ctx,
+  input: { pageId: string; userId: string; scope: GrantsTable["scope"]; grantedBy: string },
+): Promise<boolean> {
+  const row: GrantsTable = {
+    page_id: input.pageId,
+    user_id: input.userId,
+    scope: input.scope,
+    granted_by: input.grantedBy,
+    created_at: ctx.now(),
+  };
+  const res = await ctx.q
+    .insertInto("grants")
+    .values(row)
+    .onConflict((oc) =>
+      oc
+        .columns(["page_id", "user_id"])
+        .doUpdateSet({ scope: row.scope, granted_by: row.granted_by, created_at: row.created_at })
+        .where("grants.scope", "=", "read")
+        .where("excluded.scope" as "grants.scope", "=", "edit"),
+    )
+    .executeTakeFirst();
+  return Number(res.numInsertedOrUpdatedRows ?? 0n) > 0;
+}

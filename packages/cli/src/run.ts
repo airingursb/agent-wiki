@@ -1,6 +1,7 @@
 import { homedir, hostname } from "node:os";
 import { AwikiError, VERSION } from "@awiki/core";
 import { type FlagSpec, parseArgs } from "./args.js";
+import { ACCESS_FLAGS, access } from "./commands/access.js";
 import {
   INVITE_FLAGS,
   invite,
@@ -62,6 +63,7 @@ import { REVIEW_FLAGS, review } from "./commands/review.js";
 import { RELATED_FLAGS, related, SEARCH_FLAGS, search } from "./commands/search.js";
 import { SERVER_FLAGS, server } from "./commands/server.js";
 import { SETUP_FLAGS, setup } from "./commands/setup.js";
+import { SHARE_LINK_FLAGS, shareLink } from "./commands/share-link.js";
 import { SPACE_FLAGS, space } from "./commands/space.js";
 import {
   SUBSCRIBE_FLAGS,
@@ -120,6 +122,8 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   link: { flags: LINK_FLAGS, run: link },
   grant: { flags: GRANT_FLAGS, run: grant },
   ungrant: { flags: UNGRANT_FLAGS, run: ungrant },
+  "share-link": { flags: SHARE_LINK_FLAGS, run: shareLink },
+  access: { flags: ACCESS_FLAGS, run: access },
   mv: { flags: MV_FLAGS, run: mv },
   delete: { flags: DELETE_FLAGS, run: deleteCommand },
   restore: { flags: RESTORE_FLAGS, run: restore },

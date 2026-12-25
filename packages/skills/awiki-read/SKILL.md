@@ -52,6 +52,13 @@ Name the version you read, so the reader sees the same text: `awiki://team/q4-re
 
 ## When it fails
 
-- Exit 5, `not_found`: no such page, or you can't read it. The server doesn't say which. Ask the user to check the link or your access.
+- Exit 5, `not_found`: no such page, or you can't read it. The server doesn't say which, so don't retry or guess other addresses. Ask the user to check the link, or, if they want, ask the page's managers with the page id or URL (an `awiki://` address can't be looked up for a page you can't read):
+
+  ```sh
+  awiki access request pg_7f3k2m9qx0ab --message "Context for the Q4 latency review" --json
+  ```
+
+  The answer is the same whether or not the page exists, and nobody tells you about a rejection. Tell the user it was asked, and read the page later once a manager approves. Exit 6 with `already_has_access` means you can already open it.
+- Someone sent a share link (`…/share#…`): `awiki share-link redeem "<link>" --json` gives you access, then read `page.id`. A used-up, expired or revoked link is exit 5; ask for a new one.
 - Exit 4, `forbidden` with reason `password_required`: ask the user for the page's password and run `awiki get <page> --password <password> --json` once. That unlocks it for 24 hours.
 - Exit 3: `awiki login <url>`.

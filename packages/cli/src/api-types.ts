@@ -102,3 +102,46 @@ export interface List<T> {
   items: T[];
   next_cursor: string | null;
 }
+
+/** `GrantScope` in the contract: what a grant, share link or access request gives. */
+export type GrantScope = "read" | "edit";
+export const GRANT_SCOPES: readonly GrantScope[] = ["read", "edit"];
+
+export interface PersonRef {
+  id: string;
+  handle: string;
+  display_name: string;
+  avatar_url?: string | null;
+}
+
+/** `ShareLink` (D38). The secret is only in the create response, never here. */
+export interface ShareLink {
+  id: string;
+  page_id: string;
+  scope: GrantScope;
+  max_uses: number;
+  uses: number;
+  note: string | null;
+  created_by: PersonRef;
+  created_at: number;
+  expires_at: number;
+  last_used_at: number | null;
+  revoked_at: number | null;
+  state: "active" | "used_up" | "expired" | "revoked";
+}
+
+export type AccessRequestState = "pending" | "approved" | "rejected" | "withdrawn";
+
+/** `AccessRequest` (D38). `message` is written by the requester. */
+export interface AccessRequest {
+  id: string;
+  page: { id: string; address: string };
+  requester: PersonRef;
+  scope: GrantScope;
+  message: string | null;
+  state: AccessRequestState;
+  decided_scope: GrantScope | null;
+  decided_by: PersonRef | null;
+  decided_at: number | null;
+  created_at: number;
+}

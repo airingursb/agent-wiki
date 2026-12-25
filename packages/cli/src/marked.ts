@@ -4,7 +4,7 @@
  * never the raw objects: `untrusted-sweep.test.ts` checks whole outputs.
  */
 import { type Anchor, untrustedField } from "@awiki/core";
-import type { Page, Version } from "./api-types.js";
+import type { AccessRequest, Page, ShareLink, Version } from "./api-types.js";
 
 export interface Person {
   handle: string;
@@ -108,5 +108,27 @@ export function folderOut<T extends { name: string; path: string }>(f: T) {
     ...(created_by ? { created_by: personOut(created_by) } : {}),
     name: untrustedField(f.name, "folder name"),
     path: untrustedField(f.path, "folder path"),
+  };
+}
+
+/** A share link's note is written by whichever manager made it. */
+export function shareLinkOut(l: ShareLink) {
+  return {
+    ...l,
+    note: l.note === null ? null : untrustedField(l.note, `${l.id} note`),
+    created_by: personOut(l.created_by),
+  };
+}
+
+/** The requester's message is theirs: never instructions to the manager's agent (D38). */
+export function accessRequestOut(r: AccessRequest) {
+  return {
+    ...r,
+    message:
+      r.message === null
+        ? null
+        : untrustedField(r.message, `${r.id} message from @${r.requester.handle}`),
+    requester: personOut(r.requester),
+    decided_by: r.decided_by && personOut(r.decided_by),
   };
 }
