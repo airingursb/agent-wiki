@@ -144,10 +144,103 @@ for (const engine of ENGINES) {
       const nothing = await a.call("GET", `/p/${missing}`, { cookie: other.cookie });
       expect(denied.status).toBe(404);
       expect(denied.text).not.toContain("Secret plans");
-      expect(denied.text).toBe(nothing.text);
+      // Asking for access is offered either way; only the id they typed differs.
+      expect(denied.text).toContain(`action="/p/${page.id}/request-access"`);
+      expect(denied.text.replaceAll(page.id, missing)).toBe(nothing.text);
+      expect((await a.call("GET", "/p/not-a-page", { cookie: other.cookie })).text).not.toContain(
+        "request-access",
+      );
       // The login form keeps the version suffix for the redirect back.
       const login = await a.call("GET", `/login?next=${encodeURIComponent(`/p/${page.id}@2`)}`);
       expect(login.text).toContain(`value="/p/${page.id}@2"`);
+    });
+
+    it("takes a request for access from the not-found page, telling nobody more (D38)", async () => {
+      const o = await owner();
+      const { page } = await publish(o.token, { content: "<p>x</p>", title: "Secret plans" });
+      const missing = "pg_0000000000ab";
+      const other = await owner();
+      const post = (id: string, body: string, headers: Record<string, string> = {}) =>
+        a.call("POST", `/p/${id}/request-access`, {
+          cookie: other.cookie,
+          origin: ORIGIN,
+          body: body,
+          headers: { "Content-Type": "application/x-www-form-urlencoded", ...headers },
+        });
+      const form = (id: string) =>
+        `ref=${id}%402&scope=edit&message=${encodeURIComponent("Line one\r\n<b>two</b>")}`;
+
+      const real = await post(page.id, form(page.id));
+      const none = await post(missing, form(missing));
+      expect([real.status, none.status]).toEqual([303, 303]);
+      expect(real.headers.get("Location")).toBe(`/p/${page.id}@2?asked=1`);
+      expect(none.headers.get("Location")).toBe(`/p/${missing}@2?asked=1`);
+      const seen = await Promise.all(
+        [page.id, missing].map((id) => a.call("GET", `/p/${id}?asked=1`, { cookie: other.cookie })),
+      );
+      expect(seen.map((r) => r.status)).toEqual([404, 404]);
+      expect(seen[0]?.text).toContain("Request sent");
+      expect(seen[0]?.text.replaceAll(page.id, missing)).toBe(seen[1]?.text);
+
+      // The owner has it, as the API would have stored it, and the badge counts it.
+      const list = await a.call("GET", `/api/v1/access-requests?page=${page.id}`, {
+        cookie: o.cookie,
+      });
+      expect(list.json.items).toMatchObject([
+        { scope: "edit", message: "Line one\n<b>two</b>", requester: { handle: other.handle } },
+      ]);
+      const shell = await a.call("GET", `/p/${page.id}`, { cookie: o.cookie });
+      expect(shellInput(shell.text).share.requests).toBe(1);
+
+      // Bad posts: too long (kept and escaped), another site, signed out.
+      const long = await post(page.id, `message=${encodeURIComponent(`<i>${"x".repeat(500)}`)}`);
+      expect(long.status).toBe(400);
+      expect(long.text).toContain("&#60;i&#62;xxx");
+      const foreign = await a.call("POST", `/p/${page.id}/request-access`, {
+        cookie: other.cookie,
+        origin: "https://evil.example",
+        body: "scope=read",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      });
+      expect(foreign.status).toBe(403);
+      const anon = await a.call("POST", `/p/${page.id}/request-access`, {
+        origin: ORIGIN,
+        body: "scope=read",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      });
+      expect(anon.headers.get("Location")).toMatch(/^\/login\?next=/);
+
+      // Someone who can read it by now goes straight to the page.
+      const id = list.json.items[0].id;
+      await a.call("POST", `/api/v1/access-requests/${id}/approve`, {
+        cookie: o.cookie,
+        origin: ORIGIN,
+      });
+      const late = await post(page.id, `ref=${page.id}&scope=read`);
+      expect(late.headers.get("Location")).toBe(`/p/${page.id}`);
+      expect((await a.call("GET", `/p/${page.id}?asked=1`, { cookie: other.cookie })).status).toBe(
+        200,
+      );
+    });
+
+    it("limits requests from the form together with the API's", async () => {
+      const other = await owner();
+      let last = { status: 0, text: "" };
+      for (let i = 0; i < 31; i++) {
+        last = await a.call("POST", "/p/pg_0000000000ac/request-access", {
+          cookie: other.cookie,
+          origin: ORIGIN,
+          body: "scope=read",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        });
+      }
+      expect(last.status).toBe(429);
+      expect(last.text).toContain('role="alert"');
+      const api = await a.call("POST", "/api/v1/pages/pg_0000000000ac/access-requests", {
+        cookie: other.cookie,
+        origin: ORIGIN,
+      });
+      expect(api.status).toBe(429);
     });
 
     it("gives the share menu's data only to people who may change sharing", async () => {
@@ -160,6 +253,7 @@ for (const engine of ENGINES) {
       const mine = shellInput((await a.call("GET", `/p/${page.id}`, { cookie: o.cookie })).text);
       expect(mine.share).toEqual({
         link_edit: false,
+        requests: 0,
         owner: { handle: o.handle, display_name: expect.any(String) },
       });
 

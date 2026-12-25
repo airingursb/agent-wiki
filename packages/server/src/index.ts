@@ -74,6 +74,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     folderRoutes(app, deps);
     spaceRoutes(app, deps);
     commentRoutes(app, deps);
+    const sharing = sharingLimiters(deps.clock);
     // One outbox poller wakes every waiting stream and watch (§15.2).
     const tail = new OutboxTail(deps.db, deps.config.events?.pollMs ?? 250);
     eventRoutes(app, deps, tail);
@@ -82,12 +83,12 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     pageRoutes(app, deps);
     versionRoutes(app, deps);
     grantRoutes(app, deps);
-    sharingRoutes(app, deps, sharingLimiters(deps.clock));
+    sharingRoutes(app, deps, sharing);
     searchRoutes(app, deps);
     loginPages(app, deps, failures);
     const unlockFailures = unlockLimiter(deps.clock);
     contentAccessRoutes(app, deps, unlockFailures);
-    readerRoutes(app, deps, unlockFailures);
+    readerRoutes(app, deps, unlockFailures, sharing.request);
   }
   app.notFound((c) =>
     c.json(new AwikiError("not_found", "No such route.").toBody(c.get("requestId") ?? null), 404),

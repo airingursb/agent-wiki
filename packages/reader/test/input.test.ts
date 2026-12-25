@@ -53,8 +53,12 @@ describe("parseShellInput", () => {
     const owner = { handle: "alice", display_name: "Alice" };
     expect(parseShellInput({ ...valid, share: { link_edit: true, owner } })?.share).toEqual({
       link_edit: true,
+      requests: 0,
       owner,
     });
+    const waiting = (requests: unknown) =>
+      parseShellInput({ ...valid, share: { link_edit: true, requests, owner } })?.share?.requests;
+    expect([3, -1, 1.5, "3"].map(waiting)).toEqual([3, 0, 0, 0]);
     for (const share of [
       null,
       "yes",

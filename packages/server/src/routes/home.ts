@@ -152,4 +152,21 @@ export function homeRoutes(
     // no-referrer would turn our own POSTs' Origin into "null" and block sign-in.
     return c.html(appPageHtml({ title: "Join", assets, inputId: "awiki-account", input }));
   });
+
+  // Opening a share link (D38). Like an invite's code, the secret is in the URL
+  // fragment; the page posts it to /api/v1/share-links/redeem. Signed-out
+  // visitors get the page too: a redirect to /login would lose the fragment.
+  app.get("/share", async (c) => {
+    const { actor } = c.get("auth");
+    const user =
+      actor.kind === "user" ? await getUser(readCtx(deps.db, deps.clock), actor.userId) : undefined;
+    const assets = await loadAssets(ACCOUNT_ENTRY);
+    if (!assets) return htmlPage(c, "Reader not built", NOT_BUILT, 503);
+    const input = {
+      mode: "share",
+      me: user ? { handle: user.handle, display_name: user.display_name } : null,
+    };
+    setAppPageHeaders(c);
+    return c.html(appPageHtml({ title: "Shared page", assets, inputId: "awiki-account", input }));
+  });
 }

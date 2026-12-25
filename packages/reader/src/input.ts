@@ -81,6 +81,8 @@ function parseViewer(raw: unknown): ViewerInput {
 
 export interface ShareInput {
   link_edit: boolean;
+  /** Access requests waiting for a decision (§12.10). */
+  requests: number;
   owner: { handle: string; display_name: string };
 }
 
@@ -93,7 +95,9 @@ function parseShare(raw: unknown): ShareInput | null {
   const handle = str(owner?.handle, 64);
   const name = str(owner?.display_name, 200);
   if (typeof r.link_edit !== "boolean" || handle === null || name === null) return null;
-  return { link_edit: r.link_edit, owner: { handle, display_name: name } };
+  const n = r.requests;
+  const requests = typeof n === "number" && Number.isInteger(n) && n > 0 ? n : 0;
+  return { link_edit: r.link_edit, requests, owner: { handle, display_name: name } };
 }
 
 function parseLocal(raw: unknown): { file: string } | null {

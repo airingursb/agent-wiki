@@ -83,6 +83,8 @@ interface LoginFormState {
 function nextNote(next: string): string {
   if (next.startsWith("/p/"))
     return `<p class="note">Sign in to open this page. You'll go straight back to it.</p>`;
+  if (next === "/share")
+    return `<p class="note">Sign in to open the page that was shared with you.</p>`;
   if (next.startsWith("/login/cli"))
     return `<p class="note">Sign in to approve a login from your terminal.</p>`;
   return "";

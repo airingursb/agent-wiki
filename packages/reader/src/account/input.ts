@@ -1,5 +1,5 @@
 /**
- * What the server embeds in `/account` and `/invite` as
+ * What the server embeds in `/account`, `/invite` and `/share` as
  * `<script type="application/json" id="awiki-account">`.
  */
 export interface AccountMe {
@@ -11,7 +11,10 @@ export interface AccountMe {
 }
 
 export type AccountInput =
-  { mode: "account"; me: AccountMe; admin: boolean } | { mode: "invite"; signed_in: boolean };
+  | { mode: "account"; me: AccountMe; admin: boolean }
+  | { mode: "invite"; signed_in: boolean }
+  /** `me` is null for signed-out visitors, who sign in first. */
+  | { mode: "share"; me: { handle: string; display_name: string } | null };
 
 const ROLES = ["admin", "member", "visitor"] as const;
 const str = (v: unknown, max: number) =>
@@ -21,8 +24,13 @@ export function parseAccountInput(raw: unknown): AccountInput | null {
   if (typeof raw !== "object" || raw === null) return null;
   const r = raw as Record<string, unknown>;
   if (r.mode === "invite") return { mode: "invite", signed_in: r.signed_in === true };
+  const m = r.me as Record<string, unknown> | null | undefined;
+  if (r.mode === "share") {
+    const h = str(m?.handle, 64);
+    const n = str(m?.display_name, 200);
+    return { mode: "share", me: h && n ? { handle: h, display_name: n } : null };
+  }
   if (r.mode !== "account") return null;
-  const m = r.me as Record<string, unknown> | undefined;
   const id = str(m?.id, 32);
   const handle = str(m?.handle, 64);
   const name = str(m?.display_name, 200);

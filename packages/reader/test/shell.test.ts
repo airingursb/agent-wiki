@@ -258,7 +258,11 @@ describe("TOC rail", () => {
 });
 
 describe("Share menu", () => {
-  const share = { link_edit: false, owner: { handle: "alice", display_name: "Alice" } };
+  const share = {
+    link_edit: false,
+    requests: 0,
+    owner: { handle: "alice", display_name: "Alice" },
+  };
   type Call = { method: string; url: string; body: unknown };
   let calls: Call[] = [];
   const realFetch = globalThis.fetch;
@@ -277,6 +281,8 @@ describe("Share menu", () => {
           status,
           headers: { "Content-Type": "application/json" },
         });
+      if (init.method === "GET" && /share-links|access-requests/.test(url))
+        return json(200, { items: [], next_cursor: null });
       if (init.method === "GET")
         return json(200, {
           items: [{ user: { handle: "bob", display_name: "<i>Bob</i>" }, scope: "edit" }],
@@ -322,9 +328,10 @@ describe("Share menu", () => {
     expect(dialog.textContent).toContain("Alice");
     expect(dialog.textContent).toContain("<i>Bob</i>");
     expect(dialog.querySelector("i")).toBeNull();
-    expect(calls[0]).toMatchObject({
+    expect(calls).toContainEqual({
       method: "GET",
       url: "/api/v1/pages/pg_7f3k2m9qx0ab/grants?limit=100",
+      body: undefined,
     });
     expect(dialog.querySelector(".awiki-share-cli")?.textContent).toBe(
       "awiki share pg_7f3k2m9qx0ab --visibility internal",

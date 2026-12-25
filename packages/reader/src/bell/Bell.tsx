@@ -58,9 +58,11 @@ export function did(n: Notification): string {
   }
 }
 
-/** The page, at the thread when there is one. */
-export const linkTo = (n: Notification) =>
-  `/p/${encodeURIComponent(n.page.id)}${n.thread ? `#${encodeURIComponent(n.thread)}` : ""}`;
+/** The page: at the thread when there is one, with the share menu open for an access request. */
+export const linkTo = (n: Notification) => {
+  const at = n.kind === "access_request" ? "share" : n.thread;
+  return `/p/${encodeURIComponent(n.page.id)}${at ? `#${encodeURIComponent(at)}` : ""}`;
+};
 
 export function Bell() {
   const [open, setOpen] = useState(false);
