@@ -1,12 +1,5 @@
 /** `/pages/:id/versions`, `/content`, `/rendition`, `/diff` (§7.3, §8.1, §13.1). */
-import {
-  API_PREFIX,
-  AwikiError,
-  extractSection,
-  renderPage,
-  unifiedDiff,
-  VERSION,
-} from "@awiki/core";
+import { API_PREFIX, AwikiError, extractSection, unifiedDiff } from "@awiki/core";
 import type { Hono } from "hono";
 import type { VersionsTable } from "../db/schema.js";
 import { requireUser } from "../http/auth.js";
@@ -17,12 +10,11 @@ import { pageJson, versionJson } from "../http/page-json.js";
 import { loadPage, notFound, parseVersionSelector, resolveVersion } from "../http/pages.js";
 import { parseUpdate, writerOf } from "../http/publish-body.js";
 import { publishVersion, storeBody } from "../publish.js";
+import { RENDERER, readRendition } from "../rendition.js";
 import { loadPageAccess } from "../store/pages.js";
 import { readCtx } from "../store/tx.js";
 import { listVersions } from "../store/versions.js";
 import { rawJson } from "./pages.js";
-
-export const RENDERER = `core@${VERSION}`;
 
 export function versionRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   const P = API_PREFIX;
@@ -145,8 +137,8 @@ export function versionRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         details: { field: "section", reason: "invalid" },
       });
     }
-    // Computed on read for v0.1; the render job and renditions cache come with jobs (§4.5).
-    const r = renderPage(v.kind, await bodyText(v));
+    // The render job's stored copy, or computed now until it has run (D42).
+    const r = await readRendition(ctx, deps.blobs, v);
     let markdown = r.markdown;
     if (section !== undefined) {
       const part = extractSection(markdown, section);
@@ -191,7 +183,7 @@ export function versionRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
       toRaw === undefined ? undefined : parseVersionSelector(toRaw, "to"),
     );
     const text = async (v: VersionsTable) =>
-      mode === "text" ? bodyText(v) : renderPage(v.kind, await bodyText(v)).markdown;
+      mode === "text" ? bodyText(v) : (await readRendition(ctx, deps.blobs, v)).markdown;
     const [a, b] = await Promise.all([text(from), text(to)]);
     const unified = unifiedDiff(a, b, {
       fromLabel: `${page.id}@${from.number}`,

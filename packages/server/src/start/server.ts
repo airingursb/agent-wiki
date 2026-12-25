@@ -175,7 +175,7 @@ export async function startServer(
     }
     const indexer = new SearchIndexer({ db, blobs, ...vectors }, (m) => console.error(m));
     const log = (m: string) => console.error(m);
-    const jobs = new JobWorker({ db, handlers: jobHandlers({ db, log }), log });
+    const jobs = new JobWorker({ db, handlers: jobHandlers({ db, blobs, log }), log });
     const cleanup = new CleanupScheduler({ db, log, onScheduled: () => jobs.wake() });
     const deps = { db, blobs, config, indexer, ...vectors };
     const appFetch = createApp(deps).fetch;
