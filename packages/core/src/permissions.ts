@@ -350,14 +350,18 @@ export function canCreateIn(actor: Actor, space: SpaceAccess): boolean {
 // Creating, listing and revoking share links, and deciding access requests, are
 // `canManage(actor, page, "share")`. The two predicates below cover the other side.
 
-/** What a user already has on a page, before token scopes. Null for deleted pages and anonymous actors. */
+/**
+ * What a user already has on a page, before token scopes. Null for deleted
+ * pages and anonymous actors. An unlocked password doesn't count: it lapses
+ * after a day (§12.2), and a grant made for this user would outlast it.
+ */
 export type AccessLevel = "manage" | "edit" | "read" | null;
 
 export function accessLevel(actor: Actor, page: PageAccess): AccessLevel {
   if (actor.kind === "anonymous" || page.deleted) return null;
   if (baseManage(actor, page)) return "manage";
   if (baseEdit(actor, page)) return "edit";
-  if (baseRead(actor, page)) return "read";
+  if (baseRead({ ...actor, unlocked: [] }, page)) return "read";
   return null;
 }
 

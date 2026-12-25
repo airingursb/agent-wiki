@@ -2360,11 +2360,13 @@ paths:
         `canManage` with the `share` scope. Whoever redeems the link while signed in gets a
         grant of `scope` on this page (§12.5). The link (`<public_url>/share#<secret>`) and
         its secret are in the response and never shown again; the secret sits in the URL
-        fragment so it never reaches server logs, as with invites (D30). CLI
+        fragment so it never reaches server logs, as with invites (D30). There is no
+        `Idempotency-Key` replay: a stored response would keep the secret in the database.
+        A client that lost the answer lists the links, revokes the one it can't use and
+        creates another. CLI
         `awiki share-link <page> [--scope read|edit] [--max-uses N] [--expires-in 7d] [--note …]`.
       parameters:
         - $ref: "#/components/parameters/PageIdPath"
-        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: false
         content:
@@ -2408,7 +2410,6 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "410": { $ref: "#/components/responses/Gone" }
-        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Internal" }
 
