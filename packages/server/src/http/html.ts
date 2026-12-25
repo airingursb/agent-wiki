@@ -29,9 +29,10 @@ p{margin:0}
 .err{background:var(--err-bg);color:var(--err);border:1px solid var(--err-line)}
 .field{display:flex;flex-direction:column;gap:6px;font-weight:600}
 .field input,.field select{width:100%;height:38px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;font-weight:400}
+.field textarea{width:100%;min-height:84px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;font-weight:400;resize:vertical}
 .field input[aria-invalid=true]{border-color:var(--err-line)}
 .field-err{font-size:12px;font-weight:400;color:var(--err)}
-input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .hint,.muted{font-size:13px;color:var(--muted)}
 .btn{height:40px;padding:0 16px;border:1px solid transparent;border-radius:6px;background:var(--btn);color:#fff;font:inherit;font-weight:600;cursor:pointer}
 .btn:hover{background:var(--btn-hover)}

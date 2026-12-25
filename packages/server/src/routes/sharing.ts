@@ -10,7 +10,6 @@ import {
   type Actor,
   API_PREFIX,
   accessLevel,
-  canRead,
   canRequestAccess,
   coversScope,
   isId,
@@ -26,10 +25,10 @@ import { invalid } from "../http/handoff-args.js";
 import { idempotentWrite } from "../http/idempotent.js";
 import { denialError, loadPage } from "../http/pages.js";
 import { FixedWindowLimiter } from "../http/rate-limit.js";
+import { askForAccess } from "../http/request-access.js";
 import {
   accessRequestDecided,
   accessRequestNotFound,
-  alreadyHasAccess,
   deadShareLink,
   intArg,
   MAX_MESSAGE,
@@ -46,7 +45,6 @@ import {
   ACCESS_REQUEST_STATES,
   type AccessRequestState,
   accessRequestCandidates,
-  createAccessRequest,
   decideAccessRequest,
   getAccessRequest,
 } from "../store/access-requests.js";
@@ -223,37 +221,7 @@ export function sharingRoutes(app: Hono<AppEnv>, deps: AppDeps, limits: SharingL
       deps,
       { actorId: auth.user.id, route: `POST /pages/${pageId}/access-requests`, rawBody: raw },
       async (tx) => {
-        const loaded = isId("page", pageId) ? await loadPageAccess(tx, auth.actor, pageId) : null;
-        // Something to ask about: the page exists, isn't deleted and is in the token's
-        // space. `redeemDenial` says exactly that for an actor `canRequestAccess` allows.
-        if (loaded && redeemDenial(auth.actor, loaded.access) === null) {
-          const level = accessLevel(auth.actor, loaded.access);
-          if (!coversScope(level, scope)) {
-            const row = await createAccessRequest(tx, {
-              pageId,
-              requesterId: auth.user.id,
-              scope,
-              message,
-            });
-            if (row) {
-              await appendEvent(tx, {
-                type: "access.requested",
-                pageId,
-                actorId: auth.user.id,
-                payload: {
-                  page: pageId,
-                  request: row.id,
-                  requester: auth.user.id,
-                  scope,
-                  state: "pending",
-                },
-              });
-            }
-          } else if (level !== null && canRead(auth.actor, loaded.access)) {
-            // Only someone who can read the page learns anything from this answer.
-            throw alreadyHasAccess(pageId, level);
-          }
-        }
+        await askForAccess(tx, auth.actor, { pageId, scope, message });
         return { status: 202, body: { state: "pending" } };
       },
     );

@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ShareInput, Visibility } from "../input.js";
+import { AccessRequests } from "./AccessRequests.js";
 import { ApiError, deleteGrant, type Grant, listGrants, putGrant, updateSharing } from "./api.js";
+import { ShareLinks } from "./ShareLinks.js";
+import "./sharing.css";
 
 /**
  * The visibility badge in the top bar and, for people who may change sharing,
@@ -56,7 +59,10 @@ export function Share({
 }) {
   const [vis, setVis] = useState(initial);
   const [linkEdit, setLinkEdit] = useState(share?.link_edit ?? false);
-  const [open, setOpen] = useState(false);
+  // Notifications about access requests link to #share (§15.4).
+  const [open, setOpen] = useState(() => share !== null && location.hash === "#share");
+  /** Access requests still waiting, for the badge. */
+  const [waiting, setWaiting] = useState(share?.requests ?? 0);
   const [busy, setBusy] = useState(false);
   /** A visibility being saved: shown as chosen until the server answers. */
   const [pending, setPending] = useState<Visibility | null>(null);
@@ -72,6 +78,8 @@ export function Share({
   const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const close = (focusBadge = true) => {
+    // So that following the same notification again opens the menu again.
+    if (location.hash === "#share") history.replaceState(null, "", location.pathname);
     setOpen(false);
     setAskPassword(false);
     setError(null);
@@ -79,6 +87,14 @@ export function Share({
   };
 
   useEffect(() => () => clearTimeout(undoTimer.current), []);
+
+  // The same link followed while the page is already open.
+  useEffect(() => {
+    if (!share) return;
+    const on = () => location.hash === "#share" && setOpen(true);
+    addEventListener("hashchange", on);
+    return () => removeEventListener("hashchange", on);
+  }, [share]);
 
   // Load the grants the first time the menu opens.
   useEffect(() => {
@@ -247,6 +263,11 @@ export function Share({
         onClick={() => (open ? close() : setOpen(true))}
       >
         {LABEL[vis]}
+        {waiting > 0 && (
+          <span class="awiki-share-waiting">
+            {waiting} {waiting === 1 ? "request" : "requests"}
+          </span>
+        )}
         <svg
           width="12"
           height="12"
@@ -288,6 +309,12 @@ export function Share({
               {error}
             </p>
           )}
+          <AccessRequests
+            pageId={pageId}
+            onError={setError}
+            onCount={setWaiting}
+            onGranted={() => setGrants(null)}
+          />
           <div class="awiki-share-link">
             <input
               aria-label="Page link"
@@ -426,6 +453,7 @@ export function Share({
               <button type="submit">Add</button>
             </form>
           </div>
+          <ShareLinks pageId={pageId} onError={setError} />
           <div class="awiki-share-cli">
             <code>{shareCommand(pageId, vis, linkEdit)}</code>
           </div>

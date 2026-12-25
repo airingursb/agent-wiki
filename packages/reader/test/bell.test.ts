@@ -93,5 +93,8 @@ describe("Bell", () => {
     );
     expect(did(n(1, { kind: "new-kind" }))).toBe("updated");
     expect(linkTo(n(1, { thread: null }))).toBe("/p/pg_7f3k2m9qx0ab");
+    expect(linkTo(n(1, { thread: null, kind: "access_request", scope: "read" }))).toBe(
+      "/p/pg_7f3k2m9qx0ab#share",
+    );
   });
 });

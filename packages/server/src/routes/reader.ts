@@ -6,11 +6,12 @@
  *   URL for the sandboxed iframe on the content origin. Author HTML never
  *   reaches this origin (hard rule 7).
  * - `POST /p/:id/unlock` is the password form for password pages.
+ * - `POST /p/:id/request-access` is the form on the not-found page (§12.10).
  * - `GET /_shell/assets/:file` serves the built shell.
  *
  * Only readers get the shell, so only readers see the title. Everyone else gets
  * the same neutral page whether or not the page exists (hard rule 9): sign-in
- * for anonymous visitors, a 404 for signed-in ones.
+ * for anonymous visitors, a 404 with a form to ask for access for signed-in ones.
  */
 import {
   type Actor,
@@ -19,6 +20,7 @@ import {
   canComment,
   canEdit,
   canManage,
+  canRequestAccess,
   isId,
   manageDenial,
   type PageAccess,
@@ -33,11 +35,15 @@ import { escapeHtml, htmlPage } from "../http/html.js";
 import { displayOf } from "../http/page-json.js";
 import { parseVersionSelector, resolveVersion } from "../http/pages.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
+import { askForAccess } from "../http/request-access.js";
+import { requestAccessHtml, requestSentHtml } from "../http/request-access-page.js";
+import { MAX_MESSAGE } from "../http/sharing-args.js";
 import { ShellAssets } from "../http/shell-assets.js";
+import { countPendingRequests } from "../store/access-requests.js";
 import { getPageLinks } from "../store/page-links.js";
 import { loadPageAccess } from "../store/pages.js";
 import { getSpace } from "../store/spaces.js";
-import { readCtx } from "../store/tx.js";
+import { readCtx, transaction } from "../store/tx.js";
 import { getUser } from "../store/users.js";
 import { mintPass, unlockPage } from "./content-access.js";
 import { homeRoutes } from "./home.js";
@@ -49,6 +55,8 @@ export function readerRoutes(
   app: Hono<AppEnv>,
   deps: AppDeps,
   unlockFailures: FixedWindowLimiter,
+  /** Access requests per user, shared with the API route. */
+  requests: FixedWindowLimiter,
 ): void {
   const assets = new ShellAssets(deps.config.shellDir);
 
@@ -56,10 +64,20 @@ export function readerRoutes(
 
   app.get("/_shell/assets/:file", (c) => assets.serve(c.req.param("file")));
 
-  /** The neutral answer for anyone who can't read the page; never names it. */
+  /**
+   * The neutral answer for anyone who can't read the page; never names it.
+   * With a page id in the address, signed-in people can ask for access here,
+   * and it looks the same whether or not there is such a page (D38).
+   */
   const cannotRead = (c: Context<AppEnv>, ref: string, actor: Actor) => {
     if (actor.kind === "anonymous")
       return c.redirect(`/login?next=${encodeURIComponent(`/p/${ref}`)}`, 303);
+    const pageId = PAGE_REF.exec(ref)?.[1];
+    if (pageId && canRequestAccess(actor)) {
+      return c.req.query("asked") === "1"
+        ? htmlPage(c, "Request sent", requestSentHtml(ref), 404)
+        : requestForm(c, ref, pageId);
+    }
     return htmlPage(
       c,
       "Page not found",
@@ -67,6 +85,17 @@ export function readerRoutes(
       404,
     );
   };
+
+  const requestForm = (
+    c: Context<AppEnv>,
+    ref: string,
+    pageId: string,
+    state: { scope?: "read" | "edit"; message?: string; error?: string } = {},
+    status: 400 | 403 | 404 | 429 = 404,
+  ) =>
+    htmlPage(c, "Page not found", requestAccessHtml(ref, pageId, state), status, {
+      after: `<p class="hint">Agents: <code>awiki access request ${escapeHtml(pageId)} --message &lt;why&gt;</code></p>`,
+    });
 
   const unlockForm = (
     c: Context<AppEnv>,
@@ -173,6 +202,43 @@ export function readerRoutes(
     }
     return c.redirect(`/p/${ref}`, 303);
   });
+
+  app.post("/p/:page_id/request-access", async (c) => {
+    const pageId = c.req.param("page_id");
+    const { actor } = c.get("auth");
+    // Checked before anything echoes it back into HTML.
+    if (!isId("page", pageId)) return cannotRead(c, pageId, actor);
+    const form = await c.req.parseBody();
+    const rawRef = typeof form.ref === "string" ? form.ref : pageId;
+    const ref = PAGE_REF.exec(rawRef)?.[1] === pageId ? rawRef : pageId;
+    const scope = form.scope === "edit" ? ("edit" as const) : ("read" as const);
+    // Browsers send a textarea's line breaks as CRLF but count them as one character.
+    const message =
+      typeof form.message === "string" ? form.message.replace(/\r\n/g, "\n").trim() : "";
+    const again = (error: string, status: 400 | 403 | 429) =>
+      requestForm(c, ref, pageId, { scope, message, error }, status);
+    if (!sameOrigin(c, deps)) return again("This form must be submitted from this site.", 403);
+    if (actor.kind !== "user" || !canRequestAccess(actor)) return cannotRead(c, ref, actor);
+    if (message.length > MAX_MESSAGE)
+      return again(`Keep the message to ${MAX_MESSAGE} characters.`, 400);
+    try {
+      requests.check(actor.userId);
+      requests.hit(actor.userId);
+      await transaction(
+        deps.db,
+        (tx) => askForAccess(tx, actor, { pageId, scope, message: message || null }),
+        deps.clock,
+      );
+    } catch (err) {
+      if (err instanceof AwikiError && err.code === "rate_limited")
+        return again("You've asked for a lot of pages. Wait an hour and try again.", 429);
+      // They can open it already: approved in the meantime, say.
+      if (err instanceof AwikiError && err.code === "conflict") return c.redirect(`/p/${ref}`, 303);
+      throw err;
+    }
+    // The same address, so reloading it opens the page once someone approves.
+    return c.redirect(`/p/${ref}?asked=1`, 303);
+  });
 }
 
 async function shellPage(
@@ -194,6 +260,7 @@ async function shellPage(
     actor.kind === "user" ? getUser(ctx, actor.userId) : Promise.resolve(undefined),
   ]);
   const links = await getPageLinks(ctx, page.id);
+  const requests = canShare ? await countPendingRequests(ctx, page.id) : 0;
   const pass = mintPass(deps, ctx, actor, page, version);
   const input = {
     page: {
@@ -224,6 +291,7 @@ async function shellPage(
     share: canShare
       ? {
           link_edit: page.link_edit === 1,
+          requests,
           owner: owner
             ? { handle: owner.handle, display_name: owner.display_name }
             : { handle: "unknown", display_name: "Unknown user" },

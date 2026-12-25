@@ -56,6 +56,17 @@ export async function createAccessRequest(
   return Number(r.numInsertedOrUpdatedRows ?? 0n) === 1 ? row : null;
 }
 
+/** How many requests on a page wait for a decision; for people who manage it. */
+export async function countPendingRequests(ctx: Ctx, pageId: string): Promise<number> {
+  const r = await ctx.q
+    .selectFrom("access_requests")
+    .select((eb) => eb.fn.countAll<number | string>().as("n"))
+    .where("page_id", "=", pageId)
+    .where("state", "=", "pending")
+    .executeTakeFirstOrThrow();
+  return Number(r.n);
+}
+
 export function getAccessRequest(ctx: Ctx, id: string) {
   return ctx.q.selectFrom("access_requests").selectAll().where("id", "=", id).executeTakeFirst();
 }

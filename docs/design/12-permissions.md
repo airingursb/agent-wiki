@@ -139,7 +139,7 @@ Each row is a `Denial` from `core/permissions.ts`.
 
 | Situation | Response |
 | --- | --- |
-| Page exists, actor can't read, page not `password` | `404 not_found` (don't confirm existence). Signed-in members get a "Request access" option in the reader (v0.3) which reveals nothing but the id they already have |
+| Page exists, actor can't read, page not `password` | `404 not_found` (don't confirm existence). Signed-in people get a form to ask for access on the reader's not-found page (v0.3), the same whether or not the page exists, so it reveals nothing but the id they already have |
 | `password` page, not unlocked | `403 forbidden` with `details.reason = "password_required"` |
 | Can read, can't edit | `403 forbidden` with `details.need = "edit"` |
 | Deleted, actor can manage | `410 gone` with `next: ["awiki restore …"]` |
@@ -148,3 +148,5 @@ Each row is a `Denial` from `core/permissions.ts`.
 ## 12.10 Access requests (v0.3)
 
 A member who hits a page they can't read can request `read` or `edit` with a message. Managers get a notification (§15.4) and decide in the browser or with `awiki access decide <ar_> --approve`. Approval creates a grant. At most one pending request per (page, requester). The request is answered the same way whether or not the page exists or is readable, and the requester is never told of a rejection; see D38 for this and for share links (one-time redeemable grants, §12.5).
+
+In the browser: the not-found page posts to `/p/:id/request-access` (a plain form, no script) and returns to the same address, which opens the page once someone approves. Managers decide in the share menu (§8.2). A share link opens `/share`, which reads the secret from the fragment, asks signed-out visitors to sign in (keeping the secret in the tab's session storage, since `/login` can't carry a fragment) and redeems on a click, so a one-time link isn't spent on the wrong account.

@@ -106,6 +106,12 @@ export const api = {
     }>("POST", "/invites/check", { code }),
   acceptInvite: (b: { code: string; handle: string; display_name: string; password: string }) =>
     call<MeReply>("POST", "/invites/accept", b),
+  redeemShareLink: (secret: string) =>
+    call<{ page: { id: string }; scope: "read" | "edit"; granted: boolean }>(
+      "POST",
+      "/share-links/redeem",
+      { secret },
+    ),
   signOut: () => call<void>("POST", "/auth/logout", {}),
 };
 
