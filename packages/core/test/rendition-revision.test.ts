@@ -10,6 +10,11 @@
  *   2. add the new revision and the digest printed below to revisions.json.
  * Never edit the digest of an existing revision: that is the mistake this
  * test is here to catch.
+ *
+ * The one exception is adding fixtures without touching `src/rendition/`:
+ * the output for every input is the same, only the digest covers more. Then
+ * check that the old fixture list still gives the stored digest, and replace
+ * the digest of the current revision with the one printed below.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -26,6 +31,15 @@ const FIXTURES: Array<[name: string, kind: PageKind]> = [
   ["slides.html", "html"],
   ["spa.html", "html"],
   ["spa.html", "app"],
+  // One per branch of renderPage that the fixtures above do not reach, so that
+  // changing that branch (a check's message, a fallback) moves the digest.
+  ["untitled.md", "md"], // no_title; a level-1 line inside a ~~~ fence is not a title
+  ["rich.md", "md"], // title is the first level-1 heading, not the first heading; nested fences
+  ["blank.md", "md"], // empty + no_title
+  ["untitled.html", "html"], // no_title; <canvas>; alt="" and no alt; scripts with enough text
+  ["h1-title.html", "html"], // title from <h1>; ld+json; generated json-/table- ids; lang- class
+  ["scripted.html", "html"], // script_generated; invalid_json_data with a generated id; <svg>
+  ["empty.html", "html"], // empty + no_title
 ];
 
 /** The sha256 of every fixture's full rendition: title, Markdown, data and checks. */
