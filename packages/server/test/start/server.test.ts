@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { S3BlobStore } from "../../src/blobs/s3.js";
 import { loadStartConfig } from "../../src/start/config.js";
-import { loadPassKey, type RunningServer, startServer } from "../../src/start/server.js";
+import { loadPassKey, type RunningServer, shutDown, startServer } from "../../src/start/server.js";
 import { fakeS3 } from "../helpers/fake-s3.js";
 
 const PG_URL = process.env.AWIKI_TEST_PG_URL;
@@ -172,6 +172,55 @@ describe("startServer failures", () => {
     const res = await fetch(`${s.appAddress}/api/v1/ready`);
     expect(res.status).toBe(503);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("unavailable");
+  });
+});
+
+describe("shutDown", () => {
+  it("stops the job worker while HTTP connections are still closing, and the database last", async () => {
+    const events: string[] = [];
+    let endConnections!: () => void;
+    const connectionsEnded = new Promise<void>((r) => {
+      endConnections = r;
+    });
+    const done = shutDown({
+      // An SSE stream keeps this server closing until the client goes.
+      servers: [
+        async () => {
+          await connectionsEnded;
+          events.push("http closed");
+        },
+      ],
+      indexer: { close: async () => void events.push("indexer closed") },
+      jobs: {
+        close: async (ms) => {
+          events.push(`jobs closing ${ms}`);
+        },
+      },
+      jobShutdownMs: 8000,
+      db: { close: async () => void events.push("db closed") },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(events).toEqual(["jobs closing 8000"]);
+    endConnections();
+    await done;
+    expect(events).toEqual(["jobs closing 8000", "http closed", "indexer closed", "db closed"]);
+  });
+
+  it("closes the database only after running jobs were handed back", async () => {
+    const events: string[] = [];
+    await shutDown({
+      servers: [],
+      indexer: { close: async () => {} },
+      jobs: {
+        close: async () => {
+          await new Promise((r) => setTimeout(r, 20));
+          events.push("jobs closed");
+        },
+      },
+      jobShutdownMs: 8000,
+      db: { close: async () => void events.push("db closed") },
+    });
+    expect(events).toEqual(["jobs closed", "db closed"]);
   });
 });
 

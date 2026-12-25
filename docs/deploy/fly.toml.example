@@ -4,6 +4,7 @@
 
 app = "awiki-content"            # https://awiki-content.fly.dev serves the content origin
 primary_region = "sin"           # near your Supabase region
+kill_timeout = "15s"             # longer than AWIKI_JOB_SHUTDOWN_MS (8 s), so running jobs are handed back before the kill (Fly's default is 5 s)
 
 [build]
   image = "ghcr.io/airingursb/agent-wiki:0.1"   # or delete [build] and run `fly deploy` in a checkout to build the Dockerfile
