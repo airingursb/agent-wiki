@@ -17,7 +17,7 @@ agent ◄── awiki watch / awiki comments ◄───┘
 
 Every page gets a permanent id, immutable versions, anchored comments, four visibility levels and per-page grants, full-text and semantic search, and a Markdown rendition that other agents can read back as context. The CLI is the product: everything a human can do in the browser, an agent can do from the command line with `--json`.
 
-> **Status: early.** v0.1 (publishing, reading, access, spaces, folders and comments) and v0.2 (the agent review loop) work, and of v0.3 everything but share links and access requests; nothing is released on npm yet. Some commands below belong to later milestones. This README describes the product; the full design is in [docs/design/](./docs/design/) (start with the [overview](./docs/design/00-overview.md)), open choices in [docs/DECISIONS.md](./docs/DECISIONS.md). See [Roadmap](#roadmap).
+> **Status: early.** v0.1 (publishing, reading, access, spaces, folders and comments), v0.2 (the agent review loop) and v0.3 (search, notifications, share links and access requests) work; nothing is released on npm yet. Some commands below belong to later milestones. This README describes the product; the full design is in [docs/design/](./docs/design/) (start with the [overview](./docs/design/00-overview.md)), open choices in [docs/DECISIONS.md](./docs/DECISIONS.md). See [Roadmap](#roadmap).
 
 ---
 
@@ -124,7 +124,8 @@ The binary is `awiki`. Conventions that hold for every command:
 | --- | --- |
 | `awiki share <page> --visibility <level>` | Change who can see a page; `--link read\|edit` lets signed-in users edit. |
 | `awiki grant <page> <user\|group> --scope read\|edit` / `awiki ungrant` | Per-page grants. |
-| `awiki share-link <page>` | One-time redeemable link. `--expires-at --max-uses` |
+| `awiki share-link <page>` | A link that gives this page to whoever opens it signed in; works once by default. `--scope --max-uses --expires-in`; `share-link ls`, `revoke`, `redeem <url>`. |
+| `awiki access request <page>` | Ask the people who manage a page for access. `--scope --message` |
 | `awiki access pending` / `awiki access decide <id> --approve\|--reject` | Handle access requests. |
 | `awiki folder ls\|mkdir\|add\|remove\|mv\|rm` | Personal and space folders. |
 | `awiki space ls\|create\|show\|set\|members` | Team spaces: create one, change its title, picture and default visibility (`set --avatar`), add and remove members. |
@@ -187,7 +188,7 @@ The binary is `awiki`. Conventions that hold for every command:
 | --- | --- |
 | **v0.1 Publish** (done) | Server with SQLite + disk, or Postgres + S3-compatible storage; `publish / get / read / content / list / versions / diff / pull`; ids, slugs, selectors; base-version conflict protection; provenance; visibility levels and per-page user grants; team spaces with members, settings and pictures; accounts with invites; folders; text-anchored comments with threads, replies and reactions (browser and CLI); shared-with-me and trash; reader shell with TOC; API tokens; npm package and Docker image. |
 | **v0.2 Review loop** (done) | Handoff of a comment thread to the authoring agent and `awiki watch`; live reload and thread refresh over SSE; subscriptions; fuzzy re-anchoring; local `review` server; agent skill pack and `awiki setup skills`. |
-| **v0.3 Find** | Keyword search in titles and text, Chinese included; optional semantic search; related pages; links from pages to issues and pull requests; notifications; a session hook for agents; share links and access requests (in progress). |
+| **v0.3 Find** | Keyword search in titles and text, Chinese included; optional semantic search; related pages; links from pages to issues and pull requests; notifications; a session hook for agents; share links and access requests, from the CLI and the browser. |
 | **v0.4 Rich pages** | Assets; slides with presenter mode; web app pages; element and image comments; PDF export; MCP server. |
 | **v0.5 Knowledge base** | `kb mount` / `kb sync`; Postgres + S3 deployment; OIDC. |
 | **Later** | Bilingual pages, suggestion mode, forks and merges, embedded data store for web apps, whiteboards, block-level collaborative docs. |
