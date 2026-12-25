@@ -318,9 +318,9 @@ All configurable (`limits.*`, §18.2).
   - **Deciding** is `canManage(…, "share")`. Approval creates or raises a grant (`decided_scope`, default the asked scope, may differ) and emits `page.updated` with `changed: ["grants"]` (D37) and `access.decided`. Deciding twice is `409 access_request_decided`. `GET /access-requests` lists requests on pages the caller manages, filtered before pagination.
   - **Events**: `access.requested` and `access.decided` carry ids and scopes only, never the message. They are delivered to those who can manage the page, and `access.decided` also to the requester when approved.
   - **Messages are untrusted** (hard rule 8): the CLI and MCP wrap them; ≤ 500 chars.
-  - **`accessLevel` / `coversScope`** in `core/permissions.ts` decide "already has access" from the user's base rights (owner, space role, grant, internal/public), not from token scopes, so a grant is never made for access the user already has.
+  - **`accessLevel` / `coversScope`** in `core/permissions.ts` decide "already has access" from the user's base rights (owner, space role, grant, internal/public), not from token scopes, so a grant is never made for access the user already has. An unlocked password isn't such a right: it lapses after 24 hours, so someone who typed it can still redeem a link or ask for access.
 - Why: links and requests both turn into ordinary grants, so `canRead`/`readableWhere` don't change; and nothing a requester sees depends on a page they can't read.
-- Status: **proposed** (#120).
+- Status: **decided** (#120).
 
 ### D16. CJK tokenisation; embeddings off by default
 
@@ -373,6 +373,17 @@ All configurable (`limits.*`, §18.2).
   - **Access** is the same as for keyword search: only vectors of pages in the caller's scope are compared (D39).
 - Why: no new dependency, the same code on both engines, and an operator who can point it at a model on their own machine.
 - Status: **decided** (#147).
+
+### D42. Renditions: a render job, computed on read until it has run
+
+- Context: Q4 asked whether the rendition (§13.1) should be computed while publishing or by a job. Until the jobs worker (#155) it was computed on every read (`routes/versions.ts`).
+- **Decisions**:
+  - **A `render` job, not the publish request.** Every new version schedules `render:<version id>` in the transaction that creates it (`appendVersion`), so the job exists exactly when the version does; scheduling it again does nothing (§4.5). Publishing does no rendering.
+  - **The job stores** the Markdown and the extracted data as blobs and writes the `renditions` row (`renderer` = `core@<version>+r<RENDITION_REVISION>`, title, checks; the revision is bumped whenever the output of `renderPage` changes, and a test on the fixtures enforces it). A version that has a row is left alone, and the insert does nothing on conflict, so a retry or two racing attempts leave one row with the same content. The signal is checked before every write and again inside the transaction; an attempt aborted before it commits leaves no row.
+  - **Reads use the stored copy when there is one for the running renderer**, and otherwise compute the rendition as before, without storing it; so does a stored copy that can't be read (a missing or corrupt blob, a storage error), which is logged without naming the page. The response is the same either way, so callers can't tell, and a slow or failed job only costs time. `/rendition` and `/diff?mode=markdown` read this way.
+  - Not in this step: re-rendering stored copies when the renderer changes (the backfill of §13.1; their reads compute in the meantime), and the search indexer, which still renders the live version itself.
+- Why: publishing stays as fast as it is, nobody waits for a job, and the cache needs no invalidation within one renderer revision because versions are immutable (§8.6); a new revision recomputes on read.
+- Status: **decided** (2026-12-25, #157). Answers Q4.
 
 ### D23. Groups later
 

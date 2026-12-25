@@ -81,6 +81,17 @@ const REJECTED: Record<string, string> = {
   "handle reused": `INSERT INTO users (id, handle, display_name, created_at) VALUES ('usr_alice0000001', 'alice', 'Alice 2', ${T})`,
 };
 
+/** Foreign-key columns that page purge deletes through, each leading its own index (0015, #162). */
+const FK_INDEXES: Record<string, [table: string, column: string]> = {
+  comments_parent: ["comments", "parent_id"],
+  comments_anchor_version: ["comments", "anchor_version_id"],
+  handoffs_page: ["handoffs", "page_id"],
+  handoffs_result_version: ["handoffs", "result_version_id"],
+  search_chunks_version: ["search_chunks", "version_id"],
+  search_pages_version: ["search_pages", "version_id"],
+  page_vectors_version: ["page_vectors", "version_id"],
+};
+
 /** table → sorted "column" or "column NOT NULL" entries. */
 type Columns = Record<string, string[]>;
 
@@ -112,6 +123,15 @@ describe("migrations on SQLite", () => {
     }
     const rows = db.prepare("SELECT seq FROM events ORDER BY id").all() as { seq: number }[];
     expect(rows.map((r) => r.seq)).toEqual([1, 2]);
+  });
+
+  it.each(Object.entries(FK_INDEXES))("indexes %s on its foreign key", (name, [table, column]) => {
+    const owner = db
+      .prepare("SELECT tbl_name FROM sqlite_master WHERE type = 'index' AND name = ?")
+      .get(name) as { tbl_name: string } | undefined;
+    expect(owner?.tbl_name).toBe(table);
+    const cols = db.prepare(`PRAGMA index_info(${name})`).all() as { name: string }[];
+    expect(cols.map((c) => c.name)).toEqual([column]);
   });
 });
 
@@ -181,6 +201,25 @@ describe.skipIf(!PG_URL)("migrations on Postgres", () => {
   it.each(Object.entries(REJECTED))("rejects %s", async (_name, sql) => {
     await expect(client.query(sql)).rejects.toThrow();
   });
+
+  it.each(Object.entries(FK_INDEXES))(
+    "indexes %s on its foreign key",
+    async (name, [table, column]) => {
+      const { rows } = await client.query(
+        `SELECT t.relname AS table, array_agg(a.attname ORDER BY k.ord)::text[] AS columns
+         FROM pg_index x
+         JOIN pg_class i ON i.oid = x.indexrelid
+         JOIN pg_class t ON t.oid = x.indrelid
+         JOIN pg_namespace n ON n.oid = i.relnamespace
+         CROSS JOIN LATERAL unnest(x.indkey) WITH ORDINALITY AS k(attnum, ord)
+         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+         WHERE n.nspname = $1 AND i.relname = $2
+         GROUP BY t.relname`,
+        [schema, name],
+      );
+      expect(rows).toEqual([{ table, columns: [column] }]);
+    },
+  );
 
   it("enables row level security on every table (D29)", async () => {
     const { rows } = await client.query(

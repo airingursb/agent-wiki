@@ -36,7 +36,16 @@ export interface StartConfig {
   trustProxy: number;
   /** `embeddings`: null when semantic search is off (D41). */
   embeddings: EmbeddingsConfig | null;
+  /**
+   * How long shutdown waits for running jobs before handing them back to the
+   * queue. Below the usual stop grace periods (Docker 10 s), so the hand-back
+   * happens before the process is killed.
+   */
+  jobShutdownMs: number;
 }
+
+/** Default `job_shutdown_ms`: under Docker's 10 s stop timeout, with room for the rest of shutdown. */
+export const DEFAULT_JOB_SHUTDOWN_MS = 8000;
 
 /** Flags as `awiki server` parses them (all optional strings). */
 export interface StartFlags {
@@ -71,6 +80,7 @@ const KEYS = {
   embeddings: ["embeddings", "AWIKI_EMBEDDINGS"],
   embeddingsDims: ["embeddings_dims", "AWIKI_EMBEDDINGS_DIMS"],
   embeddingsMin: ["embeddings_min", "AWIKI_EMBEDDINGS_MIN"],
+  jobShutdownMs: ["job_shutdown_ms", "AWIKI_JOB_SHUTDOWN_MS"],
 } as const;
 
 /** Keys of §18.2 this release reads; others are accepted so later configs still load. */
@@ -163,6 +173,12 @@ export function loadStartConfig(o: {
       "trust_proxy must be the number of proxies in front of the server (0–10).",
     );
   }
+  const jobShutdownMs = Number(get("jobShutdownMs") ?? DEFAULT_JOB_SHUTDOWN_MS);
+  if (!Number.isInteger(jobShutdownMs) || jobShutdownMs < 0 || jobShutdownMs > 600_000) {
+    throw new ConfigError(
+      "job_shutdown_ms must be whole milliseconds from 0 to 600000; keep it below the platform's stop timeout.",
+    );
+  }
   const finalPort = port ?? urlPort(publicUrl) ?? DEFAULT_PORT;
   const finalContentPort = contentPortRaw ?? urlPort(contentUrl) ?? (port ?? DEFAULT_PORT) + 1;
   // One port for both origins (container hosts): requests are told apart by Host,
@@ -199,6 +215,7 @@ export function loadStartConfig(o: {
         get("embeddingsMin"),
         o.env.AWIKI_EMBEDDINGS_KEY,
       ),
+      jobShutdownMs,
     },
     warnings,
   };

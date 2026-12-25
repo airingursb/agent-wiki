@@ -35,7 +35,7 @@ security:
   - {}
 tags:
   - name: system
-    description: Liveness and readiness.
+    description: Liveness, readiness and metrics (§18.6).
   - name: auth
     description: Sign-in, CLI login, the current actor and API tokens (§12.6, §12.7).
   - name: accounts
@@ -101,6 +101,119 @@ paths:
                 properties:
                   ok: { type: boolean, const: true }
         "503": { $ref: "#/components/responses/Unavailable" }
+
+  /metrics:
+    # Outside /api/v1: served at the root of `public_url`, where Prometheus
+    # scrapes by default. The path-level `servers` overrides the top-level one.
+    servers:
+      - url: /
+        description: "Relative to the deployment's `public_url`; this path is not under `/api/v1`."
+    get:
+      tags: [system]
+      operationId: getMetrics
+      summary: Prometheus metrics (admins and the private network)
+      description: |
+        Prometheus text exposition format 0.0.4 (§18.6). Counts only, never page
+        titles or ids (hard rule 9). Sent with `Cache-Control: no-store`.
+
+        Who may scrape (either is enough):
+
+        - **An admin**: a signed-in admin's browser session, or an admin's API token
+          that carries the `admin` scope (`awiki token create --scopes admin`).
+        - **A client on a private network**: loopback, RFC 1918, link-local or
+          unique-local (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`,
+          `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`, `fe80::/10`;
+          IPv4-mapped IPv6 counts as its IPv4 address). The client address is
+          taken strictly from `trust_proxy` (§18.2): with `0`, a request carrying
+          `X-Forwarded-For`, `Forwarded` or `X-Real-IP` never counts as private;
+          with N, `X-Forwarded-For` must hold at least N entries and the socket
+          peer must itself be private, and the client is the Nth entry from the
+          right, with no fallback to the socket or the leftmost entry.
+
+        Because the private-network rule depends on `trust_proxy` being right, a
+        reverse proxy facing the internet should block `/metrics` itself, and the
+        scraper should reach the server directly or send an admin token.
+
+        Metrics so far:
+
+        - `awiki_jobs{type, state}` (gauge): jobs waiting (`queued`), running
+          (`running`) or given up on (`failed`), by job type. A type/state pair with
+          no jobs is left out.
+
+        More series (request counts and latency by route, SSE connections, blob
+        store errors) join as they are measured; scrapers must ignore series they
+        don't know.
+      security: [{ bearer: [] }, { session: [] }, {}]
+      responses:
+        "200":
+          description: Metrics in Prometheus text format.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control:
+              description: Always `no-store`.
+              schema: { type: string, const: no-store }
+          content:
+            text/plain; version=0.0.4:
+              schema: { type: string }
+              examples:
+                jobs:
+                  summary: Job queue depth
+                  value: |
+                    # HELP awiki_jobs Jobs waiting (queued), running, or given up on (failed), by type.
+                    # TYPE awiki_jobs gauge
+                    awiki_jobs{type="render",state="queued"} 3
+                    awiki_jobs{type="render",state="running"} 1
+        "401":
+          description: |
+            `unauthenticated`: no credentials and not from a private network
+            (`details.reason: "missing"`), or the credentials sent are invalid,
+            expired or revoked.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                missing:
+                  value:
+                    error:
+                      code: unauthenticated
+                      message: Metrics are for admins and the private network.
+                      hint: Scrape from a private address, or send an admin's token with the admin scope (`awiki token create --scopes admin`).
+                      next: []
+                      details: { reason: missing }
+                      request_id: req_dddddddddddd
+                      retryable: false
+        "403":
+          description: |
+            `forbidden`: signed in, not from a private network, and not an admin
+            (`details: { need: "admin" }`), or an admin whose token lacks the `admin`
+            scope (`details: { need: "admin", reason: "scope" }`).
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                not_admin:
+                  value:
+                    error:
+                      code: forbidden
+                      message: Metrics are for admins and the private network.
+                      hint: Scrape from a private address, or send an admin's token with the admin scope (`awiki token create --scopes admin`).
+                      next: []
+                      details: { need: admin }
+                      request_id: req_dddddddddddd
+                      retryable: false
+                scope:
+                  value:
+                    error:
+                      code: forbidden
+                      message: Metrics are for admins and the private network.
+                      hint: Scrape from a private address, or send an admin's token with the admin scope (`awiki token create --scopes admin`).
+                      next: []
+                      details: { need: admin, reason: scope }
+                      request_id: req_dddddddddddd
+                      retryable: false
+        "500": { $ref: "#/components/responses/Internal" }
 
   # ────────────────────────────── auth ──────────────────────────────
   /auth/login:
@@ -2247,11 +2360,13 @@ paths:
         `canManage` with the `share` scope. Whoever redeems the link while signed in gets a
         grant of `scope` on this page (§12.5). The link (`<public_url>/share#<secret>`) and
         its secret are in the response and never shown again; the secret sits in the URL
-        fragment so it never reaches server logs, as with invites (D30). CLI
+        fragment so it never reaches server logs, as with invites (D30). There is no
+        `Idempotency-Key` replay: a stored response would keep the secret in the database.
+        A client that lost the answer lists the links, revokes the one it can't use and
+        creates another. CLI
         `awiki share-link <page> [--scope read|edit] [--max-uses N] [--expires-in 7d] [--note …]`.
       parameters:
         - $ref: "#/components/parameters/PageIdPath"
-        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: false
         content:
@@ -2295,7 +2410,6 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "410": { $ref: "#/components/responses/Gone" }
-        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/Internal" }
 
@@ -3142,6 +3256,7 @@ components:
         - rate_limited
         - unavailable
         - internal
+        - verify_failed
       x-status:
         invalid_argument: 400
         unauthenticated: 401
@@ -3154,6 +3269,7 @@ components:
         rate_limited: 429
         unavailable: 503
         internal: 500
+        verify_failed: 500
     Error:
       type: object
       required: [error]
@@ -3176,6 +3292,7 @@ components:
                 - $ref: "#/components/schemas/ForbiddenDetails"
                 - $ref: "#/components/schemas/UnauthenticatedDetails"
                 - $ref: "#/components/schemas/GoneDetails"
+                - $ref: "#/components/schemas/VerifyFailedDetails"
                 - type: object
             request_id: { type: [string, "null"], pattern: "^req_[0-9a-z]{12}$" }
             retryable: { type: boolean }
@@ -3268,6 +3385,18 @@ components:
       properties:
         deleted_at: { $ref: "#/components/schemas/Timestamp" }
         purge_at: { $ref: "#/components/schemas/Timestamp" }
+    VerifyFailedDetails:
+      type: object
+      description: >-
+        `verify_failed`, raised only by `awiki server verify` (§18.3), never over HTTP.
+        Counts of what failed; `null` means that part wasn't checked (the blob counts
+        when the database was too damaged to read the versions; `quick_check_problems`
+        on Postgres, or when SQLite failed before quick_check could finish).
+      required: [missing_blobs, corrupt_blobs, quick_check_problems]
+      properties:
+        missing_blobs: { type: [integer, "null"], minimum: 0 }
+        corrupt_blobs: { type: [integer, "null"], minimum: 0 }
+        quick_check_problems: { type: [integer, "null"], minimum: 0 }
 
     # ── scalars ──
     Timestamp:

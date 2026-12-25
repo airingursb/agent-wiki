@@ -620,6 +620,25 @@ describe("sharing (D38)", () => {
     ["member on an internal page", user(), page({ visibility: "internal" }), "read"],
     ["visitor on an internal page", user("visitor"), page({ visibility: "internal" }), null],
     ["member on a private page", user(), page(), null],
+    // An unlock lapses after a day, so it isn't access a grant would repeat (§12.2).
+    [
+      "member who unlocked a password page",
+      user("member", { unlocked: [PAGE] }),
+      page({ visibility: "password" }),
+      null,
+    ],
+    [
+      "visitor who unlocked a password page",
+      user("visitor", { unlocked: [PAGE] }),
+      page({ visibility: "password" }),
+      null,
+    ],
+    [
+      "read grant on an unlocked password page",
+      user("member", { unlocked: [PAGE] }),
+      page({ visibility: "password", grant: "read" }),
+      "read",
+    ],
     ["owner of a deleted page", user(), page({ ownerId: ME, deleted: true }), null],
     // Token scopes don't lower what the user has: a grant would add nothing.
     [
