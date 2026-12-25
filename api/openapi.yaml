@@ -2922,6 +2922,7 @@ components:
         - rate_limited
         - unavailable
         - internal
+        - verify_failed
       x-status:
         invalid_argument: 400
         unauthenticated: 401
@@ -2934,6 +2935,7 @@ components:
         rate_limited: 429
         unavailable: 503
         internal: 500
+        verify_failed: 500
     Error:
       type: object
       required: [error]
@@ -2956,6 +2958,7 @@ components:
                 - $ref: "#/components/schemas/ForbiddenDetails"
                 - $ref: "#/components/schemas/UnauthenticatedDetails"
                 - $ref: "#/components/schemas/GoneDetails"
+                - $ref: "#/components/schemas/VerifyFailedDetails"
                 - type: object
             request_id: { type: [string, "null"], pattern: "^req_[0-9a-z]{12}$" }
             retryable: { type: boolean }
@@ -3046,6 +3049,18 @@ components:
       properties:
         deleted_at: { $ref: "#/components/schemas/Timestamp" }
         purge_at: { $ref: "#/components/schemas/Timestamp" }
+    VerifyFailedDetails:
+      type: object
+      description: >-
+        `verify_failed`, raised only by `awiki server verify` (§18.3), never over HTTP.
+        Counts of what failed; `null` means that part wasn't checked (the blob counts
+        when the database was too damaged to read the versions; `quick_check_problems`
+        on Postgres, or when SQLite failed before quick_check could finish).
+      required: [missing_blobs, corrupt_blobs, quick_check_problems]
+      properties:
+        missing_blobs: { type: [integer, "null"], minimum: 0 }
+        corrupt_blobs: { type: [integer, "null"], minimum: 0 }
+        quick_check_problems: { type: [integer, "null"], minimum: 0 }
 
     # ── scalars ──
     Timestamp:

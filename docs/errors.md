@@ -47,6 +47,9 @@ Unexpected server errors are always `internal` with a generic message; stack tra
 | `rate_limited` | 429 | yes | Over a rate limit; `Retry-After` header set | `{ retry_after_ms }` | 7 |
 | `unavailable` | 503 | yes | Dependency down (DB, blob store, Chromium for PDF/app extraction) | `{ dependency }` | 7 |
 | `internal` | 500 | no | Anything else | `{}` | 1 |
+| `verify_failed` | 500 | no | `awiki server verify` (§18.3) found a problem: missing or corrupt blobs, a failing `quick_check`, or an awiki database too damaged to read (`SQLITE_CORRUPT`; Postgres `XX001`/`XX002`). Raised only by the CLI, never over HTTP | `{ missing_blobs, corrupt_blobs, quick_check_problems }` (counts; `null` = not checked) | 9 |
+
+`verify_failed` is a verdict on the data, not on the request: restore another backup, then verify again. Its HTTP status only matters to a client that doesn't know the code; 500 makes it fall back to `internal`, which is what verify used before. In `details`, `missing_blobs` and `corrupt_blobs` are `null` when the database was too damaged to read the versions, and `quick_check_problems` is `null` on Postgres or when SQLite failed before `quick_check` finished. A file that isn't an awiki database stays `invalid_argument`; one that can't be opened stays `unavailable`.
 
 `conflict` details by reason:
 
@@ -79,6 +82,7 @@ Unexpected server errors are always `internal` with a generic message; stack tra
 | 6 | Conflict: pull, merge, retry | `conflict` |
 | 7 | Retryable failure after the CLI's own retries | `rate_limited`, `unavailable`, network errors |
 | 8 | Wait timed out with nothing to report (`watch`, `review wait`) | |
+| 9 | Verify found damaged or missing data (`awiki server verify`) | `verify_failed` |
 
 ## 4. In code
 

@@ -154,21 +154,26 @@ for (const engine of engines) {
       expect(human.stdout).toMatch(/^ok: 2 versions, 2 blobs all present, 2 re-hashed/);
     });
 
-    it("exits 1 and lists a deleted blob", async () => {
+    it("exits 9 with verify_failed and lists a deleted blob", async () => {
       const sha = shas[0] as string;
       await rm(blobPath(blobsDir, sha));
       try {
         const r = await verify("--json");
-        expect(r.code).toBe(1);
+        expect(r.code).toBe(9);
         // Hard rule 2: the standard error object on stderr, the report on stdout.
         expect(JSON.parse(r.stderr)).toEqual({
           error: {
-            code: "internal",
+            code: "verify_failed",
             message: "verify found 1 missing and 0 corrupt blobs.",
             hint: expect.stringMatching(/report on stdout/),
             next: [],
             request_id: null,
-            details: {},
+            details: {
+              missing_blobs: 1,
+              corrupt_blobs: 0,
+              // Postgres has no quick_check.
+              quick_check_problems: engine.name === "sqlite" ? 0 : null,
+            },
             retryable: false,
           },
         });
@@ -188,7 +193,7 @@ for (const engine of engines) {
           },
         ]);
         const human = await verify();
-        expect(human.code).toBe(1);
+        expect(human.code).toBe(9);
         expect(human.stdout).toContain(`missing ${sha}  pg_`);
         expect(human.stdout).toMatch(/FAILED: 1 of 2 blobs missing or corrupt/);
         expect(human.stderr).toMatch(
@@ -200,19 +205,20 @@ for (const engine of engines) {
       expect((await verify()).code).toBe(0);
     });
 
-    it("exits 1 and lists a corrupted blob", async () => {
+    it("exits 9 with verify_failed and lists a corrupted blob", async () => {
       const sha = shas[1] as string;
       await writeFile(blobPath(blobsDir, sha), "<p>tampered</p>");
       try {
         const r = await verify("--json");
-        expect(r.code).toBe(1);
+        expect(r.code).toBe(9);
         expect(JSON.parse(r.stdout).problems.map((p: { problem: string }) => p.problem)).toEqual([
           "corrupt",
         ]);
         expect(JSON.parse(r.stderr).error).toMatchObject({
-          code: "internal",
+          code: "verify_failed",
           message: "verify found 0 missing and 1 corrupt blob.",
-          details: {},
+          retryable: false,
+          details: { missing_blobs: 0, corrupt_blobs: 1 },
         });
         expect((await verify()).stdout).toContain(`corrupt ${sha}  pg_`);
         // --sample 0 only checks existence, so it can't see the damage.
