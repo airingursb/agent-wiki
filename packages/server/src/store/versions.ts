@@ -1,7 +1,7 @@
 import { AwikiError, newId } from "@awiki/core";
 import type { PagesTable, VersionsTable } from "../db/schema.js";
-import { enqueueRender } from "../jobs/render.js";
 import { type Ctx, isUniqueViolation, json } from "./context.js";
+import { enqueueRender } from "./render-jobs.js";
 
 /** Who and where a write came from (AGENTS.md › Provenance). Stored as JSON. */
 export interface Provenance {

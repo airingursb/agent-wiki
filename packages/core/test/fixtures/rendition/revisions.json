@@ -1,0 +1,6 @@
+{
+  "readme": "sha256 of renderPage over the fixtures, per RENDITION_REVISION. When the output changes, bump RENDITION_REVISION and add a new entry; never edit an existing one. See test/rendition-revision.test.ts.",
+  "revisions": {
+    "1": "8c243aebc410bd2726ad95bca9080357334ba0ad8badd8d6ce0aeff6cabae8e5"
+  }
+}

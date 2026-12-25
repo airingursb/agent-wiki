@@ -1,10 +1,12 @@
-import { renderPage } from "@awiki/core";
-import { describe, expect, it } from "vitest";
+import { RENDITION_REVISION, renderPage, VERSION } from "@awiki/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  appendVersion,
   type BlobRef,
   type BlobStore,
   enqueueRender,
   getJobByKey,
+  getVersion,
   JobWorker,
   jobHandlers,
   type RenderDeps,
@@ -12,8 +14,9 @@ import {
   renderKey,
   renderVersion,
   sha256Hex,
+  transaction,
 } from "../../src/index.js";
-import { RENDERER } from "../../src/rendition.js";
+import { RENDERER, readRendition } from "../../src/rendition.js";
 import { useApp } from "../http/app.js";
 import { ENGINES } from "../store/harness.js";
 
@@ -25,17 +28,21 @@ const HTML = (n: number) =>
 <script type="application/json" id="cfg">{"n": ${n}}</script>
 </body></html>`;
 
-/** Counts writes and can abort a signal when the body is read. */
+/** Counts writes; hooks can abort a signal or fail while a blob is read or written. */
 class SpyBlobs implements BlobStore {
   puts = 0;
-  onGet: (() => void) | undefined;
+  onGet: ((sha256: string) => void) | undefined;
+  /** Called after the n-th put (1-based) has stored its bytes. */
+  onPut: ((n: number) => void) | undefined;
   constructor(private readonly inner: BlobStore) {}
-  put(bytes: Uint8Array): Promise<BlobRef> {
+  async put(bytes: Uint8Array): Promise<BlobRef> {
     this.puts += 1;
-    return this.inner.put(bytes);
+    const ref = await this.inner.put(bytes);
+    this.onPut?.(this.puts);
+    return ref;
   }
-  get(sha256: string) {
-    this.onGet?.();
+  async get(sha256: string) {
+    this.onGet?.(sha256);
     return this.inner.get(sha256);
   }
   has(sha256: string) {
@@ -102,9 +109,27 @@ for (const engine of ENGINES) {
         section: await get(`${base}/rendition?section=numbers`),
         data: await get(`${base}/rendition?format=data`),
         checks: await get(`${base}/rendition?format=checks`),
-        diff: await get(`${base}/diff?from=1&mode=markdown`),
       };
     }
+
+    /** Stores bytes as a blob with its row, as the job would. */
+    async function storeBlob(bytes: Uint8Array) {
+      const ref = await a.blobs.put(bytes);
+      await a
+        .ctx()
+        .q.insertInto("blobs")
+        .values({ sha256: ref.sha256, size: ref.size, created_at: a.clock.now() })
+        .onConflict((oc) => oc.column("sha256").doNothing())
+        .execute();
+      return ref.sha256;
+    }
+
+    const pointRow = (versionId: string, set: { markdown_sha256?: string; data_sha256?: string }) =>
+      a.ctx().q.updateTable("renditions").where("version_id", "=", versionId).set(set).execute();
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
 
     function drain() {
       return new JobWorker({
@@ -170,9 +195,162 @@ for (const engine of ENGINES) {
       // A copy from another renderer is not used: computed again.
       await q.set({ renderer: "core@0.0.0-old" }).execute();
       expect((await reads(token, page.id)).full).toEqual(before.full);
+      // Same package version, earlier rendering code: not used either.
+      expect(RENDERER).toBe(`core@${VERSION}+r${RENDITION_REVISION}`);
+      for (const old of [`core@${VERSION}`, `core@${VERSION}+r${RENDITION_REVISION - 1}`]) {
+        await q.set({ renderer: old }).execute();
+        expect((await reads(token, page.id)).full).toEqual(before.full);
+      }
       await q
         .set({ renderer: RENDERER, markdown_sha256: row?.markdown_sha256 as string })
         .execute();
+    });
+
+    it("diff in markdown mode gives the same answer before and after the job, from the stored copies", async () => {
+      const { token, page, version: v1 } = await publishPage(7);
+      const res = await a.call("POST", `/api/v1/pages/${page.id}/versions`, {
+        token,
+        body: { content: HTML(8), base_version: v1.id },
+      });
+      expect(res.status).toBe(201);
+      const v2 = res.json.version;
+      const diff = async () => {
+        const r = await a.call("GET", `/api/v1/pages/${page.id}/diff?from=1&to=2&mode=markdown`, {
+          token,
+        });
+        expect(r.status).toBe(200);
+        return r.json;
+      };
+
+      const before = await diff();
+      expect(before).toMatchObject({ identical: false, from: { number: 1 }, to: { number: 2 } });
+      expect(before.unified).toMatch(/^-.*Render 7/m);
+      expect(before.unified).toMatch(/^\+.*Render 8/m);
+
+      await drain();
+      expect(await renditionRow(v1.id)).toBeDefined();
+      expect(await renditionRow(v2.id)).toBeDefined();
+      expect(await diff()).toEqual(before);
+
+      // Proof the diff reads the stored copy: point v1's row at other Markdown.
+      await pointRow(v1.id, {
+        markdown_sha256: await storeBlob(new TextEncoder().encode("# Stored copy\n")),
+      });
+      const served = await diff();
+      expect(served.unified).toMatch(/^-# Stored copy$/m);
+      expect(served.unified).not.toMatch(/^-.*Render 7/m);
+    });
+
+    it("a stored copy whose blob is missing is computed instead, and logged without the page", async () => {
+      const { token, page, version } = await publishPage(9);
+      const before = await reads(token, page.id);
+      await drain();
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      // A blob row whose bytes are not in the store (lost, or never uploaded).
+      const gone = sha256Hex(new TextEncoder().encode("gone"));
+      await a
+        .ctx()
+        .q.insertInto("blobs")
+        .values({ sha256: gone, size: 4, created_at: a.clock.now() })
+        .execute();
+      expect(await a.blobs.has(gone)).toBe(false);
+      await pointRow(version.id, { markdown_sha256: gone });
+      expect(await reads(token, page.id)).toEqual(before);
+      expect(log).toHaveBeenCalled();
+      for (const [m] of log.mock.calls) {
+        expect(String(m)).toMatch(/^renditions: /);
+        expect(String(m)).not.toContain(page.id);
+        expect(String(m)).not.toContain(version.id);
+        expect(String(m)).not.toContain("Render 9");
+      }
+    });
+
+    it("a stored copy that can't be read (corrupt blob, bad JSON, storage error) is computed instead", async () => {
+      const { token, page, version } = await publishPage(10);
+      const before = await reads(token, page.id);
+      await drain();
+      const row = await renditionRow(version.id);
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      // Corrupt bytes under the Markdown blob's hash: the store's check throws.
+      const inner = (a.blobs as unknown as { blobs: Map<string, Uint8Array> }).blobs;
+      const md = row?.markdown_sha256 as string;
+      const good = inner.get(md) as Uint8Array;
+      inner.set(md, new TextEncoder().encode("corrupt Render 10"));
+      await expect(a.blobs.get(md)).rejects.toThrow();
+      expect(await reads(token, page.id)).toEqual(before);
+      inner.set(md, good);
+
+      // Data that is not JSON: the parse throws, and its message (which quotes the text) is not logged.
+      await pointRow(version.id, {
+        data_sha256: await storeBlob(new TextEncoder().encode("not json: Render 10")),
+      });
+      expect(await reads(token, page.id)).toEqual(before);
+      await pointRow(version.id, { data_sha256: row?.data_sha256 as string });
+
+      // The blob store fails (S3 or disk error) on the stored copy, not on the body.
+      const failing = new SpyBlobs(a.blobs);
+      failing.onGet = (sha) => {
+        if (sha === md) throw new Error("connect ECONNREFUSED");
+      };
+      const msgs: string[] = [];
+      const v = await getVersion(a.ctx(), version.id);
+      if (!v) throw new Error("version missing");
+      expect(await readRendition(a.ctx(), failing, v, (m) => msgs.push(m))).toEqual(
+        renderPage("html", HTML(10)),
+      );
+      expect(msgs).toEqual([
+        "renditions: a stored rendition could not be read (Error); computing it instead",
+      ]);
+
+      expect(log.mock.calls.length).toBeGreaterThanOrEqual(2);
+      for (const [m] of log.mock.calls) {
+        expect(String(m)).not.toContain(page.id);
+        expect(String(m)).not.toContain(version.id);
+        expect(String(m)).not.toContain("Render 10");
+      }
+      // And the stored copy is used again once it reads.
+      expect(await readRendition(a.ctx(), a.blobs, v)).toEqual(renderPage("html", HTML(10)));
+    });
+
+    it("rolling back the publish transaction leaves no render job", async () => {
+      const { page, version: v1 } = await publishPage(11);
+      const live = await getVersion(a.ctx(), v1.id);
+      const pageRow = await a
+        .ctx()
+        .q.selectFrom("pages")
+        .selectAll()
+        .where("id", "=", page.id)
+        .executeTakeFirstOrThrow();
+      if (!live) throw new Error("version missing");
+      let id = "";
+      await expect(
+        transaction(
+          a.db(),
+          async (tx) => {
+            const v = await appendVersion(tx, pageRow, {
+              kind: live.kind,
+              title: live.title,
+              bodySha256: live.body_sha256,
+              bodySize: live.body_size,
+              authorId: live.author_id,
+              baseVersionId: live.id,
+              forced: false,
+              provenance: { actor_id: live.author_id },
+            });
+            id = v.id;
+            // Scheduled inside the transaction…
+            expect(await getJobByKey(tx, renderKey(v.id))).toBeDefined();
+            throw new Error("publish failed after the version row");
+          },
+          a.clock,
+        ),
+      ).rejects.toThrow(/publish failed/);
+      // …so it goes with the rollback.
+      expect(id).not.toBe("");
+      expect(await getVersion(a.ctx(), id)).toBeUndefined();
+      expect(await getJobByKey(a.ctx(), renderKey(id))).toBeUndefined();
     });
 
     it("running the job again changes nothing and writes nothing", async () => {
@@ -262,6 +440,51 @@ for (const engine of ENGINES) {
       expect(await renderVersion(deps(spy), version.id, new AbortController().signal)).toBe(
         "stored",
       );
+    });
+
+    it("an abort between the blob writes, or inside the transaction, commits no row", async () => {
+      const { version } = await publishPage(12);
+      const before = await counts();
+      // Counts clock reads: the transaction's first write reads the clock.
+      let nowCalls = 0;
+      let onNow: (() => void) | undefined;
+      const clock = {
+        now: () => {
+          nowCalls += 1;
+          onNow?.();
+          return a.clock.now();
+        },
+      };
+      const attempt = (spy: SpyBlobs, signal: AbortSignal) =>
+        renderVersion({ db: a.db(), blobs: spy, clock }, version.id, signal);
+
+      // Aborted while the Markdown blob is written: the data blob is never written.
+      const first = new AbortController();
+      const s1 = new SpyBlobs(a.blobs);
+      s1.onPut = (n) => n === 1 && first.abort(new Error("timed out at put 1"));
+      await expect(attempt(s1, first.signal)).rejects.toThrow(/put 1/);
+      expect(s1.puts).toBe(1);
+
+      // Aborted while the data blob is written: no transaction is opened.
+      const second = new AbortController();
+      const s2 = new SpyBlobs(a.blobs);
+      s2.onPut = (n) => n === 2 && second.abort(new Error("timed out at put 2"));
+      nowCalls = 0;
+      await expect(attempt(s2, second.signal)).rejects.toThrow(/put 2/);
+      expect(s2.puts).toBe(2);
+      expect(nowCalls).toBe(0);
+
+      // Aborted inside the transaction, after its first write: rolled back.
+      const third = new AbortController();
+      onNow = () => third.abort(new Error("timed out in the transaction"));
+      nowCalls = 0;
+      await expect(attempt(new SpyBlobs(a.blobs), third.signal)).rejects.toThrow(/transaction/);
+      expect(nowCalls).toBeGreaterThan(0);
+      onNow = undefined;
+
+      expect(await renditionRow(version.id)).toBeUndefined();
+      expect(await counts()).toEqual(before);
+      expect(await attempt(new SpyBlobs(a.blobs), new AbortController().signal)).toBe("stored");
     });
 
     it("skips a version that is gone and rejects a bad payload without naming a page", async () => {

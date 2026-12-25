@@ -4,17 +4,25 @@
  * from the body on the spot (D42). Both give the same result, because
  * rendering is a pure function of the body, kind and renderer.
  */
-import { AwikiError, type Rendition, renderPage, VERSION } from "@awiki/core";
+import { AwikiError, RENDITION_REVISION, type Rendition, renderPage, VERSION } from "@awiki/core";
 import type { BlobStore } from "./blobs/index.js";
 import type { VersionsTable } from "./db/schema.js";
 import type { Ctx } from "./store/context.js";
 import { json } from "./store/context.js";
 import { getRenditionRow } from "./store/renditions.js";
 
-/** Stored with each rendition; a stored copy from another renderer is not used. */
-export const RENDERER = `core@${VERSION}`;
+/**
+ * Stored with each rendition; a stored copy from another renderer is not used.
+ * Carries RENDITION_REVISION because the package version is not bumped when
+ * the rendering code changes.
+ */
+export const RENDERER = `core@${VERSION}+r${RENDITION_REVISION}`;
 
 type RenderVersion = Pick<VersionsTable, "id" | "kind" | "body_sha256">;
+
+export type RenditionLog = (message: string) => void;
+
+const defaultLog: RenditionLog = (m) => console.error(m);
 
 /** Renders the version's body. Throws `unavailable` when the body is missing. */
 export async function computeRendition(
@@ -34,26 +42,42 @@ export async function computeRendition(
   return renderPage(v.kind, new TextDecoder().decode(bytes));
 }
 
-/** The stored rendition of a version, or undefined when there is none usable. */
+/**
+ * The stored rendition of a version, or undefined when there is none usable:
+ * no row, a row from another renderer, or blobs that are missing or can't be
+ * read (a corrupt blob, a storage error, data that is not JSON). The last
+ * case is logged, without the page or its text; the caller computes instead.
+ */
 export async function storedRendition(
   ctx: Ctx,
   blobs: BlobStore,
   versionId: string,
+  log: RenditionLog = defaultLog,
 ): Promise<Rendition | undefined> {
   const row = await getRenditionRow(ctx, versionId);
   if (!row || row.renderer !== RENDERER) return undefined;
-  const [markdown, data] = await Promise.all([
-    blobs.get(row.markdown_sha256),
-    blobs.get(row.data_sha256),
-  ]);
-  if (!markdown || !data) return undefined;
-  const text = new TextDecoder();
-  return {
-    title: row.title,
-    markdown: text.decode(markdown),
-    data: json.parse(text.decode(data)),
-    checks: json.parse(row.checks),
-  };
+  try {
+    const [markdown, data] = await Promise.all([
+      blobs.get(row.markdown_sha256),
+      blobs.get(row.data_sha256),
+    ]);
+    if (!markdown || !data) {
+      log("renditions: a stored rendition has a missing blob; computing it instead");
+      return undefined;
+    }
+    const text = new TextDecoder();
+    return {
+      title: row.title,
+      markdown: text.decode(markdown),
+      data: json.parse(text.decode(data)),
+      checks: json.parse(row.checks),
+    };
+  } catch (err) {
+    // Only the error's class: a JSON.parse message quotes the text it choked on.
+    const kind = err instanceof Error ? err.name : typeof err;
+    log(`renditions: a stored rendition could not be read (${kind}); computing it instead`);
+    return undefined;
+  }
 }
 
 /** The stored copy when there is one, else computed now; the caller can't tell which. */
@@ -61,6 +85,7 @@ export async function readRendition(
   ctx: Ctx,
   blobs: BlobStore,
   v: RenderVersion,
+  log: RenditionLog = defaultLog,
 ): Promise<Rendition> {
-  return (await storedRendition(ctx, blobs, v.id)) ?? computeRendition(blobs, v);
+  return (await storedRendition(ctx, blobs, v.id, log)) ?? computeRendition(blobs, v);
 }

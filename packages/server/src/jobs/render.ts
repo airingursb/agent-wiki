@@ -9,7 +9,9 @@
  * is the same bytes.
  *
  * Abortable: the signal is checked before every write (blob puts and the
- * transaction), so an attempt aborted before it writes writes nothing.
+ * transaction) and again inside the transaction before the row, so an
+ * attempt aborted before it commits leaves no row (at most blob bytes that
+ * no row refers to yet; a later attempt puts the same bytes).
  *
  * Errors name no page, title or text (hard rule 9); the job key carries the
  * version id.
@@ -18,29 +20,15 @@ import type { BlobStore } from "../blobs/index.js";
 import type { Db } from "../db/connect.js";
 import { computeRendition, RENDERER } from "../rendition.js";
 import { recordBlob } from "../store/blobs.js";
-import type { Ctx } from "../store/context.js";
 import { json } from "../store/context.js";
+import type { RenderPayload } from "../store/render-jobs.js";
 import { getRenditionRow, insertRendition } from "../store/renditions.js";
 import { type Clock, readCtx, transaction } from "../store/tx.js";
-import { type Enqueued, enqueueJob } from "./queue.js";
+import { getVersion } from "../store/versions.js";
 import type { JobHandler } from "./worker.js";
 
-export const RENDER_JOB = "render";
-
-export const renderKey = (versionId: string) => `${RENDER_JOB}:${versionId}`;
-
-export interface RenderPayload {
-  version_id: string;
-}
-
-/** Schedules the render of a version; in the publish transaction, so it exists iff the version does. */
-export function enqueueRender(ctx: Ctx, versionId: string): Promise<Enqueued> {
-  return enqueueJob(ctx, {
-    type: RENDER_JOB,
-    key: renderKey(versionId),
-    payload: { version_id: versionId } satisfies RenderPayload,
-  });
-}
+// Scheduling lives in the store, so `appendVersion` needs nothing from jobs/.
+export { enqueueRender, RENDER_JOB, type RenderPayload, renderKey } from "../store/render-jobs.js";
 
 export interface RenderDeps {
   db: Db;
@@ -64,12 +52,7 @@ export async function renderVersion(
   stopIfAborted(signal);
   const ctx = readCtx(deps.db, deps.clock);
   if (await getRenditionRow(ctx, versionId)) return "exists";
-  // Not `getVersion`: store/versions.ts imports this module to schedule renders.
-  const v = await ctx.q
-    .selectFrom("versions")
-    .select(["id", "kind", "body_sha256"])
-    .where("id", "=", versionId)
-    .executeTakeFirst();
+  const v = await getVersion(ctx, versionId);
   // Purged with its page: nothing to render, and nothing to retry.
   if (!v) return "gone";
   stopIfAborted(signal);
@@ -88,6 +71,8 @@ export async function renderVersion(
     async (tx) => {
       await recordBlob(tx, md.sha256, md.size);
       await recordBlob(tx, dt.sha256, dt.size);
+      // Aborted while the transaction ran: throwing rolls it back, so nothing commits.
+      stopIfAborted(signal);
       return insertRendition(tx, {
         version_id: v.id,
         renderer: RENDERER,
