@@ -89,6 +89,21 @@ for (const engine of engines) {
 
       const bad = await fetch(`${s.contentAddress}/c/not-a-pass/index.html`);
       expect(bad.status).toBe(404);
+
+      // This hour's cleanup is scheduled and run (§4.5, §18.4).
+      const end = Date.now() + 10_000;
+      let job: { key: string; state: string } | undefined;
+      while (Date.now() < end) {
+        job = await s.db.kysely
+          .selectFrom("jobs")
+          .select(["key", "state"])
+          .where("type", "=", "cleanup")
+          .executeTakeFirst();
+        if (job?.state === "done") break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      expect(job?.key).toMatch(/^cleanup:\d{4}-\d\d-\d\dT\d\d$/);
+      expect(job?.state).toBe("done");
       if (engine.name === "sqlite")
         expect((await stat(join(dir, "awiki.sqlite"))).isFile()).toBe(true);
     });

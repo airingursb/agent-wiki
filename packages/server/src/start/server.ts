@@ -16,7 +16,7 @@ import { createContentApp } from "../content/app.js";
 import { type Db, openPostgres, openSqlite } from "../db/connect.js";
 import { migrate } from "../db/migrate.js";
 import { createApp } from "../index.js";
-import { JobWorker, jobHandlers } from "../jobs/index.js";
+import { CleanupScheduler, JobWorker, jobHandlers } from "../jobs/index.js";
 import { Embedder } from "../search/embedder.js";
 import { SearchIndexer } from "../search/indexer.js";
 import { Vectors } from "../search/vectors.js";
@@ -174,11 +174,9 @@ export async function startServer(
       );
     }
     const indexer = new SearchIndexer({ db, blobs, ...vectors }, (m) => console.error(m));
-    const jobs = new JobWorker({
-      db,
-      handlers: jobHandlers({ db, blobs }),
-      log: (m) => console.error(m),
-    });
+    const log = (m: string) => console.error(m);
+    const jobs = new JobWorker({ db, handlers: jobHandlers({ db, blobs, log }), log });
+    const cleanup = new CleanupScheduler({ db, log, onScheduled: () => jobs.wake() });
     const deps = { db, blobs, config, indexer, ...vectors };
     const appFetch = createApp(deps).fetch;
     const contentFetch = createContentApp(deps).fetch;
@@ -209,6 +207,7 @@ export async function startServer(
       : null;
     indexer.start();
     jobs.start();
+    cleanup.start();
     return {
       appAddress: addressOf(app),
       contentAddress: addressOf(content),
@@ -216,14 +215,16 @@ export async function startServer(
       db,
       bootstrapPassword,
       warnings,
-      close: () =>
-        shutDown({
+      close: () => {
+        cleanup.stop();
+        return shutDown({
           servers: opened.map((s) => () => new Promise<void>((r) => s.close(() => r()))),
           indexer,
           jobs,
           jobShutdownMs: start.jobShutdownMs,
           db,
-        }),
+        });
+      },
     };
   } catch (err) {
     await Promise.all(opened.map((s) => new Promise<void>((r) => s.close(() => r()))));

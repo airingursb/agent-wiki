@@ -1,3 +1,4 @@
+import type { AwikiError } from "@awiki/core";
 import { ApiClient, type Fetch } from "./client.js";
 import { type Config, loadConfig, resolveServer } from "./config.js";
 import { tokenFor } from "./credentials.js";
@@ -45,6 +46,21 @@ export interface Output {
   stdout: string;
   /** Defaults to 0. */
   code?: number;
+}
+
+/**
+ * A command that failed but still has a report for stdout (`server verify`).
+ * `run()` prints `stdout` as usual and renders `error` on stderr with its exit
+ * code, like any other thrown AwikiError (AGENTS.md hard rule 2).
+ */
+export class FailedWithReport extends Error {
+  constructor(
+    readonly error: AwikiError,
+    readonly stdout: string,
+  ) {
+    super(error.message);
+    this.name = "FailedWithReport";
+  }
 }
 
 export async function serverFor(

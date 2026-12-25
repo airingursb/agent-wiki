@@ -44,17 +44,49 @@ Precedence: flags > env > config file (`--config awiki.toml`) > defaults. The fi
 - Blobs are content-addressed and immutable, so incremental copies (`rsync`, `rclone`) are safe at any time.
 - Restore check: `awiki server verify` re-hashes a sample of blobs and checks every `versions.body_sha256` exists (v0.5).
 
+Usage (#151). Both commands read the same settings as `awiki server` (`--data`, `--database-url`, `--blobs`, `--config`, `AWIKI_*`, §18.2) and talk to the database and blob store directly.
+
+```sh
+# SQLite: online backup, safe while the server runs. Refuses to overwrite <out>.
+cd /srv && awiki server backup ./backups/awiki-2026-12-25.sqlite --data ./awiki-data
+# It does not copy blobs; it prints the command (absolute, quoted paths), e.g.:
+rsync -a '/srv/awiki-data/blobs/' '/srv/backups/awiki-2026-12-25-blobs/'
+```
+
+- Copy blobs **after** the database backup: a blob is written before the row that names it (I3, §6.6), so every blob the backup refers to is already on disk when the copy starts.
+- The copy is taken in one backup step, so writes to a busy server can't keep restarting it. It is written to a temporary file created `0600` (it holds password and token hashes and private pages), checked with `quick_check`, and hard-linked into place, so an existing `<out>` is never replaced (`invalid_argument`, `reason: "exists"`); file systems without hard links fall back to check-then-rename. The directory of `<out>` must exist (`invalid_argument`, `reason: "parent_missing"`). The printed copy commands single-quote every argument.
+- On Postgres, `awiki server backup` refuses (`invalid_argument`, `details.reason: "postgres"`) and points at `pg_dump`/PITR.
+
+```sh
+# Restore check: put the backup at <dir>/awiki.sqlite, point --blobs at the copy.
+awiki server verify --data ./restored --blobs disk:./backups/awiki-2026-12-25-blobs
+awiki server verify --database-url "$DATABASE_URL" --blobs "s3://bucket/blobs?endpoint=…" --sample 1000
+```
+
+- `verify` runs `PRAGMA quick_check` on a SQLite file, checks every distinct `versions.body_sha256` with the store's `has`, then reads back and re-hashes a random sample of the present blobs (`--sample <n>`, default 100; `0` only checks existence). Only version bodies are checked, not renditions, assets or avatars. It never writes and does not run migrations.
+- Each missing or corrupt blob (and each `quick_check` problem) is printed with the versions (page id, number, version id) that use it; stderr gets the error object `internal` ("verify found N missing and M corrupt blobs", `details: {}`) and the exit code is 1. A clean run exits 0. `--json` prints `{ ok, versions, blobs, rehashed, database, blob_store, quick_check, problems[] }` on stdout either way.
+- A database `verify` can't use falls in one of three kinds (#154):
+  - **Not an awiki database** — the file is not SQLite (`SQLITE_NOTADB`), or the SQLite file or Postgres schema has no `versions` table: `invalid_argument` (exit 2), `details: { field: "data", reason: "not_a_database" | "no_versions_table" }`. The `--data` / `--database-url` given is wrong; point it at the restored database.
+  - **Damaged** — it is an awiki SQLite file but `SQLITE_CORRUPT` or a failing `quick_check` stops the read (on Postgres, `XX001`/`XX002`): `internal` (exit 1, not retryable), the same kind as a missing blob; it is a verdict on the backup. (A failing `quick_check` that still lets the versions be read is reported in `quick_check` with the rest of the report.)
+  - **Can't be opened now** — no permission, locked or busy, I/O error, Postgres not reachable (`SQLITE_CANTOPEN`, `SQLITE_PERM`, `SQLITE_BUSY`/`LOCKED`, `EACCES`, connection errors, …): `unavailable` (exit 7, retryable), `details: { dependency: "sqlite" | "postgres" }`; nothing was verified. Errors not recognised as one of the first two kinds land here.
+- A blob bucket that can't be reached is also `unavailable` (`dependency: "s3"`); the bucket is listed first, so a wrong bucket name is `unavailable` rather than "every blob missing".
+
 ## 18.4 Retention and cleanup
 
 | Data | Kept |
 | --- | --- |
-| Versions, renditions, blobs | Forever (GC of unreferenced blobs is later) |
+| Versions, renditions, blobs | Forever, unless their page is purged: a purged page's versions and renditions are deleted with it. Blobs stay until GC of unreferenced blobs (later) |
 | Soft-deleted pages | 30 days, then purged (rows; blobs stay until GC) |
 | Idempotency keys | 7 days (D4) |
 | Passes | Not stored (stateless) |
-| Handoffs | Finished ones 90 days |
+| Handoffs | Finished ones 90 days; a purged page's handoffs are deleted with it |
 | Events | 90 days (webhook cursors must not fall behind; deliveries older than that are dropped and logged) |
-| Sessions | until expiry |
+| Sessions | until expiry (then deleted) |
+| Jobs | `done` 7 days, `failed` 30 days after their last update |
+
+The hourly `cleanup` job (§4.5, `packages/server/src/jobs/cleanup.ts`) applies this table. Each hour has its own job key (`cleanup:2026-12-25T10`, UTC), since a `done` key is never run again; every instance schedules the current hour and the unique key makes that harmless. It runs idempotency keys, handoffs, events, sessions and jobs first and soft-deleted pages last, each in short batches, one transaction per batch. An abort (timeout, lost lease, shutdown) is checked before each batch and again before it commits, so the batch in flight rolls back. A handoff's 90 days count from its last update when `done` or `failed`, and from `expires_at` when expired (whether or not it has been marked `expired`). Events are taken oldest first by `seq` (`created_at` has no index), so an event behind a newer one waits for it; dropped events are logged as soon as that step ends.
+
+Purging a page deletes the rows that name the page, its versions or its comments (versions, renditions, comments, reactions, handoffs, grants, subscriptions, folder items, aliases, search rows, links to it); blobs stay. Events about a purged page are not deleted with it; they keep their own 90 days. Pages are picked inside the batch's transaction, on Postgres with `FOR UPDATE SKIP LOCKED`, so a restore that is in flight wins and one that comes after waits for the purge. If a batch fails, its pages are retried one by one; a page that still fails is skipped for the rest of the run and logged with a count and an error code only (never its id or title), so one page that can't be deleted never blocks the others.
 
 ## 18.5 Migrations and upgrades
 
