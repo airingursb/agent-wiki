@@ -103,7 +103,7 @@ Stored as `pages.display` (JSON), changed with `awiki display` or the page menu,
 | --- | --- | --- |
 | Content at `/c/<pass>/…` | `Cache-Control: private, max-age=600, immutable` | Pass names one immutable version |
 | Assets | same | Content-addressed |
-| Renditions | Stored as blobs, keyed by `(version, renderer)` | Versions are immutable |
+| Renditions | Stored as blobs, one `renditions` row per version, tagged with the renderer that made it (`core@<version>+r<revision>`, D42). A row tagged with another renderer is not used: reads compute the rendition instead, until a backfill (§13.1, later) replaces the row; the backfill upserts it and keys its jobs by renderer | Versions are immutable |
 | `GET /api/v1/pages/:id` (live) | `no-store`; responses carry `version.number` | Live pointer moves |
 | `GET /api/v1/pages/:id?version=N` | `private, max-age=31536000, immutable` when the actor can read | Immutable |
 | Reader shell assets | hashed file names, `immutable` | Build-time hashes |
