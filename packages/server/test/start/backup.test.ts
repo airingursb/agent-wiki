@@ -86,6 +86,7 @@ describe("awiki server backup (§18.3)", () => {
       expect(report).toEqual({
         ok: true,
         versions: versions.length,
+        renditions: 0,
         blobs: 2,
         rehashed: 2,
         problems: [],

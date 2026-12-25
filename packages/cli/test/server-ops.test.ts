@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   appendVersion,
   createUser,
+  type Database,
   type Db,
   DiskBlobStore,
   insertPage,
@@ -12,6 +13,7 @@ import {
   openPostgres,
   openSqlite,
   recordBlob,
+  renderVersion,
   transaction,
 } from "@awiki/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -46,18 +48,30 @@ function ioFor(cwd: string, env: Record<string, string> = {}): Io & { logs: stri
   };
 }
 
-/** Two pages, published the way the server does: blob first, then the rows. */
-async function seed(db: Db, blobs: DiskBlobStore): Promise<string[]> {
+interface Seeded {
+  /** Body blobs, one per page. */
+  shas: string[];
+  /** The render job's rows, one per version. */
+  renditions: Database["renditions"][];
+}
+
+/**
+ * Two pages, published the way the server does (blob first, then the rows),
+ * each with the rendition the render job stores. HTML pages have no data, so
+ * the two renditions share one data blob: 5 blobs in all.
+ */
+async function seed(db: Db, blobs: DiskBlobStore): Promise<Seeded> {
   const { user, space } = await transaction(
     db,
     (ctx) => createUser(ctx, { handle: `u${randomBytes(3).toString("hex")}`, displayName: "U" }),
     clock,
   );
   const shas: string[] = [];
+  const renditions: Database["renditions"][] = [];
   for (const body of ["<p>first</p>", "<p>second</p>"]) {
     const ref = await blobs.put(new TextEncoder().encode(body));
     shas.push(ref.sha256);
-    await transaction(
+    const v = await transaction(
       db,
       async (ctx) => {
         await recordBlob(ctx, ref.sha256, ref.size);
@@ -69,7 +83,7 @@ async function seed(db: Db, blobs: DiskBlobStore): Promise<string[]> {
           ownerId: user.id,
           visibility: "private",
         });
-        await appendVersion(ctx, page, {
+        return appendVersion(ctx, page, {
           kind: "html",
           title: "T",
           bodySha256: ref.sha256,
@@ -82,8 +96,16 @@ async function seed(db: Db, blobs: DiskBlobStore): Promise<string[]> {
       },
       clock,
     );
+    await renderVersion({ db, blobs, clock }, v.id, new AbortController().signal);
+    renditions.push(
+      await db.kysely
+        .selectFrom("renditions")
+        .selectAll()
+        .where("version_id", "=", v.id)
+        .executeTakeFirstOrThrow(),
+    );
   }
-  return shas;
+  return { shas, renditions };
 }
 
 const blobPath = (root: string, sha: string) => join(root, sha.slice(0, 2), sha.slice(2, 4), sha);
@@ -100,6 +122,7 @@ for (const engine of engines) {
     let blobsDir: string;
     let env: Record<string, string>;
     let shas: string[];
+    let renditions: Database["renditions"][];
     const verify = (...extra: string[]) =>
       run(
         ["server", "verify", "--data", data, "--blobs", `disk:${blobsDir}`, ...extra],
@@ -121,7 +144,7 @@ for (const engine of engines) {
           : openSqlite(join(data, "awiki.sqlite"));
       try {
         await migrate(db);
-        shas = await seed(db, new DiskBlobStore(blobsDir));
+        ({ shas, renditions } = await seed(db, new DiskBlobStore(blobsDir)));
       } finally {
         await db.close();
       }
@@ -142,8 +165,9 @@ for (const engine of engines) {
       expect(JSON.parse(r.stdout)).toEqual({
         ok: true,
         versions: 2,
-        blobs: 2,
-        rehashed: 2,
+        renditions: 2,
+        blobs: 5,
+        rehashed: 5,
         problems: [],
         database: engine.name,
         blob_store: "disk",
@@ -151,7 +175,9 @@ for (const engine of engines) {
       });
       const human = await verify();
       expect(human.code).toBe(0);
-      expect(human.stdout).toMatch(/^ok: 2 versions, 2 blobs all present, 2 re-hashed/);
+      expect(human.stdout).toMatch(
+        /^ok: 2 versions, 2 renditions, 5 blobs all present, 5 re-hashed/,
+      );
     });
 
     it("exits 9 with verify_failed and lists a deleted blob", async () => {
@@ -183,6 +209,7 @@ for (const engine of engines) {
           {
             sha256: sha,
             problem: "missing",
+            kinds: ["body"],
             versions: [
               {
                 id: expect.stringMatching(/^v_/),
@@ -190,12 +217,15 @@ for (const engine of engines) {
                 number: 1,
               },
             ],
+            renditions: [],
           },
         ]);
         const human = await verify();
         expect(human.code).toBe(9);
-        expect(human.stdout).toContain(`missing ${sha}  pg_`);
-        expect(human.stdout).toMatch(/FAILED: 1 of 2 blobs missing or corrupt/);
+        expect(human.stdout).toMatch(
+          new RegExp(`missing body +${sha}  pg_\\S+ v1 \\(v_\\S+\\) body`),
+        );
+        expect(human.stdout).toMatch(/FAILED: 1 of 5 blobs missing or corrupt \(1 body\)/);
         expect(human.stderr).toMatch(
           /^error: verify found 1 missing and 0 corrupt blobs\.\n.*--json/,
         );
@@ -220,11 +250,81 @@ for (const engine of engines) {
           retryable: false,
           details: { missing_blobs: 0, corrupt_blobs: 1 },
         });
-        expect((await verify()).stdout).toContain(`corrupt ${sha}  pg_`);
+        expect((await verify()).stdout).toMatch(new RegExp(`corrupt body +${sha}  pg_`));
         // --sample 0 only checks existence, so it can't see the damage.
         expect((await verify("--sample", "0")).code).toBe(0);
       } finally {
         await writeFile(blobPath(blobsDir, sha), "<p>second</p>");
+      }
+    });
+
+    it("exits 9 and lists a deleted rendition blob as kind rendition (#169)", async () => {
+      const row = renditions[0] as Database["renditions"][number];
+      const sha = row.markdown_sha256;
+      const file = blobPath(blobsDir, sha);
+      const bytes = await readFile(file);
+      await rm(file);
+      try {
+        const r = await verify("--json");
+        expect(r.code).toBe(9);
+        expect(JSON.parse(r.stderr).error).toMatchObject({
+          code: "verify_failed",
+          message: "verify found 1 missing and 0 corrupt blobs.",
+          details: { missing_blobs: 1, corrupt_blobs: 0 },
+        });
+        expect(JSON.parse(r.stdout).problems).toEqual([
+          {
+            sha256: sha,
+            problem: "missing",
+            kinds: ["rendition"],
+            versions: [],
+            renditions: [
+              {
+                version_id: row.version_id,
+                page_id: expect.stringMatching(/^pg_/),
+                number: 1,
+                part: "markdown",
+              },
+            ],
+          },
+        ]);
+        const human = await verify();
+        expect(human.code).toBe(9);
+        expect(human.stdout).toMatch(
+          new RegExp(`missing rendition +${sha}  pg_\\S+ v1 \\(${row.version_id}\\) markdown`),
+        );
+        expect(human.stdout).toMatch(/FAILED: 1 of 5 blobs missing or corrupt \(1 rendition\)/);
+      } finally {
+        await writeFile(file, bytes);
+      }
+      expect((await verify()).code).toBe(0);
+    });
+
+    it("exits 9 and lists a corrupted rendition data blob with both renditions (#169)", async () => {
+      const sha = (renditions[0] as Database["renditions"][number]).data_sha256;
+      // HTML pages have no data: both renditions name the same blob.
+      expect(renditions[1]?.data_sha256).toBe(sha);
+      const file = blobPath(blobsDir, sha);
+      const bytes = await readFile(file);
+      await writeFile(file, "tampered");
+      try {
+        const r = await verify("--json");
+        expect(r.code).toBe(9);
+        expect(JSON.parse(r.stderr).error).toMatchObject({
+          code: "verify_failed",
+          message: "verify found 0 missing and 1 corrupt blob.",
+          details: { missing_blobs: 0, corrupt_blobs: 1 },
+        });
+        const [problem] = JSON.parse(r.stdout).problems;
+        expect(problem).toMatchObject({ sha256: sha, problem: "corrupt", kinds: ["rendition"] });
+        expect(problem.renditions.map((u: { version_id: string }) => u.version_id).sort()).toEqual(
+          renditions.map((x) => x.version_id).sort(),
+        );
+        expect(problem.renditions.map((u: { part: string }) => u.part)).toEqual(["data", "data"]);
+        expect((await verify()).stdout).toMatch(new RegExp(`corrupt rendition +${sha}  pg_`));
+        expect((await verify("--sample", "0")).code).toBe(0);
+      } finally {
+        await writeFile(file, bytes);
       }
     });
 
@@ -262,7 +362,12 @@ for (const engine of engines) {
           ioFor(dir, env),
         );
         expect(v.code).toBe(0);
-        expect(JSON.parse(v.stdout)).toMatchObject({ ok: true, versions: 2, blobs: 2 });
+        expect(JSON.parse(v.stdout)).toMatchObject({
+          ok: true,
+          versions: 2,
+          renditions: 2,
+          blobs: 5,
+        });
 
         const human = await run(
           ["server", "backup", join(dir, "backups", "awiki-2.sqlite"), "--data", data],
@@ -356,9 +461,12 @@ for (const engine of engines) {
 }
 
 describe("awiki server help", () => {
-  it("says verify only checks version bodies", async () => {
+  it("says verify checks bodies and renditions, and describes the kinds", async () => {
     const help = await run(["server", "--help"], ioFor(tmpdir()));
-    expect(help.stdout).toMatch(/Only version bodies are checked:\s+renditions, assets, avatars/);
+    expect(help.stdout).toMatch(/version body \(versions\.body_sha256\) or a rendition/);
+    expect(help.stdout).toMatch(/renditions\.markdown_sha256, data_sha256/);
+    expect(help.stdout).toMatch(/Avatars are\s+not checked/);
+    expect(help.stdout).toMatch(/kinds: \("body" \| "rendition"\)\[\]/);
   });
 });
 
