@@ -43,6 +43,27 @@ Precedence: flags > env > config file (`--config awiki.toml`) > defaults. The fi
 - Blobs are content-addressed and immutable, so incremental copies (`rsync`, `rclone`) are safe at any time.
 - Restore check: `awiki server verify` re-hashes a sample of blobs and checks every `versions.body_sha256` exists (v0.5).
 
+Usage (#151). Both commands read the same settings as `awiki server` (`--data`, `--database-url`, `--blobs`, `--config`, `AWIKI_*`, §18.2) and talk to the database and blob store directly.
+
+```sh
+# SQLite: online backup, safe while the server runs. Refuses to overwrite <out>.
+awiki server backup ./backups/awiki-2026-12-25.sqlite --data ./awiki-data
+# It does not copy blobs; it prints the command, e.g.:
+rsync -a ./awiki-data/blobs/ ./backups/awiki-2026-12-25-blobs/
+```
+
+- Copy blobs **after** the database backup: a blob is written before the row that names it (I3, §6.6), so every blob the backup refers to is already on disk when the copy starts.
+- On Postgres, `awiki server backup` refuses (`invalid_argument`, `details.reason: "postgres"`) and points at `pg_dump`/PITR.
+
+```sh
+# Restore check: put the backup at <dir>/awiki.sqlite, point --blobs at the copy.
+awiki server verify --data ./restored --blobs disk:./backups/awiki-2026-12-25-blobs
+awiki server verify --database-url "$DATABASE_URL" --blobs "s3://bucket/blobs?endpoint=…" --sample 1000
+```
+
+- `verify` checks every distinct `versions.body_sha256` with the store's `has`, then reads back and re-hashes a random sample of the present blobs (`--sample <n>`, default 100; `0` only checks existence). It never writes and does not run migrations.
+- Each missing or corrupt blob is printed with the versions (page id, number, version id) that use it, and the exit code is 1; a clean run exits 0. `--json` prints `{ ok, versions, blobs, rehashed, database, blob_store, problems[] }` on stdout either way. A database or bucket that can't be reached is `unavailable` (exit 7), not a verdict.
+
 ## 18.4 Retention and cleanup
 
 | Data | Kept |

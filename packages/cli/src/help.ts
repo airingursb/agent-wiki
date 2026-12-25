@@ -50,7 +50,8 @@ Commands:
   delete <page>      Move a page to the trash (--yes); restore <page> brings it back
   setup skills       Teach your coding agents to use awiki; setup hooks tells
                      them about threads handed to you when a session starts
-  server             Run the server (SQLite + disk by default, or Postgres)
+  server             Run the server (SQLite + disk by default, or Postgres);
+                     server backup / server verify for backups and restore checks
 
 More commands land milestone by milestone; see the README roadmap.
 
@@ -65,6 +66,8 @@ Environment: AWIKI_URL, AWIKI_TOKEN, AWIKI_AGENT_SESSION, XDG_CONFIG_HOME, XDG_S
 
 export const COMMAND_HELP: Record<string, string> = {
   server: `Usage: awiki server [--data <dir>] [--bootstrap-admin <handle>] [options]
+       awiki server backup <out.sqlite> [--data <dir>] [--config <file>]
+       awiki server verify [--sample <n>] [--data <dir>] [--database-url <url>] [--blobs <store>]
 
 Runs the server in this process until Ctrl-C (SIGINT) or SIGTERM. Applies
 pending migrations at startup. SQLite and blobs live in the data directory
@@ -89,9 +92,33 @@ then defaults (§18.2). --json prints one JSON line when listening (with
 app_url, bootstrap_admin { handle, password } and warnings) and one when
 stopped.
 
+backup: copies the SQLite database to <out.sqlite> with SQLite's online
+backup API, so it is consistent while the server is running. It refuses to
+overwrite an existing file. Blobs are not copied: it prints the rsync/rclone
+command for the blob store; run it after the backup (blobs never change, so
+the copy is safe at any time and can be incremental). With Postgres it
+refuses: use pg_dump or point-in-time recovery, and bucket versioning for S3.
+--json prints { source, out, bytes, blobs { store, location, copy[] } }.
+
+verify: the restore check. Every versions.body_sha256 must be in the blob
+store, and a random sample of blobs is read back and re-hashed. Works on
+SQLite and Postgres, disk and S3; it only reads. Each missing or corrupt blob
+is printed with the versions that use it, and the exit code is 1. To check a
+restored backup, put it at <dir>/awiki.sqlite and pass --data <dir> (and
+--blobs disk:<copy> if the blobs are elsewhere).
+
+  --sample <n>               Blobs to re-hash (default 100; 0 only checks
+                             that they exist)
+
+--json prints { ok, versions, blobs, rehashed, database, blob_store,
+problems: [{ sha256, problem: "missing" | "corrupt", versions: [{ id,
+page_id, number }] }] } on stdout, also when it fails.
+
 Examples:
   awiki server --data ./awiki-data --bootstrap-admin alice
   awiki server --database-url "$DATABASE_URL" --public-url https://wiki.example.com --content-url https://content.example.com
+  awiki server backup ./backups/awiki-2026-12-25.sqlite --data ./awiki-data
+  awiki server verify --data ./restored --blobs disk:./backups/awiki-2026-12-25-blobs --sample 500
 `,
   ...NOTIFICATIONS_HELP,
   ...READ_HELP,
