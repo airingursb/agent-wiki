@@ -103,9 +103,15 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
 
   /** `/p/pg_…#cm_…`, from a notification: shows that thread once the page has placed it. */
   const target = useRef<string | null>(null);
+  /**
+   * The threads the page has looked for. Not `highlightsRef`: right after the
+   * threads load, the page may still be answering an earlier, empty list, and
+   * a focus sent then is lost.
+   */
+  const lookedFor = useRef<ReadonlySet<string>>(new Set());
   const showTarget = useCallback(() => {
     const id = target.current;
-    if (id === null || highlightsRef.current.every((x) => x.id !== id)) return;
+    if (id === null || !lookedFor.current.has(id)) return;
     sendRef.current({ type: "focus", id });
     target.current = null;
   }, []);
@@ -128,8 +134,10 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
   const onBridge = useCallback(
     (msg: BridgeMessage) => {
       if (!enabled) return;
-      if (msg.type === "ready") pushHighlights();
-      else if (msg.type === "scroll") {
+      if (msg.type === "ready") {
+        lookedFor.current = new Set(); // a new document knows no threads yet
+        pushHighlights();
+      } else if (msg.type === "scroll") {
         scrollRef.current = msg.y;
         setScrollY(msg.y);
       } else if (msg.type === "selection") {
@@ -143,6 +151,7 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
           top: new Map(msg.found.map((f) => [f.id, f.top])),
           missing: new Set(msg.missing),
         });
+        lookedFor.current = new Set([...msg.found.map((f) => f.id), ...msg.missing]);
         showTarget();
       } else if (msg.type === "thread-click") {
         setOpen(true);
