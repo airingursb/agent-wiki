@@ -1,4 +1,4 @@
-import type { VersionsTable } from "../../src/db/schema.js";
+import type { RenditionsTable, VersionsTable } from "../../src/db/schema.js";
 import {
   appendVersion,
   type BlobStore,
@@ -8,6 +8,7 @@ import {
   recordBlob,
   transaction,
 } from "../../src/index.js";
+import { renderVersion } from "../../src/jobs/render.js";
 import type { TestClock } from "../store/harness.js";
 import { uniq } from "../store/harness.js";
 
@@ -86,4 +87,25 @@ export async function seedPages(
     versions.push(v2);
   }
   return { versions, shas };
+}
+
+/** Runs the render job for each version, as the worker does, and returns the rows it stored. */
+export async function seedRenditions(
+  db: Db,
+  clock: TestClock | { now(): number },
+  blobs: BlobStore,
+  versionIds: string[],
+): Promise<RenditionsTable[]> {
+  const rows: RenditionsTable[] = [];
+  for (const id of versionIds) {
+    await renderVersion({ db, blobs, clock }, id, new AbortController().signal);
+    rows.push(
+      await db.kysely
+        .selectFrom("renditions")
+        .selectAll()
+        .where("version_id", "=", id)
+        .executeTakeFirstOrThrow(),
+    );
+  }
+  return rows;
 }

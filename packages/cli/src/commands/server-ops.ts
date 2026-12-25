@@ -81,16 +81,27 @@ export async function serverVerify(ctx: Ctx, args: ParsedArgs): Promise<Output> 
   const dbProblems = (report.quick_check ?? []).filter((line) => line !== "ok");
   const lines = [
     ...dbProblems.map((line) => `quick_check ${line}`),
+    // e.g. "missing rendition 3f2a…  pg_x v2 (v_y) markdown"
     ...report.problems.map((p) => {
-      const uses = p.versions.map((v) => `${v.page_id} v${v.number} (${v.id})`).join(", ");
-      return `${p.problem.padEnd(7)} ${p.sha256}  ${uses}`;
+      const uses = [
+        ...p.versions.map((v) => `${v.page_id} v${v.number} (${v.id}) body`),
+        ...p.renditions.map((r) => `${r.page_id} v${r.number} (${r.version_id}) ${r.part}`),
+      ].join(", ");
+      const kinds = (p.kinds.join("+") || "unused").padEnd(14);
+      return `${p.problem.padEnd(7)} ${kinds} ${p.sha256}  ${uses}`;
     }),
   ];
   const missing = report.problems.filter((p) => p.problem === "missing").length;
   const corrupt = report.problems.length - missing;
+  const byKind = (["body", "rendition"] as const)
+    .map((k) => [k, report.problems.filter((p) => p.kinds.includes(k)).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([k, n]) => `${n} ${k}`)
+    .join(", ");
+  const counts = `${report.versions} versions, ${report.renditions} renditions`;
   const summary = report.ok
-    ? `ok: ${report.versions} versions, ${report.blobs} blobs all present, ${report.rehashed} re-hashed (${where}).`
-    : `FAILED: ${report.problems.length} of ${report.blobs} blobs missing or corrupt${dbProblems.length ? ", database failed quick_check" : ""} (${report.versions} versions, ${report.rehashed} re-hashed; ${where}).`;
+    ? `ok: ${counts}, ${report.blobs} blobs all present, ${report.rehashed} re-hashed (${where}).`
+    : `FAILED: ${report.problems.length} of ${report.blobs} blobs missing or corrupt${byKind ? ` (${byKind})` : ""}${dbProblems.length ? ", database failed quick_check" : ""} (${counts}, ${report.rehashed} re-hashed; ${where}).`;
   const out = emit(ctx, report, [...lines, summary].join("\n"));
   if (report.ok) return out;
   // The report stays on stdout; stderr gets the standard error object
@@ -102,8 +113,8 @@ export async function serverVerify(ctx: Ctx, args: ParsedArgs): Promise<Output> 
   throw new FailedWithReport(
     new AwikiError("verify_failed", `verify found ${found}.`, {
       hint: ctx.json
-        ? "The report on stdout lists every problem and the versions (page id, number, version id) that use each blob."
-        : "The lines above list every problem and the versions that use each blob; run again with --json for the full machine-readable report.",
+        ? "The report on stdout lists every problem, its kinds (body, rendition) and the versions and renditions (page id, number, version id) that use each blob."
+        : "The lines above list every problem, its kinds (body, rendition) and the versions and renditions that use each blob; run again with --json for the full machine-readable report.",
       details: {
         missing_blobs: missing,
         corrupt_blobs: corrupt,
