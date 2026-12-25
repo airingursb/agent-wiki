@@ -16,7 +16,7 @@ import { createContentApp } from "../content/app.js";
 import { type Db, openPostgres, openSqlite } from "../db/connect.js";
 import { migrate } from "../db/migrate.js";
 import { createApp } from "../index.js";
-import { JOB_HANDLERS, JobWorker } from "../jobs/index.js";
+import { JobWorker, jobHandlers } from "../jobs/index.js";
 import { Embedder } from "../search/embedder.js";
 import { SearchIndexer } from "../search/indexer.js";
 import { Vectors } from "../search/vectors.js";
@@ -174,7 +174,11 @@ export async function startServer(
       );
     }
     const indexer = new SearchIndexer({ db, blobs, ...vectors }, (m) => console.error(m));
-    const jobs = new JobWorker({ db, handlers: JOB_HANDLERS, log: (m) => console.error(m) });
+    const jobs = new JobWorker({
+      db,
+      handlers: jobHandlers({ db, blobs }),
+      log: (m) => console.error(m),
+    });
     const deps = { db, blobs, config, indexer, ...vectors };
     const appFetch = createApp(deps).fetch;
     const contentFetch = createContentApp(deps).fetch;

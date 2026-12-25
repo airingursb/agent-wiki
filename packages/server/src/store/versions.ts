@@ -1,5 +1,6 @@
 import { AwikiError, newId } from "@awiki/core";
 import type { PagesTable, VersionsTable } from "../db/schema.js";
+import { enqueueRender } from "../jobs/render.js";
 import { type Ctx, isUniqueViolation, json } from "./context.js";
 
 /** Who and where a write came from (AGENTS.md › Provenance). Stored as JSON. */
@@ -60,6 +61,7 @@ export interface NewVersion {
  * - Not forced: `baseVersionId` must equal the live version (null for a page
  *   with no versions), else `409 conflict` `stale_base` with the live id.
  * - Forced: the base is recorded as given; the write wins.
+ * - Schedules the version's render job (`render:v_…`, D42).
  * - The pointer update is conditional on the live number we read, so a
  *   concurrent writer that slipped in between makes this one fail with
  *   `stale_base` instead of silently overwriting.
@@ -117,6 +119,8 @@ export async function appendVersion(
     .where("live_number", "=", page.live_number)
     .executeTakeFirst();
   if (Number(moved.numUpdatedRows) !== 1) throw raced();
+  // Same transaction: the render job exists exactly when the version does (§4.5, D42).
+  await enqueueRender(ctx, row.id);
   return row;
 }
 
