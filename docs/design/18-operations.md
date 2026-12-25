@@ -75,13 +75,18 @@ awiki server verify --database-url "$DATABASE_URL" --blobs "s3://bucket/blobs?en
 
 | Data | Kept |
 | --- | --- |
-| Versions, renditions, blobs | Forever (GC of unreferenced blobs is later) |
+| Versions, renditions, blobs | Forever, unless their page is purged: a purged page's versions and renditions are deleted with it. Blobs stay until GC of unreferenced blobs (later) |
 | Soft-deleted pages | 30 days, then purged (rows; blobs stay until GC) |
 | Idempotency keys | 7 days (D4) |
 | Passes | Not stored (stateless) |
-| Handoffs | Finished ones 90 days |
+| Handoffs | Finished ones 90 days; a purged page's handoffs are deleted with it |
 | Events | 90 days (webhook cursors must not fall behind; deliveries older than that are dropped and logged) |
-| Sessions | until expiry |
+| Sessions | until expiry (then deleted) |
+| Jobs | `done` 7 days, `failed` 30 days after their last update |
+
+The hourly `cleanup` job (§4.5, `packages/server/src/jobs/cleanup.ts`) applies this table. Each hour has its own job key (`cleanup:2026-12-25T10`, UTC), since a `done` key is never run again; every instance schedules the current hour and the unique key makes that harmless. It runs idempotency keys, handoffs, events, sessions and jobs first and soft-deleted pages last, each in short batches, one transaction per batch. An abort (timeout, lost lease, shutdown) is checked before each batch and again before it commits, so the batch in flight rolls back. A handoff's 90 days count from its last update when `done` or `failed`, and from `expires_at` when expired (whether or not it has been marked `expired`). Events are taken oldest first by `seq` (`created_at` has no index), so an event behind a newer one waits for it; dropped events are logged as soon as that step ends.
+
+Purging a page deletes the rows that name the page, its versions or its comments (versions, renditions, comments, reactions, handoffs, grants, subscriptions, folder items, aliases, search rows, links to it); blobs stay. Events about a purged page are not deleted with it; they keep their own 90 days. Pages are picked inside the batch's transaction, on Postgres with `FOR UPDATE SKIP LOCKED`, so a restore that is in flight wins and one that comes after waits for the purge. If a batch fails, its pages are retried one by one; a page that still fails is skipped for the rest of the run and logged with a count and an error code only (never its id or title), so one page that can't be deleted never blocks the others.
 
 ## 18.5 Migrations and upgrades
 
