@@ -36,7 +36,7 @@ Prefixed, opaque, URL-safe; 12 characters of lower-case Crockford base32 after t
 | `cm_` | comment | `fd_` | folder |
 | `ho_` | handoff | `tk_` | API token |
 | `usr_` | user *(proposed, D1)* | `ses_` | browser session *(proposed)* |
-| `sl_` | share link *(proposed)* | `ar_` | access request *(proposed)* |
+| `sl_` | share link | `ar_` | access request |
 | `ev_` | event *(proposed)* | `wh_` | webhook *(proposed)* |
 | `job_` | job *(proposed)* | `req_` | request id *(proposed)* |
 

@@ -181,6 +181,27 @@ describe("untrusted text in agent-facing output (§16.4)", () => {
       )
       .toEqual([]);
 
+    // Requests for access to Alice's page, and links someone else made on a page she manages.
+    await writeFile(alice.file("p.html"), "<h1>Private</h1>");
+    const wanted = (await alice.j("publish", "p.html")).page.id as string;
+    await mallory.j("access", "request", wanted, "--message", evil("message"));
+    await mallory.j("space", "members", "shared", "--add", "alice", "--role", "admin");
+    await writeFile(mallory.file("s.html"), "<h1>Shared</h1>");
+    const teamPage = (await mallory.j("publish", "s.html", "--space", "shared")).page.id as string;
+    await mallory.j("share-link", teamPage, "--note", evil("link note"));
+    expect
+      .soft(
+        await sweep(alice.r, [
+          ["access", "pending"],
+          ["share-link", "ls", teamPage],
+        ]),
+      )
+      .toEqual([]);
+    const request = (await alice.j("access", "pending")).items[0].id as string;
+    const decided = await alice.r("access", "decide", request, "--approve", "--json");
+    expect(decided.stdout).toContain(EVIL);
+    expect.soft(leaks(JSON.parse(decided.stdout)), "access decide").toEqual([]);
+
     const granted = await alice.r("grant", page, "bob", "--scope", "edit", "--json");
     expect(granted.stdout).toContain(EVIL);
     expect.soft(leaks(JSON.parse(granted.stdout)), "grant").toEqual([]);
