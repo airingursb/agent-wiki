@@ -1,12 +1,22 @@
-import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isAwikiError } from "@awiki/core";
+import BetterSqlite3 from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { DiskBlobStore } from "../../src/blobs/disk.js";
 import { openSqlite } from "../../src/db/connect.js";
 import { migrate } from "../../src/db/migrate.js";
-import { backupSqlite, sqlitePath } from "../../src/start/backup.js";
+import {
+  backupSqlite,
+  blobCopyCommands,
+  placeWithoutOverwrite,
+  removeWithSidecars,
+  shellQuote,
+  sqlitePath,
+} from "../../src/start/backup.js";
 import { loadStartConfig } from "../../src/start/config.js";
 import { verifyServer } from "../../src/start/verify.js";
 import { TestClock } from "../store/harness.js";
@@ -55,12 +65,14 @@ describe("awiki server backup (§18.3)", () => {
         store: "disk",
         location: start.blobsDir,
         copy: [
-          `rsync -a ${start.blobsDir}/ ${join(out, "..", "awiki-2026-12-25-blobs")}/`,
-          `rclone copy ${start.blobsDir} ${join(out, "..", "awiki-2026-12-25-blobs")}`,
+          `rsync -a '${start.blobsDir}/' '${join(out, "..", "awiki-2026-12-25-blobs")}/'`,
+          `rclone copy '${start.blobsDir}' '${join(out, "..", "awiki-2026-12-25-blobs")}'`,
         ],
       });
       // No temporary file is left next to it.
       expect(await readdir(join(out, ".."))).toEqual(["awiki-2026-12-25.sqlite"]);
+      // It holds password and token hashes and private pages: owner-only.
+      expect((await stat(out)).mode & 0o777).toBe(0o600);
 
       // Writes after the backup are not in it.
       await seedPages(live, clock, blobs, ["<p>later</p>"]);
@@ -79,6 +91,7 @@ describe("awiki server backup (§18.3)", () => {
         problems: [],
         database: "sqlite",
         blob_store: "disk",
+        quick_check: ["ok"],
       });
     } finally {
       await live.close();
@@ -125,8 +138,124 @@ describe("awiki server backup (§18.3)", () => {
     expect((await backupSqlite(start, out)).blobs).toEqual({
       store: "s3",
       location: "s3://bucket/pre",
-      copy: [`rclone copy <remote>:bucket/pre ${join(out, "..", "b-blobs")}`],
+      copy: [`rclone copy '<remote>:bucket/pre' '${join(out, "..", "b-blobs")}'`],
     });
+  });
+
+  it("refuses an output directory that doesn't exist, and doesn't create it", async () => {
+    const data = await tempDir();
+    const start = configFor({ data });
+    const db = openSqlite(sqlitePath(start));
+    await migrate(db);
+    await db.close();
+    const parent = join(await tempDir(), "not", "there");
+    const err = await rejection(backupSqlite(start, join(parent, "b.sqlite")));
+    expect(err.code).toBe("invalid_argument");
+    expect(err.details).toEqual({ field: "out", reason: "parent_missing" });
+    expect(existsSync(parent)).toBe(false);
+  });
+
+  it("finishes while the server keeps writing (one-step copy)", async () => {
+    const data = await tempDir();
+    const start = configFor({ data });
+    const live = openSqlite(sqlitePath(start));
+    await migrate(live);
+    await live.close();
+    // A second, raw connection that writes on every turn of the event loop. With
+    // better-sqlite3's default 100 pages per step, each write restarts the copy
+    // and the backup never finishes; it must finish in one step.
+    const writer = new BetterSqlite3(sqlitePath(start));
+    writer.pragma("journal_mode = WAL");
+    writer.exec("CREATE TABLE churn (x BLOB)");
+    const insert = writer.prepare("INSERT INTO churn VALUES (randomblob(4000))");
+    writer.transaction(() => {
+      for (let i = 0; i < 1500; i++) insert.run();
+    })();
+    let writing = true;
+    let writes = 0;
+    const tick = () => {
+      if (!writing) return;
+      insert.run();
+      writes += 1;
+      setImmediate(tick);
+    };
+    tick();
+    try {
+      const out = join(await tempDir(), "busy.sqlite");
+      const result = await backupSqlite(start, out);
+      expect(result.bytes).toBeGreaterThan(1500 * 4000);
+    } finally {
+      writing = false;
+      writer.close();
+    }
+    expect(writes).toBeGreaterThan(0);
+  }, 15_000);
+
+  it("never replaces a file that appears at the last moment; the temporary file is removed", async () => {
+    const dir = await tempDir();
+    const partial = join(dir, ".x.partial");
+    const out = join(dir, "x.sqlite");
+    await writeFile(partial, "new");
+    await writeFile(out, "someone else's");
+    const err = await rejection(placeWithoutOverwrite(partial, out));
+    expect(err.details).toEqual({ field: "out", reason: "exists" });
+    expect(await readFile(out, "utf8")).toBe("someone else's");
+    // backupSqlite removes the partial and its sidecars when placing fails.
+    await writeFile(`${partial}-journal`, "j");
+    await writeFile(`${partial}-wal`, "w");
+    await removeWithSidecars(partial);
+    expect((await readdir(dir)).sort()).toEqual(["x.sqlite"]);
+  });
+
+  it("leaves no temporary files when the copy fails", async () => {
+    const data = await tempDir();
+    const start = configFor({ data });
+    await writeFile(sqlitePath(start), "this is not a database ".repeat(200));
+    const outDir = await tempDir();
+    await expect(backupSqlite(start, join(outDir, "b.sqlite"))).rejects.toThrow();
+    expect(await readdir(outDir)).toEqual([]);
+  });
+});
+
+describe("blobCopyCommands quoting", () => {
+  const nasty = "/tmp/it's a dir; $(touch pwned) `id`";
+  it("single-quotes every argument, so a pasted command sees each path as one word", () => {
+    const out = join(nasty, "back up.sqlite");
+    const disk = blobCopyCommands({ blobsDir: join(nasty, "blobs"), s3: null }, out);
+    const s3 = blobCopyCommands(
+      {
+        blobsDir: "",
+        s3: {
+          bucket: "b",
+          prefix: "p q'r",
+          endpoint: "https://s3.example",
+          region: "auto",
+          credentials: { accessKeyId: "k", secretAccessKey: "s" },
+        },
+      },
+      out,
+    );
+    const dest = join(nasty, "back up-blobs");
+    // Swap the program for one that prints its arguments, and let a real
+    // shell split the line.
+    const argv = (cmd: string, program: string) =>
+      execFileSync("sh", ["-c", cmd.replace(program, "printf '%s\\n'")], {
+        encoding: "utf8",
+      }).split("\n");
+    expect(argv(disk.copy[0] as string, "rsync")).toEqual([
+      "-a",
+      `${join(nasty, "blobs")}/`,
+      `${dest}/`,
+      "",
+    ]);
+    expect(argv(disk.copy[1] as string, "rclone")).toEqual([
+      "copy",
+      join(nasty, "blobs"),
+      dest,
+      "",
+    ]);
+    expect(argv(s3.copy[0] as string, "rclone")).toEqual(["copy", "<remote>:b/p q'r", dest, ""]);
+    expect(shellQuote("a'b")).toBe(`'a'\\''b'`);
   });
 });
 

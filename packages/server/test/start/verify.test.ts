@@ -1,6 +1,7 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { KyselyPlugin } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DiskBlobStore } from "../../src/blobs/disk.js";
 import type { BlobStore } from "../../src/blobs/store.js";
@@ -113,6 +114,61 @@ for (const engine of ENGINES) {
       });
     });
   }
+}
+
+for (const engine of ENGINES) {
+  describe(`verifyStore on ${engine.name}: the versions of bad blobs`, () => {
+    const t = useDb(engine);
+    it("are looked up a batch of hashes per query, not one query per blob", async () => {
+      const root = await mkdtemp(join(tmpdir(), "awiki-verify-"));
+      try {
+        const store = new DiskBlobStore(root);
+        const { shas, versions } = await seedPages(
+          t.db(),
+          t.clock,
+          store,
+          ["x1", "x2", "x3", "x4", "x5"],
+          true,
+        );
+        await rm(root, { recursive: true, force: true });
+        await mkdir(root);
+        // Count the queries that read versions.
+        const seen: string[] = [];
+        const counting: KyselyPlugin = {
+          transformQuery: (args) => {
+            if (args.node.kind === "SelectQueryNode") seen.push(args.node.kind);
+            return args.node;
+          },
+          transformResult: async (args) => args.result,
+        };
+        const db = { ...t.db(), kysely: t.db().kysely.withPlugin(counting) };
+
+        const r = await verifyStore(db, store, { sample: 0 });
+        expect(r.problems).toHaveLength(5);
+        // count + one page of hashes + the empty page + one uses batch.
+        expect(seen).toHaveLength(4);
+        const byVersion = (sha: string) =>
+          versions
+            .filter((v) => v.body_sha256 === sha)
+            .map((v) => ({ id: v.id, page_id: v.page_id, number: v.number }))
+            .sort((a, b) => a.page_id.localeCompare(b.page_id) || a.number - b.number);
+        expect(r.problems).toEqual(
+          [...shas]
+            .sort()
+            .map((sha) => ({ sha256: sha, problem: "missing", versions: byVersion(sha) })),
+        );
+
+        // Batches of 2: three uses queries for five problems, same answer.
+        seen.length = 0;
+        const paged = await verifyStore(db, store, { sample: 0, pageSize: 2 });
+        expect(paged.problems).toEqual(r.problems);
+        // count + 3 full/partial pages + the empty page + 3 uses batches.
+        expect(seen).toHaveLength(8);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+  });
 }
 
 describe("verifyStore sampling", () => {

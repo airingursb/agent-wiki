@@ -7,11 +7,8 @@ import { resolve } from "node:path";
 import { AwikiError, isAwikiError } from "@awiki/core";
 import { type ParsedArgs, stringFlag } from "../args.js";
 import type { Ctx, Output } from "../context.js";
-import { emit } from "../context.js";
+import { emit, FailedWithReport } from "../context.js";
 import { loadServer, loadSettings } from "./server-config.js";
-
-/** Exit code when verify finds missing or corrupt blobs (the report is on stdout). */
-export const EXIT_VERIFY_FAILED = 1;
 
 function noMoreArgs(args: ParsedArgs, from: number, usage: string): void {
   const extra = args.positionals[from];
@@ -81,13 +78,34 @@ export async function serverVerify(ctx: Ctx, args: ParsedArgs): Promise<Output> 
     });
   }
   const where = `${report.database}, ${report.blob_store} blobs`;
-  const lines = report.problems.map((p) => {
-    const uses = p.versions.map((v) => `${v.page_id} v${v.number} (${v.id})`).join(", ");
-    return `${p.problem.padEnd(7)} ${p.sha256}  ${uses}`;
-  });
+  const dbProblems = (report.quick_check ?? []).filter((line) => line !== "ok");
+  const lines = [
+    ...dbProblems.map((line) => `quick_check ${line}`),
+    ...report.problems.map((p) => {
+      const uses = p.versions.map((v) => `${v.page_id} v${v.number} (${v.id})`).join(", ");
+      return `${p.problem.padEnd(7)} ${p.sha256}  ${uses}`;
+    }),
+  ];
+  const missing = report.problems.filter((p) => p.problem === "missing").length;
+  const corrupt = report.problems.length - missing;
   const summary = report.ok
     ? `ok: ${report.versions} versions, ${report.blobs} blobs all present, ${report.rehashed} re-hashed (${where}).`
-    : `FAILED: ${report.problems.length} of ${report.blobs} blobs missing or corrupt (${report.versions} versions, ${report.rehashed} re-hashed; ${where}).`;
+    : `FAILED: ${report.problems.length} of ${report.blobs} blobs missing or corrupt${dbProblems.length ? ", database failed quick_check" : ""} (${report.versions} versions, ${report.rehashed} re-hashed; ${where}).`;
   const out = emit(ctx, report, [...lines, summary].join("\n"));
-  return report.ok ? out : { ...out, code: EXIT_VERIFY_FAILED };
+  if (report.ok) return out;
+  // The report stays on stdout; stderr gets the standard error object
+  // (AGENTS.md hard rule 2). `internal` is the existing code for exit 1.
+  const found = [
+    `${missing} missing and ${corrupt} corrupt blob${corrupt === 1 ? "" : "s"}`,
+    ...(dbProblems.length ? [`${dbProblems.length} quick_check problem(s) in the database`] : []),
+  ].join(", and ");
+  throw new FailedWithReport(
+    new AwikiError("internal", `verify found ${found}.`, {
+      hint: ctx.json
+        ? "The report on stdout lists every problem and the versions (page id, number, version id) that use each blob."
+        : "The lines above list every problem and the versions that use each blob; run again with --json for the full machine-readable report.",
+      details: {},
+    }),
+    out.stdout,
+  );
 }

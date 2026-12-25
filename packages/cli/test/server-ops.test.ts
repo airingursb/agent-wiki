@@ -147,6 +147,7 @@ for (const engine of engines) {
         problems: [],
         database: engine.name,
         blob_store: "disk",
+        quick_check: engine.name === "sqlite" ? ["ok"] : null,
       });
       const human = await verify();
       expect(human.code).toBe(0);
@@ -159,6 +160,18 @@ for (const engine of engines) {
       try {
         const r = await verify("--json");
         expect(r.code).toBe(1);
+        // Hard rule 2: the standard error object on stderr, the report on stdout.
+        expect(JSON.parse(r.stderr)).toEqual({
+          error: {
+            code: "internal",
+            message: "verify found 1 missing and 0 corrupt blobs.",
+            hint: expect.stringMatching(/report on stdout/),
+            next: [],
+            request_id: null,
+            details: {},
+            retryable: false,
+          },
+        });
         const report = JSON.parse(r.stdout);
         expect(report.ok).toBe(false);
         expect(report.problems).toEqual([
@@ -178,6 +191,9 @@ for (const engine of engines) {
         expect(human.code).toBe(1);
         expect(human.stdout).toContain(`missing ${sha}  pg_`);
         expect(human.stdout).toMatch(/FAILED: 1 of 2 blobs missing or corrupt/);
+        expect(human.stderr).toMatch(
+          /^error: verify found 1 missing and 0 corrupt blobs\.\n.*--json/,
+        );
       } finally {
         await writeFile(blobPath(blobsDir, sha), "<p>first</p>");
       }
@@ -193,6 +209,11 @@ for (const engine of engines) {
         expect(JSON.parse(r.stdout).problems.map((p: { problem: string }) => p.problem)).toEqual([
           "corrupt",
         ]);
+        expect(JSON.parse(r.stderr).error).toMatchObject({
+          code: "internal",
+          message: "verify found 0 missing and 1 corrupt blob.",
+          details: {},
+        });
         expect((await verify()).stdout).toContain(`corrupt ${sha}  pg_`);
         // --sample 0 only checks existence, so it can't see the damage.
         expect((await verify("--sample", "0")).code).toBe(0);
@@ -220,7 +241,7 @@ for (const engine of engines) {
         const result = JSON.parse(r.stdout);
         expect(result).toMatchObject({ out, blobs: { store: "disk", location: blobsDir } });
         expect(result.blobs.copy[0]).toBe(
-          `rsync -a ${blobsDir}/ ${join(dir, "backups", "awiki-1-blobs")}/`,
+          `rsync -a '${blobsDir}/' '${join(dir, "backups", "awiki-1-blobs")}/'`,
         );
 
         const again = await run(["server", "backup", out, "--data", data], ioFor(dir, env));
@@ -243,7 +264,35 @@ for (const engine of engines) {
         );
         expect(human.code).toBe(0);
         expect(human.stdout).toContain("Blobs are not in the backup");
-        expect(human.stdout).toContain(`rsync -a ${blobsDir}/`);
+        expect(human.stdout).toContain(`rsync -a '${blobsDir}/'`);
+
+        const noDir = await run(
+          ["server", "backup", join(dir, "missing-dir", "b.sqlite"), "--data", data, "--json"],
+          ioFor(dir, env),
+        );
+        expect(noDir.code).toBe(2);
+        expect(JSON.parse(noDir.stderr).error).toMatchObject({
+          code: "invalid_argument",
+          details: { field: "out", reason: "parent_missing" },
+        });
+      });
+
+      it("calls a restored file that isn't a database internal (exit 1), not unavailable", async () => {
+        const restored = join(dir, "garbage");
+        await mkdir(restored);
+        await writeFile(join(restored, "awiki.sqlite"), "not sqlite at all ".repeat(300));
+        const r = await run(
+          ["server", "verify", "--data", restored, "--blobs", `disk:${blobsDir}`, "--json"],
+          ioFor(dir, env),
+        );
+        expect(r.code).toBe(1);
+        expect(r.stdout).toBe("");
+        expect(JSON.parse(r.stderr).error).toMatchObject({
+          code: "internal",
+          retryable: false,
+          details: {},
+          message: expect.stringMatching(/not a usable awiki database/),
+        });
       });
 
       it("needs a file name, and an existing database", async () => {
@@ -277,6 +326,13 @@ for (const engine of engines) {
     }
   });
 }
+
+describe("awiki server help", () => {
+  it("says verify only checks version bodies", async () => {
+    const help = await run(["server", "--help"], ioFor(tmpdir()));
+    expect(help.stdout).toMatch(/Only version bodies are checked:\s+renditions, assets, avatars/);
+  });
+});
 
 describe("awiki server argument checks", () => {
   it("rejects unknown subcommands and --sample outside verify", async () => {

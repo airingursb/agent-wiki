@@ -10,7 +10,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { rename, rm, stat } from "node:fs/promises";
+import { chmod, link, open, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { AwikiError } from "@awiki/core";
 import BetterSqlite3 from "better-sqlite3";
@@ -31,6 +31,14 @@ export interface BackupResult {
   blobs: { store: "disk" | "s3"; location: string; copy: string[] };
 }
 
+/**
+ * Quotes one argument for a POSIX shell. The printed commands are meant to be
+ * pasted, so a path with a space, `;` or `$(…)` must stay one literal word.
+ */
+export function shellQuote(arg: string): string {
+  return `'${arg.replaceAll("'", "'\\''")}'`;
+}
+
 /** Commands that copy the blob store next to a backup; safe to run at any time (§18.3). */
 export function blobCopyCommands(
   start: Pick<StartConfig, "blobsDir" | "s3">,
@@ -40,17 +48,54 @@ export function blobCopyCommands(
   if (start.s3) {
     const prefix = start.s3.prefix ? `/${start.s3.prefix}` : "";
     const location = `s3://${start.s3.bucket}${prefix}`;
-    return {
-      store: "s3",
-      location,
-      copy: [`rclone copy <remote>:${start.s3.bucket}${prefix} ${dest}`],
-    };
+    const remote = shellQuote(`<remote>:${start.s3.bucket}${prefix}`);
+    return { store: "s3", location, copy: [`rclone copy ${remote} ${shellQuote(dest)}`] };
   }
   return {
     store: "disk",
     location: start.blobsDir,
-    copy: [`rsync -a ${start.blobsDir}/ ${dest}/`, `rclone copy ${start.blobsDir} ${dest}`],
+    copy: [
+      `rsync -a ${shellQuote(`${start.blobsDir}/`)} ${shellQuote(`${dest}/`)}`,
+      `rclone copy ${shellQuote(start.blobsDir)} ${shellQuote(dest)}`,
+    ],
   };
+}
+
+function alreadyExists(out: string): AwikiError {
+  return new AwikiError("invalid_argument", `${out} already exists.`, {
+    hint: "Choose a new file name; a backup never overwrites a file.",
+    details: { field: "out", reason: "exists" },
+  });
+}
+
+/** Removes a temporary database and the journal files SQLite may have left next to it. Exported for tests. */
+export async function removeWithSidecars(file: string): Promise<void> {
+  await Promise.all(
+    ["", "-journal", "-wal", "-shm"].map((suffix) => rm(`${file}${suffix}`, { force: true })),
+  );
+}
+
+/** Errors meaning "this file system has no hard links", where we fall back to rename. */
+const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
+
+/**
+ * Moves the finished copy to `out` without ever replacing a file there. A hard
+ * link fails with EEXIST atomically, so nothing can appear between the check
+ * and the move. File systems without hard links fall back to check-then-rename.
+ * Exported for tests.
+ */
+export async function placeWithoutOverwrite(partial: string, out: string): Promise<void> {
+  try {
+    await link(partial, out);
+    await rm(partial, { force: true });
+    return;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? "";
+    if (code === "EEXIST") throw alreadyExists(out);
+    if (!NO_HARD_LINKS.has(code)) throw err;
+  }
+  if (existsSync(out)) throw alreadyExists(out);
+  await rename(partial, out);
 }
 
 export async function backupSqlite(start: StartConfig, out: string): Promise<BackupResult> {
@@ -68,26 +113,35 @@ export async function backupSqlite(start: StartConfig, out: string): Promise<Bac
       details: { field: "data", reason: "missing" },
     });
   }
-  if (existsSync(out)) {
-    throw new AwikiError("invalid_argument", `${out} already exists.`, {
-      hint: "Choose a new file name; a backup never overwrites a file.",
-      details: { field: "out", reason: "exists" },
+  if (existsSync(out)) throw alreadyExists(out);
+  const parent = dirname(out);
+  const dir = await stat(parent).catch(() => null);
+  if (!dir?.isDirectory()) {
+    throw new AwikiError("invalid_argument", `The directory ${parent} does not exist.`, {
+      hint: "Create it first (mkdir -p) or choose a path in an existing directory; backup does not create directories.",
+      details: { field: "out", reason: "parent_missing" },
     });
   }
-  // Written under a temporary name and renamed when complete and checked, so
-  // `out` is never a half-written database.
-  const partial = join(dirname(out), `.${basename(out)}.${randomBytes(4).toString("hex")}.partial`);
-  const db = new BetterSqlite3(source, { fileMustExist: true });
+  // Written under a temporary name and moved into place when complete and
+  // checked, so `out` is never a half-written database.
+  const partial = join(parent, `.${basename(out)}.${randomBytes(4).toString("hex")}.partial`);
   try {
-    db.pragma("busy_timeout = 5000");
-    await db.backup(partial);
-  } catch (err) {
-    await rm(partial, { force: true });
-    throw err;
-  } finally {
-    db.close();
-  }
-  try {
+    // The copy holds password and token hashes and private pages: create it
+    // owner-only before any byte is written (chmod again below, in case
+    // anything widened the mode on the way).
+    await (await open(partial, "wx", 0o600)).close();
+    const db = new BetterSqlite3(source, { fileMustExist: true });
+    try {
+      db.pragma("busy_timeout = 5000");
+      // By default better-sqlite3 copies 100 pages per step and yields between
+      // steps; a write to the source in between makes SQLite restart the copy,
+      // so a busy server could keep it from ever finishing. Asking for all
+      // pages in one step (the maximum the progress callback may return) holds
+      // a read lock for the whole copy, which always completes.
+      await db.backup(partial, { progress: () => 0x7fffffff });
+    } finally {
+      db.close();
+    }
     const copy = new BetterSqlite3(partial, { fileMustExist: true });
     try {
       const check = copy.pragma("quick_check", { simple: true });
@@ -95,14 +149,10 @@ export async function backupSqlite(start: StartConfig, out: string): Promise<Bac
     } finally {
       copy.close();
     }
-    if (existsSync(out)) {
-      throw new AwikiError("invalid_argument", `${out} appeared while the backup ran.`, {
-        details: { field: "out", reason: "exists" },
-      });
-    }
-    await rename(partial, out);
+    await chmod(partial, 0o600);
+    await placeWithoutOverwrite(partial, out);
   } catch (err) {
-    await rm(partial, { force: true });
+    await removeWithSidecars(partial);
     throw err;
   }
   return {
