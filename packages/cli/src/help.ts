@@ -108,18 +108,20 @@ versioning for S3.
 --json prints { source, out, bytes, blobs { store, location, copy[] } }.
 
 verify: the restore check. On SQLite it first runs PRAGMA quick_check. Then
-every versions.body_sha256 must be in the blob store, and a random sample of
-those blobs is read back and re-hashed. Only version bodies are checked:
-renditions, assets, avatars and other blobs are not. Works on SQLite and
-Postgres, disk and S3; it only reads. To check a restored backup, put it at
-<dir>/awiki.sqlite and pass --data <dir> (and --blobs disk:<copy> if the
-blobs are elsewhere).
+every blob a version body (versions.body_sha256) or a rendition
+(renditions.markdown_sha256, data_sha256) names must be in the blob store,
+and a random sample of those blobs is read back and re-hashed. Avatars are
+not checked. Works on SQLite and Postgres, disk and S3; it only reads. To
+check a restored backup, put it at <dir>/awiki.sqlite and pass --data <dir>
+(and --blobs disk:<copy> if the blobs are elsewhere).
 
   --sample <n>               Blobs to re-hash (default 100; 0 only checks
                              that they exist)
 
-When something is wrong, each missing or corrupt blob is printed with the
-versions that use it, stderr gets the error object (code verify_failed,
+When something is wrong, each missing or corrupt blob is printed with its
+kinds (body, rendition) and the versions and renditions that use it, e.g.
+  missing rendition      3f2a…  pg_… v2 (v_…) markdown
+stderr gets the error object (code verify_failed,
 "verify found N missing and M corrupt blobs", details { missing_blobs,
 corrupt_blobs, quick_check_problems }) and the exit code is 9. Restore another
 backup and verify again. quick_check_problems is null on Postgres.
@@ -140,10 +142,14 @@ A database verify can't use is one of three kinds:
 An S3 bucket that can't be reached (including a wrong bucket name) is also
 unavailable, exit 7 (dependency "s3"). Nothing is verified in these cases.
 
---json prints { ok, versions, blobs, rehashed, database, blob_store,
-quick_check, problems: [{ sha256, problem: "missing" | "corrupt", versions:
-[{ id, page_id, number }] }] } on stdout, also when it fails; quick_check is
-["ok"] on a sound SQLite file and null on Postgres.
+--json prints { ok, versions, renditions, blobs, rehashed, database,
+blob_store, quick_check, problems: [{ sha256, problem: "missing" | "corrupt",
+kinds: ("body" | "rendition")[], versions: [{ id, page_id, number }],
+renditions: [{ version_id, page_id, number, part: "markdown" | "data" }] }] }
+on stdout, also when it fails. versions and renditions count rows; blobs
+counts distinct blobs (one used by a body and a rendition counts once);
+versions in a problem are the bodies that use it. quick_check is ["ok"] on a
+sound SQLite file and null on Postgres.
 
 Examples:
   awiki server --data ./awiki-data --bootstrap-admin alice
