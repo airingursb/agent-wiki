@@ -142,7 +142,12 @@ describe("comments in the shell (D32)", () => {
     try {
       const { root, sent, fromPage } = await mount();
       expect(root.querySelector(".awiki-thread.active")?.textContent).toContain("Old paragraph");
-      expect(sent).not.toContainEqual({ awiki: 1, type: "focus", id: T3 });
+      const early = { awiki: 1, type: "focus", id: T3 };
+      expect(sent).not.toContainEqual(early);
+      // The answer to the highlights sent before the threads loaded: the page
+      // doesn't know this thread yet, so asking it to scroll there would be lost.
+      fromPage({ type: "anchors", found: [], missing: [] });
+      expect(sent).not.toContainEqual(early);
       fromPage({ type: "anchors", found: [{ id: T3, top: 300 }], missing: [] });
       expect(sent.filter((m) => (m as { type: string }).type === "focus")).toEqual([
         { awiki: 1, type: "focus", id: T3 },
