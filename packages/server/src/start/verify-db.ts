@@ -7,7 +7,7 @@
  *    given is wrong: `invalid_argument`, `details.field: "data"`.
  * 2. An awiki database that is damaged (`SQLITE_CORRUPT`, a failing
  *    `PRAGMA quick_check`, Postgres `XX001`/`XX002`): a verdict on the backup,
- *    the same kind as a missing blob, `internal` (exit 1).
+ *    the same kind as a missing blob, `verify_failed` (exit 9).
  * 3. It couldn't be opened or read right now (permissions, locks, I/O, the
  *    Postgres server down): not a verdict, `unavailable` (exit 7, retryable),
  *    `details.dependency` names the database.
@@ -36,11 +36,23 @@ export function notAnAwikiDatabase(
   });
 }
 
-/** Kind 2: an awiki database, but damaged. Not retryable: it is a verdict on the backup. */
-export function damagedDatabase(where: string, why: string): AwikiError {
-  return new AwikiError("internal", `${where} is a damaged database: ${why}`, {
+/**
+ * Kind 2: an awiki database, but damaged. Not retryable: it is a verdict on the
+ * backup. The versions couldn't be read, so no blob was checked (null counts);
+ * `quickCheckProblems` is null when quick_check didn't finish (or on Postgres).
+ */
+export function damagedDatabase(
+  where: string,
+  why: string,
+  quickCheckProblems: number | null = null,
+): AwikiError {
+  return new AwikiError("verify_failed", `${where} is a damaged database: ${why}`, {
     hint: "The backup is damaged. Restore another backup and verify again.",
-    details: {},
+    details: {
+      missing_blobs: null,
+      corrupt_blobs: null,
+      quick_check_problems: quickCheckProblems,
+    },
   });
 }
 

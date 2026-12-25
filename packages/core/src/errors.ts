@@ -15,6 +15,12 @@ export const ERROR_STATUS = {
   rate_limited: 429,
   unavailable: 503,
   internal: 500,
+  /**
+   * Raised only by the CLI itself (`awiki server verify`, §18.3), never sent
+   * over HTTP. 500 so a client that doesn't know the code falls back to
+   * `internal` (docs/errors.md §1), which is what verify used before.
+   */
+  verify_failed: 500,
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_STATUS;
@@ -32,6 +38,7 @@ export const ERROR_RETRYABLE: Record<ErrorCode, boolean> = {
   rate_limited: true,
   unavailable: true,
   internal: false,
+  verify_failed: false,
 };
 
 /** CLI exit code for each error code (docs/errors.md §3). */
@@ -47,6 +54,7 @@ export const ERROR_EXIT: Record<ErrorCode, number> = {
   rate_limited: 7,
   unavailable: 7,
   internal: 1,
+  verify_failed: 9,
 };
 
 /** Exit code for `watch` / `review wait` timing out with nothing to report. */

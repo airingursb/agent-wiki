@@ -265,9 +265,11 @@ export async function verifyServer(
       if (isAwikiError(err)) throw err;
       // A damaged file may fail as soon as the versions table is read.
       if (!sound) {
+        const lines = (quickCheck ?? []).filter((line) => line !== "ok");
         throw damagedDatabase(
           file,
-          `quick_check: ${(quickCheck ?? []).slice(0, QUICK_CHECK_SHOWN).join("; ")}`,
+          `quick_check: ${lines.slice(0, QUICK_CHECK_SHOWN).join("; ")}`,
+          lines.length,
         );
       }
       // Database errors are sorted into the three kinds (verify-db.ts); the

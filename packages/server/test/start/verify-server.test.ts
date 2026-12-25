@@ -13,6 +13,7 @@ import { migrate } from "../../src/db/migrate.js";
 import { sqlitePath } from "../../src/start/backup.js";
 import { loadStartConfig } from "../../src/start/config.js";
 import { verifyServer } from "../../src/start/verify.js";
+import { classifyPostgresError } from "../../src/start/verify-db.js";
 import { fakeS3, s3Store } from "../helpers/fake-s3.js";
 import { TestClock } from "../store/harness.js";
 import { seedPages } from "./seed.js";
@@ -137,7 +138,7 @@ describe("verifyServer on S3", () => {
 
 /**
  * The three ways a database can't be used (§18.3): not an awiki database
- * (invalid_argument), damaged (internal), can't be opened now (unavailable).
+ * (invalid_argument), damaged (verify_failed), can't be opened now (unavailable).
  */
 describe("verifyServer: not an awiki database is invalid_argument (exit 2)", () => {
   it("on a file that isn't SQLite", async () => {
@@ -239,7 +240,7 @@ describe("verifyServer: a database that can't be opened now is unavailable (exit
   });
 });
 
-describe("verifyServer: a damaged SQLite file is internal (exit 1)", () => {
+describe("verifyServer: a damaged SQLite file is verify_failed (exit 9)", () => {
   it("when the schema page is damaged behind a valid header", async () => {
     const start = await seededDataDir((raw) => raw.pragma("journal_mode = DELETE"));
     const file = sqlitePath(start);
@@ -256,10 +257,15 @@ describe("verifyServer: a damaged SQLite file is internal (exit 1)", () => {
       await fh.close();
     }
     const err = await rejection(verifyServer(start));
-    expect(err.code).toBe("internal");
+    expect(err.code).toBe("verify_failed");
     expect(err.retryable).toBe(false);
-    expect(err.exitCode).toBe(1);
-    expect(err.details).toEqual({});
+    expect(err.exitCode).toBe(9);
+    // SQLITE_CORRUPT stopped quick_check itself: nothing was counted.
+    expect(err.details).toEqual({
+      missing_blobs: null,
+      corrupt_blobs: null,
+      quick_check_problems: null,
+    });
     expect(err.message).toMatch(/damaged database: .*malformed/);
   });
 
@@ -280,13 +286,36 @@ describe("verifyServer: a damaged SQLite file is internal (exit 1)", () => {
     expect(report.quick_check?.length).toBeGreaterThan(0);
   });
 
-  it("is internal when the damage stops it from reading the versions", async () => {
+  it("is verify_failed when the damage stops it from reading the versions", async () => {
     const start = await seededDataDir();
     await smashTable(sqlitePath(start), "versions");
     const err = await rejection(verifyServer(start));
-    expect(err.code).toBe("internal");
-    expect(err.exitCode).toBe(1);
-    expect(err.details).toEqual({});
+    expect(err.code).toBe("verify_failed");
+    expect(err.retryable).toBe(false);
+    expect(err.exitCode).toBe(9);
+    expect(err.details).toMatchObject({ missing_blobs: null, corrupt_blobs: null });
+    // Either quick_check finished and counted its problems, or SQLITE_CORRUPT stopped it.
+    const n = (err.details as { quick_check_problems: number | null }).quick_check_problems;
+    if (/quick_check/.test(err.message)) expect(n).toBeGreaterThan(0);
+    else expect(n).toBeNull();
     expect(err.message).toMatch(/damaged database: .*(quick_check|malformed)/);
   });
+});
+
+describe("classifyPostgresError: a damaged Postgres database is verify_failed (exit 9)", () => {
+  for (const code of ["XX001", "XX002"]) {
+    it(`on SQLSTATE ${code}`, () => {
+      const cause = Object.assign(new Error("invalid page in block 0 of relation"), { code });
+      const err = classifyPostgresError("Postgres schema awiki", cause);
+      expect(err.code).toBe("verify_failed");
+      expect(err.retryable).toBe(false);
+      expect(err.exitCode).toBe(9);
+      expect(err.details).toEqual({
+        missing_blobs: null,
+        corrupt_blobs: null,
+        quick_check_problems: null,
+      });
+      expect(err.message).toMatch(/^Postgres schema awiki is a damaged database: invalid page/);
+    });
+  }
 });

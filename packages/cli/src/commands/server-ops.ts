@@ -94,17 +94,22 @@ export async function serverVerify(ctx: Ctx, args: ParsedArgs): Promise<Output> 
   const out = emit(ctx, report, [...lines, summary].join("\n"));
   if (report.ok) return out;
   // The report stays on stdout; stderr gets the standard error object
-  // (AGENTS.md hard rule 2). `internal` is the existing code for exit 1.
+  // (AGENTS.md hard rule 2): verify_failed, exit 9 (docs/errors.md).
   const found = [
     `${missing} missing and ${corrupt} corrupt blob${corrupt === 1 ? "" : "s"}`,
     ...(dbProblems.length ? [`${dbProblems.length} quick_check problem(s) in the database`] : []),
   ].join(", and ");
   throw new FailedWithReport(
-    new AwikiError("internal", `verify found ${found}.`, {
+    new AwikiError("verify_failed", `verify found ${found}.`, {
       hint: ctx.json
         ? "The report on stdout lists every problem and the versions (page id, number, version id) that use each blob."
         : "The lines above list every problem and the versions that use each blob; run again with --json for the full machine-readable report.",
-      details: {},
+      details: {
+        missing_blobs: missing,
+        corrupt_blobs: corrupt,
+        // null on Postgres, which has no quick_check.
+        quick_check_problems: report.quick_check === null ? null : dbProblems.length,
+      },
     }),
     out.stdout,
   );

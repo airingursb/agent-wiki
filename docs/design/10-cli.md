@@ -133,5 +133,6 @@ The 3-way merge is line-based (`diff3`) and lives in `core` so the local review 
 | 6 | Conflict: pull and retry | `conflict` |
 | 7 | Retryable: rate limited or unavailable | `rate_limited`, `unavailable` |
 | 8 | Timed out waiting (`watch`, `review wait`) with nothing to do | |
+| 9 | `awiki server verify` found damaged or missing data | `verify_failed` |
 
 The full table lives in `docs/errors.md`.

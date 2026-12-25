@@ -116,17 +116,21 @@ blobs are elsewhere).
                              that they exist)
 
 When something is wrong, each missing or corrupt blob is printed with the
-versions that use it, stderr gets the error object (code internal, "verify
-found N missing and M corrupt blobs") and the exit code is 1.
+versions that use it, stderr gets the error object (code verify_failed,
+"verify found N missing and M corrupt blobs", details { missing_blobs,
+corrupt_blobs, quick_check_problems }) and the exit code is 9. Restore another
+backup and verify again. quick_check_problems is null on Postgres.
 
 A database verify can't use is one of three kinds:
   not an awiki database   not SQLite, or no versions table (SQLite or
                           Postgres): invalid_argument, exit 2, details
                           { field "data", reason "not_a_database" /
                           "no_versions_table" }. Fix --data / --database-url.
-  damaged                 SQLite corrupt so the versions can't be read:
-                          internal, exit 1, like a missing blob; restore
-                          another backup.
+  damaged                 SQLite corrupt so the versions can't be read (on
+                          Postgres, XX001/XX002): verify_failed, exit 9,
+                          like a missing blob, with missing_blobs and
+                          corrupt_blobs null (not checked); restore another
+                          backup.
   can't be opened now     no permission, locked/busy, Postgres down:
                           unavailable, exit 7, retryable, details
                           { dependency "sqlite" / "postgres" }.
