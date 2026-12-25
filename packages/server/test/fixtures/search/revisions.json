@@ -1,0 +1,6 @@
+{
+  "readme": "sha256 of indexRows over the inputs in test/search/indexer-revision.test.ts, per INDEXER_REVISION. When the output changes, bump INDEXER_REVISION and add a new entry; never edit an existing one (adding inputs with no indexing change is the only exception).",
+  "revisions": {
+    "1": "306f46f0617b51ea555a816e523daa8c59105a5dcffcc4c4c6559f1886857d04"
+  }
+}
