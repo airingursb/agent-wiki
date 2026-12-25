@@ -129,7 +129,7 @@ async function create(ctx: Ctx, args: ParsedArgs, ref: string | undefined): Prom
   const res = await t.client.request<{ share_link: ShareLink; secret: string; url: string }>(
     "POST",
     `/pages/${t.page}/share-links`,
-    { body, idempotent: true },
+    { body }, // no Idempotency-Key: the answer holds a secret the server never stores (D38)
   );
   const l = res.body.share_link;
   return emit(

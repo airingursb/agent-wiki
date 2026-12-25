@@ -160,6 +160,8 @@ async function purgePages(tx: Ctx, ids: string[]): Promise<PurgeCounts> {
 
   // Access and placement.
   await q.deleteFrom("grants").where("page_id", "in", ids).execute();
+  await q.deleteFrom("share_links").where("page_id", "in", ids).execute();
+  await q.deleteFrom("access_requests").where("page_id", "in", ids).execute();
   await q.deleteFrom("subscriptions").where("page_id", "in", ids).execute();
   await q.deleteFrom("folder_items").where("page_id", "in", ids).execute();
   await q.deleteFrom("page_aliases").where("page_id", "in", ids).execute();

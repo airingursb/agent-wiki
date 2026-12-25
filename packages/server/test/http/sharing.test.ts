@@ -253,6 +253,44 @@ for (const engine of ENGINES) {
       expect((await linksOf(owner, teamPage)).items[0]?.uses).toBe(0);
     });
 
+    it("makes a grant for someone who only unlocked the page's password", async () => {
+      const owner = await person();
+      const guest = await person("visitor");
+      const pg = await page(owner);
+      const set = await owner.as("PATCH", `/api/v1/pages/${pg}`, {
+        visibility: "password",
+        password: "correct horse",
+      });
+      expect(set.status, set.text).toBe(200);
+      const open = await guest.as("POST", `/api/v1/pages/${pg}/unlock`, {
+        password: "correct horse",
+      });
+      expect(open.status, open.text).toBe(200);
+      const unlock = (open.headers.get("Set-Cookie") ?? "").split(";")[0] as string;
+      const l = await link(owner, pg);
+      const redeemed = await a.call("POST", "/api/v1/share-links/redeem", {
+        cookie: `${guest.cookie}; ${unlock}`,
+        origin: ORIGIN,
+        body: { secret: l.secret },
+      });
+      expect(redeemed.json).toMatchObject({ granted: true, scope: "read" });
+      expect(await grantOf(owner, pg, guest.handle)).toBe("read");
+      // The unlock lapses; the grant doesn't.
+      expect((await guest.as("GET", `/api/v1/pages/${pg}`)).status).toBe(200);
+    });
+
+    it("keeps edit when a read and an edit link are redeemed at once", async () => {
+      const owner = await person();
+      const bob = await person();
+      for (let i = 0; i < 5; i++) {
+        const pg = await page(owner);
+        const read = await link(owner, pg);
+        const edit = await link(owner, pg, { scope: "edit" });
+        await Promise.all([redeem(bob, edit.secret), redeem(bob, read.secret)]);
+        expect(await grantOf(owner, pg, bob.handle)).toBe("edit");
+      }
+    });
+
     it("answers every dead link with the same 404", async () => {
       const owner = await person();
       const bob = await person();

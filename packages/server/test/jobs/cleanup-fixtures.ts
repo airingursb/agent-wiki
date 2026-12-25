@@ -140,6 +140,38 @@ export async function seedPage(db: Db, clock: TestClock, ownerId: string, otherI
         })
         .execute();
       await q
+        .insertInto("share_links")
+        .values({
+          id: newId("share_link"),
+          page_id: page.id,
+          secret_hash: uniq("hash"),
+          scope: "read",
+          max_uses: 1,
+          uses: 1,
+          note: null,
+          created_by: ownerId,
+          created_at: now,
+          expires_at: now + 7 * DAY,
+          last_used_at: now,
+          revoked_at: null,
+        })
+        .execute();
+      await q
+        .insertInto("access_requests")
+        .values({
+          id: newId("access_request"),
+          page_id: page.id,
+          requester_id: otherId,
+          scope: "edit",
+          message: "please",
+          state: "pending",
+          decided_scope: null,
+          decided_by: null,
+          decided_at: null,
+          created_at: now,
+        })
+        .execute();
+      await q
         .insertInto("subscriptions")
         .values({ user_id: otherId, page_id: page.id, created_at: now })
         .execute();
@@ -241,6 +273,8 @@ export async function rowsOf(db: Db, pageId: string, versionId: string) {
     comments: await count(db, "comments", "page_id", pageId),
     handoffs: await count(db, "handoffs", "page_id", pageId),
     grants: await count(db, "grants", "page_id", pageId),
+    share_links: await count(db, "share_links", "page_id", pageId),
+    access_requests: await count(db, "access_requests", "page_id", pageId),
     subscriptions: await count(db, "subscriptions", "page_id", pageId),
     folder_items: await count(db, "folder_items", "page_id", pageId),
     page_aliases: await count(db, "page_aliases", "page_id", pageId),

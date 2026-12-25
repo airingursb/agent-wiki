@@ -46,7 +46,7 @@ const outside = (text: string) =>
   );
 
 describe("awiki share-link <page>", () => {
-  it("creates a link with an idempotency key and prints the URL last", async () => {
+  it("creates a link and prints the URL last", async () => {
     const { api, r, j } = await setup();
     const page = api.addPage("report");
     const out = await j(
@@ -74,7 +74,8 @@ describe("awiki share-link <page>", () => {
     const req = api.requests.at(-1);
     expect(req?.method).toBe("POST");
     expect(req?.url.pathname).toBe(`/api/v1/pages/${page}/share-links`);
-    expect(req?.headers.get("idempotency-key")).toMatch(/^[\w-]{36}$/);
+    // No key: the answer holds a secret the server can't replay (D38).
+    expect(req?.headers.get("idempotency-key")).toBeNull();
     expect(req?.body).toEqual({
       scope: "edit",
       max_uses: 5,
