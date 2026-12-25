@@ -105,6 +105,8 @@ An in-process queue backed by a `jobs` table (so jobs survive restarts and can b
 
 Jobs are idempotent and keyed (`render:v_…`) so double scheduling is harmless.
 
+The worker (`packages/server/src/jobs/`) claims a job by marking it `running` with a lease (`locked_until`, renewed while it runs); a job whose lease ran out is ready again, so a crashed instance loses nothing. A handler that throws is retried with exponential backoff (default 10 s doubling, five attempts); after the last attempt the job is `failed` with `last_error` and `attempts` kept. On shutdown the worker stops claiming and waits for running jobs; past the timeout it aborts them and puts them back in the queue. Queue depth is `awiki_jobs{type,state}` on `/metrics` (§18.6).
+
 ## 4.6 Scaling path
 
 | Stage | Shape |

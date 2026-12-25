@@ -16,6 +16,7 @@ import { createContentApp } from "../content/app.js";
 import { type Db, openPostgres, openSqlite } from "../db/connect.js";
 import { migrate } from "../db/migrate.js";
 import { createApp } from "../index.js";
+import { JOB_HANDLERS, JobWorker } from "../jobs/index.js";
 import { Embedder } from "../search/embedder.js";
 import { SearchIndexer } from "../search/indexer.js";
 import { Vectors } from "../search/vectors.js";
@@ -108,6 +109,9 @@ function addressOf(server: ServerType): string {
   return `http://${host}:${a.port}`;
 }
 
+/** How long `close` waits for running jobs before handing them back to the queue. */
+const JOB_SHUTDOWN_MS = 20_000;
+
 const isLoopback = (url: string) =>
   /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(new URL(url).hostname);
 
@@ -146,6 +150,7 @@ export async function startServer(
       );
     }
     const indexer = new SearchIndexer({ db, blobs, ...vectors }, (m) => console.error(m));
+    const jobs = new JobWorker({ db, handlers: JOB_HANDLERS, log: (m) => console.error(m) });
     const deps = { db, blobs, config, indexer, ...vectors };
     const appFetch = createApp(deps).fetch;
     const contentFetch = createContentApp(deps).fetch;
@@ -175,6 +180,7 @@ export async function startServer(
       ? await bootstrapAdmin(db, start.bootstrapAdmin)
       : null;
     indexer.start();
+    jobs.start();
     return {
       appAddress: addressOf(app),
       contentAddress: addressOf(content),
@@ -184,7 +190,8 @@ export async function startServer(
       warnings,
       async close() {
         await Promise.all(opened.map((s) => new Promise<void>((r) => s.close(() => r()))));
-        await indexer.close();
+        // Running jobs finish, or go back to the queue, before the database closes.
+        await Promise.all([indexer.close(), jobs.close(JOB_SHUTDOWN_MS)]);
         await db.close();
       },
     };
