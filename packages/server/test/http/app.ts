@@ -25,9 +25,10 @@ export function useApp(engine: Engine, config: ServerConfig = CONFIG, embedder?:
   const t = useDb(engine);
   let app: Hono<AppEnv> | undefined;
   let indexer: SearchIndexer | undefined;
+  const blobs = new MemoryBlobStore();
   const get = () => {
     if (!app) {
-      const base = { db: t.db(), blobs: new MemoryBlobStore(), config, clock: t.clock };
+      const base = { db: t.db(), blobs, config, clock: t.clock };
       const deps = embedder ? { ...base, vectors: new Vectors(base, embedder) } : base;
       indexer = new SearchIndexer(deps);
       app = createApp({ ...deps, indexer });
@@ -111,7 +112,7 @@ export function useApp(engine: Engine, config: ServerConfig = CONFIG, embedder?:
     return res.json as { token: { id: string; scopes: string[] }; secret: string };
   }
 
-  return { ...t, app: get, indexed, call, user, signIn, token };
+  return { ...t, app: get, blobs, indexed, call, user, signIn, token };
 }
 
 export function cookieFrom(headers: Headers): string {

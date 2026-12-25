@@ -8,7 +8,7 @@
  * The index holds text of pages of every visibility. Nothing here decides who
  * sees it: every query filters by `readableWhere` (hard rule 6).
  */
-import { chunkMarkdown, indexTerms, pageRefs, renderPage, VERSION } from "@awiki/core";
+import { renderPage } from "@awiki/core";
 import type { Insertable } from "kysely";
 import type { BlobStore } from "../blobs/index.js";
 import type { Db } from "../db/connect.js";
@@ -18,10 +18,8 @@ import { findPageBySlug, getPage } from "../store/pages.js";
 import { getSpaceByName } from "../store/spaces.js";
 import { type Clock, readCtx, transaction } from "../store/tx.js";
 import { getVersion } from "../store/versions.js";
+import { INDEXER, indexRows } from "./index-rows.js";
 import type { Vectors } from "./vectors.js";
-
-/** Bump when chunks or tokens change; the renderer's version is part of it. */
-export const INDEXER = `1/${VERSION}`;
 
 const BATCH = 20;
 const INSERT_ROWS = 100;
@@ -150,25 +148,13 @@ export class SearchIndexer {
     const bytes = await blobs.get(version.body_sha256);
     if (!bytes) throw new Error("the body is missing from the blob store");
     const { markdown } = renderPage(version.kind, new TextDecoder().decode(bytes));
-    const rows: Insertable<SearchChunksTable>[] = [
-      {
-        page_id: page.id,
-        version_id: version.id,
-        ordinal: 0,
-        heading: null,
-        text: version.title,
-        terms: indexTerms(`${version.title}\n${page.slug}`),
-      },
-      ...chunkMarkdown(markdown).map((c, i) => ({
-        page_id: page.id,
-        version_id: version.id,
-        ordinal: i + 1,
-        heading: c.heading,
-        text: c.text,
-        terms: indexTerms(`${c.title ?? ""}\n${c.text}`),
-      })),
-    ];
-    const refs = pageRefs(markdown);
+    const built = indexRows(version.title, page.slug, markdown);
+    const rows: Insertable<SearchChunksTable>[] = built.rows.map((r) => ({
+      page_id: page.id,
+      version_id: version.id,
+      ...r,
+    }));
+    const { refs } = built;
     await transaction(
       db,
       async (tx) => {

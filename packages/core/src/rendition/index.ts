@@ -6,6 +6,15 @@ export { isSlideDeck, renderHtml } from "./html.js";
 export { extractSection, headings, renderMarkdown } from "./markdown.js";
 export type * from "./types.js";
 
+/**
+ * The revision of what `renderPage` produces. Bump it whenever a change under
+ * `rendition/` changes the output for any input: stored renditions record it
+ * (through the server's `RENDERER`), and a copy made by another revision is
+ * computed again on read (D42). `test/rendition-revision.test.ts` fails when
+ * the rendition of the fixtures changes and this number did not.
+ */
+export const RENDITION_REVISION = 1;
+
 /** Converts one page version into its rendition. */
 export function renderPage(kind: PageKind, body: string): Rendition {
   switch (kind) {

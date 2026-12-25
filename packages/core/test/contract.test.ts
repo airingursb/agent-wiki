@@ -153,15 +153,27 @@ describe("route contract", () => {
     "GET /access-requests",
     "POST /access-requests/{access_request_id}/approve",
     "POST /access-requests/{access_request_id}/reject",
+    // §18.6 metrics (#156); outside /api/v1
+    "GET /metrics",
   ].sort();
+  const methods = ["get", "put", "post", "patch", "delete"];
 
   it("has exactly the agreed routes", () => {
-    const methods = ["get", "put", "post", "patch", "delete"];
     const routes: string[] = [];
     for (const [path, item] of Object.entries(spec.paths as Record<string, object>)) {
       for (const m of methods) if (m in item) routes.push(`${m.toUpperCase()} ${path}`);
     }
     expect(routes.sort()).toEqual(v01);
+  });
+
+  it("serves every path under /api/v1 except /metrics, which is at the root", () => {
+    expect(spec.servers.map((s: { url: string }) => s.url)).toEqual(["/api/v1"]);
+    const outside: Record<string, string[]> = {};
+    type Item = { servers?: { url: string }[] };
+    for (const [path, item] of Object.entries(spec.paths as Record<string, Item>)) {
+      if (item.servers) outside[path] = item.servers.map((s) => s.url);
+    }
+    expect(outside).toEqual({ "/metrics": ["/"] });
   });
 
   it("sends X-Request-Id on every response", () => {
@@ -172,6 +184,7 @@ describe("route contract", () => {
     const paths = spec.paths as Record<string, Record<string, Operation>>;
     for (const [path, item] of Object.entries(paths)) {
       for (const [method, op] of Object.entries(item)) {
+        if (!methods.includes(method)) continue; // e.g. a path-level `servers`
         for (const [status, res] of Object.entries(op.responses)) {
           expect(resolve(res).headers, `${method} ${path} ${status}`).toHaveProperty(
             "X-Request-Id",

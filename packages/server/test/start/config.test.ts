@@ -71,6 +71,7 @@ describe("loadStartConfig", () => {
       contentPort: 7421,
       host: "127.0.0.1",
       bootstrapAdmin: null,
+      jobShutdownMs: 8000,
     });
     expect(warnings).toEqual([]);
   });
@@ -152,6 +153,8 @@ describe("loadStartConfig", () => {
     [{ env: { AWIKI_BLOBS: "gs://bucket" } }, /disk:<dir> or s3:/],
     [{ env: { AWIKI_CONTENT_EXTERNAL: "all" } }, /content.external/],
     [{ env: { AWIKI_TRUST_PROXY: "-1" } }, /trust_proxy/],
+    [{ env: { AWIKI_JOB_SHUTDOWN_MS: "8s" } }, /job_shutdown_ms/],
+    [{ env: { AWIKI_JOB_SHUTDOWN_MS: "-1" } }, /job_shutdown_ms/],
     [
       {
         flags: { port: "8080", contentPort: "8080" },
@@ -204,6 +207,13 @@ describe("loadStartConfig", () => {
     });
     expect(config).toMatchObject({ port: 8080, contentPort: 8080, trustProxy: 1 });
     expect(load({}).config.trustProxy).toBe(0);
+  });
+
+  it("waits for jobs less than the usual stop timeouts, and reads job_shutdown_ms", () => {
+    // Docker stops after 10 s; jobs must be handed back before that.
+    expect(load({}).config.jobShutdownMs).toBeLessThan(10_000);
+    expect(load({ env: { AWIKI_JOB_SHUTDOWN_MS: "3000" } }).config.jobShutdownMs).toBe(3000);
+    expect(load({ file: "job_shutdown_ms = 4000" }).config.jobShutdownMs).toBe(4000);
   });
 
   it("warns about unknown file keys but accepts later ones", () => {
