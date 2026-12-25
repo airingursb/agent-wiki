@@ -82,6 +82,9 @@ awiki server verify --database-url "$DATABASE_URL" --blobs "s3://bucket/blobs?en
 | Handoffs | Finished ones 90 days |
 | Events | 90 days (webhook cursors must not fall behind; deliveries older than that are dropped and logged) |
 | Sessions | until expiry |
+| Jobs | `done` 7 days, `failed` 30 days after their last update |
+
+The hourly `cleanup` job (§4.5, `packages/server/src/jobs/cleanup.ts`) applies this table. Each hour has its own job key (`cleanup:2026-12-25T10`, UTC), since a `done` key is never run again; every instance schedules the current hour and the unique key makes that harmless. It deletes in short batches and stops between batches when aborted. Purging a page deletes the rows that name the page, its versions or its comments (versions, renditions, comments, reactions, handoffs, grants, subscriptions, folder items, aliases, search rows, links to it); blobs stay.
 
 ## 18.5 Migrations and upgrades
 
