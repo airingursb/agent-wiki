@@ -5,10 +5,11 @@ import type { KyselyPlugin } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DiskBlobStore } from "../../src/blobs/disk.js";
 import type { BlobStore } from "../../src/blobs/store.js";
+import type { RenditionsTable, VersionsTable } from "../../src/db/schema.js";
 import { verifyStore } from "../../src/start/verify.js";
 import { fakeS3, s3Store } from "../helpers/fake-s3.js";
 import { ENGINES, useDb } from "../store/harness.js";
-import { seedPages } from "./seed.js";
+import { seedPages, seedRenditions } from "./seed.js";
 
 /** A blob store plus test-only ways to lose or damage a blob behind its back. */
 interface Backend {
@@ -74,7 +75,14 @@ for (const engine of ENGINES) {
 
       it("passes when every body is present and intact", async () => {
         const r = await verifyStore(t.db(), b.store);
-        expect(r).toEqual({ ok: true, versions: 4, blobs: 3, rehashed: 3, problems: [] });
+        expect(r).toEqual({
+          ok: true,
+          versions: 4,
+          renditions: 0,
+          blobs: 3,
+          rehashed: 3,
+          problems: [],
+        });
       });
 
       it("pages through the hashes and honours the sample size", async () => {
@@ -92,9 +100,11 @@ for (const engine of ENGINES) {
           {
             sha256: sha,
             problem: "missing",
+            kinds: ["body"],
             versions: seeded.versions
               .filter((v) => v.body_sha256 === sha)
               .map((v) => ({ id: v.id, page_id: v.page_id, number: v.number })),
+            renditions: [],
           },
         ]);
         expect(r.problems[0]?.versions).toHaveLength(2);
@@ -117,6 +127,178 @@ for (const engine of ENGINES) {
 }
 
 for (const engine of ENGINES) {
+  for (const backend of BACKENDS) {
+    describe(`verifyStore on ${engine.name} with ${backend.name} blobs: rendition blobs (#169)`, () => {
+      const t = useDb(engine);
+      let b: Awaited<ReturnType<Backend["open"]>>;
+      let seeded: Awaited<ReturnType<typeof seedPages>>;
+      let rows: RenditionsTable[];
+      /** Every blob the database names: bodies plus both rendition parts. */
+      let all: Set<string>;
+      const use = (r: RenditionsTable, part: "markdown" | "data") => {
+        const v = seeded.versions.find((x) => x.id === r.version_id) as VersionsTable;
+        return { version_id: v.id, page_id: v.page_id, number: v.number, part };
+      };
+      /** Puts the original bytes back under `sha`. */
+      const restore = async (sha: string, bytes: Uint8Array) => {
+        await b.remove(sha).catch(() => {});
+        await b.store.put(bytes);
+      };
+      beforeAll(async () => {
+        b = await backend.open();
+        seeded = await seedPages(t.db(), t.clock, b.store, [
+          "<h1>One</h1><p>first</p>",
+          "<h2>Two</h2><p>second</p>",
+        ]);
+        rows = await seedRenditions(
+          t.db(),
+          t.clock,
+          b.store,
+          seeded.versions.map((v) => v.id),
+        );
+        all = new Set([...seeded.shas, ...rows.flatMap((r) => [r.markdown_sha256, r.data_sha256])]);
+        // Two bodies and two Markdown renditions, all different; HTML pages
+        // have no data, so both renditions name the same data blob (`[]`).
+        expect(all.size).toBe(5);
+        expect(rows[0]?.data_sha256).toBe(rows[1]?.data_sha256);
+      });
+      afterAll(() => b.close());
+
+      it("passes, counting and re-hashing the rendition blobs too", async () => {
+        const r = await verifyStore(t.db(), b.store);
+        expect(r).toEqual({
+          ok: true,
+          versions: 2,
+          renditions: 2,
+          blobs: 5,
+          rehashed: 5,
+          problems: [],
+        });
+      });
+
+      it("reports a missing rendition Markdown blob with the rendition that uses it", async () => {
+        const row = rows[0] as RenditionsTable;
+        const sha = row.markdown_sha256;
+        const bytes = (await b.store.get(sha)) as Uint8Array;
+        await b.remove(sha);
+        try {
+          const r = await verifyStore(t.db(), b.store, { sample: 0 });
+          expect(r.ok).toBe(false);
+          expect(r.blobs).toBe(5);
+          expect(r.problems).toEqual([
+            {
+              sha256: sha,
+              problem: "missing",
+              kinds: ["rendition"],
+              versions: [],
+              renditions: [use(row, "markdown")],
+            },
+          ]);
+        } finally {
+          await restore(sha, bytes);
+        }
+        expect((await verifyStore(t.db(), b.store)).ok).toBe(true);
+      });
+
+      it("reports a corrupt rendition data blob with every rendition that uses it", async () => {
+        const sha = (rows[1] as RenditionsTable).data_sha256;
+        const bytes = (await b.store.get(sha)) as Uint8Array;
+        await b.damage(sha);
+        try {
+          expect((await verifyStore(t.db(), b.store, { sample: 0 })).ok).toBe(true);
+          const r = await verifyStore(t.db(), b.store, { sample: 10 });
+          expect(r.ok).toBe(false);
+          expect(r.problems).toEqual([
+            {
+              sha256: sha,
+              problem: "corrupt",
+              kinds: ["rendition"],
+              versions: [],
+              renditions: rows
+                .map((row) => use(row, "data"))
+                .sort((x, y) => x.page_id.localeCompare(y.page_id)),
+            },
+          ]);
+        } finally {
+          await restore(sha, bytes);
+        }
+        expect((await verifyStore(t.db(), b.store)).ok).toBe(true);
+      });
+
+      it("pages through bodies and renditions together", async () => {
+        const r = await verifyStore(t.db(), b.store, { pageSize: 1, sample: 0 });
+        expect(r).toMatchObject({ ok: true, blobs: 5, rehashed: 0 });
+        const row = rows[1] as RenditionsTable;
+        const bytes = (await b.store.get(row.markdown_sha256)) as Uint8Array;
+        await b.remove(row.markdown_sha256);
+        try {
+          const paged = await verifyStore(t.db(), b.store, { pageSize: 1, sample: 0 });
+          expect(paged.problems.map((p) => [p.sha256, p.kinds])).toEqual([
+            [row.markdown_sha256, ["rendition"]],
+          ]);
+        } finally {
+          await restore(row.markdown_sha256, bytes);
+        }
+      });
+    });
+  }
+}
+
+for (const engine of ENGINES) {
+  describe(`verifyStore on ${engine.name}: a blob shared by a body and a rendition`, () => {
+    const t = useDb(engine);
+    it("is checked and counted once, and lists both kinds of use", async () => {
+      const root = await mkdtemp(join(tmpdir(), "awiki-verify-"));
+      try {
+        const store = new DiskBlobStore(root);
+        const { versions, shas } = await seedPages(t.db(), t.clock, store, ["# Same", "other"]);
+        const [first, second] = versions as [VersionsTable, VersionsTable];
+        // The second version's rendition names the first version's body as
+        // its Markdown (as a Markdown page's own rendition can).
+        await seedRenditions(t.db(), t.clock, store, [second.id]);
+        await t
+          .db()
+          .kysely.updateTable("renditions")
+          .set({ markdown_sha256: first.body_sha256 })
+          .where("version_id", "=", second.id)
+          .execute();
+        const clean = await verifyStore(t.db(), store);
+        // Two bodies and the data blob; the shared one once.
+        expect(clean).toMatchObject({
+          ok: true,
+          versions: 2,
+          renditions: 1,
+          blobs: 3,
+          rehashed: 3,
+        });
+
+        const sha = shas[0] as string;
+        await rm(join(root, sha.slice(0, 2), sha.slice(2, 4), sha));
+        const r = await verifyStore(t.db(), store, { sample: 0 });
+        expect(r.problems).toEqual([
+          {
+            sha256: sha,
+            problem: "missing",
+            kinds: ["body", "rendition"],
+            versions: [{ id: first.id, page_id: first.page_id, number: 1 }],
+            renditions: [
+              {
+                version_id: second.id,
+                page_id: second.page_id,
+                number: 1,
+                part: "markdown",
+              },
+            ],
+          },
+        ]);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+  });
+}
+
+for (const engine of ENGINES) {
   describe(`verifyStore on ${engine.name}: the versions of bad blobs`, () => {
     const t = useDb(engine);
     it("are looked up a batch of hashes per query, not one query per blob", async () => {
@@ -132,38 +314,45 @@ for (const engine of ENGINES) {
         );
         await rm(root, { recursive: true, force: true });
         await mkdir(root);
-        // Count the queries that read versions.
+        // Count the queries sent to the database (all reads). transformResult runs
+        // once per executed query; transformQuery also runs for each subquery
+        // builder (the union of blob columns).
         const seen: string[] = [];
         const counting: KyselyPlugin = {
-          transformQuery: (args) => {
-            if (args.node.kind === "SelectQueryNode") seen.push(args.node.kind);
-            return args.node;
+          transformQuery: (args) => args.node,
+          transformResult: async (args) => {
+            seen.push("query");
+            return args.result;
           },
-          transformResult: async (args) => args.result,
         };
         const db = { ...t.db(), kysely: t.db().kysely.withPlugin(counting) };
 
         const r = await verifyStore(db, store, { sample: 0 });
         expect(r.problems).toHaveLength(5);
-        // count + one page of hashes + the empty page + one uses batch.
-        expect(seen).toHaveLength(4);
+        // Two counts + one page of hashes + the empty page + one uses batch
+        // (a versions and a renditions query).
+        expect(seen).toHaveLength(6);
         const byVersion = (sha: string) =>
           versions
             .filter((v) => v.body_sha256 === sha)
             .map((v) => ({ id: v.id, page_id: v.page_id, number: v.number }))
             .sort((a, b) => a.page_id.localeCompare(b.page_id) || a.number - b.number);
         expect(r.problems).toEqual(
-          [...shas]
-            .sort()
-            .map((sha) => ({ sha256: sha, problem: "missing", versions: byVersion(sha) })),
+          [...shas].sort().map((sha) => ({
+            sha256: sha,
+            problem: "missing",
+            kinds: ["body"],
+            versions: byVersion(sha),
+            renditions: [],
+          })),
         );
 
         // Batches of 2: three uses queries for five problems, same answer.
         seen.length = 0;
         const paged = await verifyStore(db, store, { sample: 0, pageSize: 2 });
         expect(paged.problems).toEqual(r.problems);
-        // count + 3 full/partial pages + the empty page + 3 uses batches.
-        expect(seen).toHaveLength(8);
+        // Two counts + 3 full/partial pages + the empty page + 3 uses batches of two queries.
+        expect(seen).toHaveLength(12);
       } finally {
         await rm(root, { recursive: true, force: true });
       }

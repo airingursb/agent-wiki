@@ -1,10 +1,11 @@
 /**
- * `awiki server verify` (§18.3): the restore check. Every `versions.body_sha256`
- * must name a blob in the store (I3, §6.6), and a random sample of those blobs
- * is read back and re-hashed. Works on SQLite and Postgres, disk and S3; it
- * only reads, through the same `Db` and `BlobStore` the server uses. A SQLite
- * file is first run through `PRAGMA quick_check`. Only version bodies are
- * checked: renditions, assets and avatars are not.
+ * `awiki server verify` (§18.3): the restore check. Every blob a version body
+ * (`versions.body_sha256`) or a rendition (`renditions.markdown_sha256`,
+ * `data_sha256`) names must be in the store (I3, §6.6), and a random sample of
+ * those blobs is read back and re-hashed. Works on SQLite and Postgres, disk
+ * and S3; it only reads, through the same `Db` and `BlobStore` the server
+ * uses. A SQLite file is first run through `PRAGMA quick_check`. Avatars are
+ * not checked; assets have no table yet (v0.4, §6.4).
  */
 import { existsSync } from "node:fs";
 import { AwikiError, isAwikiError } from "@awiki/core";
@@ -31,18 +32,35 @@ export interface VersionUse {
   number: number;
 }
 
+/** A rendition (of version `version_id`) that names the blob as its Markdown or its data. */
+export interface RenditionUse {
+  version_id: string;
+  page_id: string;
+  number: number;
+  part: "markdown" | "data";
+}
+
+/** What can refer to a blob. `asset` joins when the assets table lands (v0.4). */
+export type BlobKind = "body" | "rendition";
+
 export interface BlobProblem {
   sha256: string;
   problem: "missing" | "corrupt";
+  /** What refers to this blob, in this order: from `versions` and `renditions` below. */
+  kinds: BlobKind[];
   /** The versions whose body is this blob. */
   versions: VersionUse[];
+  /** The renditions whose Markdown or data is this blob. */
+  renditions: RenditionUse[];
 }
 
 export interface VerifyReport {
   ok: boolean;
   /** Version rows checked. */
   versions: number;
-  /** Distinct body blobs they name. */
+  /** Rendition rows checked. */
+  renditions: number;
+  /** Distinct blobs they name (bodies and renditions together). */
   blobs: number;
   /** Blobs read back and re-hashed. */
   rehashed: number;
@@ -59,7 +77,11 @@ export interface VerifyOptions {
 }
 
 const CONCURRENCY = 16;
-/** Hashes per `body_sha256 in (…)` query; well under SQLite's bound-parameter limit. */
+/**
+ * Hashes per `… in (…)` lookup of the rows that use bad blobs. The renditions
+ * lookup binds them twice (Markdown and data): 1000 parameters, well under
+ * SQLite's bound-parameter limit.
+ */
 const USES_BATCH = 500;
 
 async function inBatches<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -101,6 +123,18 @@ export async function verifyStore(
     .selectFrom("versions")
     .select((eb) => eb.fn.countAll<number>().as("n"))
     .executeTakeFirstOrThrow();
+  const renditionsCounted = await q
+    .selectFrom("renditions")
+    .select((eb) => eb.fn.countAll<number>().as("n"))
+    .executeTakeFirstOrThrow();
+  // Every column that names a blob, deduplicated by the union: a blob used by
+  // a body and a rendition (a Markdown page's body can be its own Markdown
+  // rendition) is checked, sampled and counted once.
+  const referenced = q
+    .selectFrom("versions")
+    .select("body_sha256 as sha256")
+    .union(q.selectFrom("renditions").select("markdown_sha256 as sha256"))
+    .union(q.selectFrom("renditions").select("data_sha256 as sha256"));
   const missing: string[] = [];
   // Reservoir sample of present blobs, so the whole list is never in memory.
   const reservoir: string[] = [];
@@ -109,15 +143,14 @@ export async function verifyStore(
   let after = "";
   for (;;) {
     const rows = await q
-      .selectFrom("versions")
-      .select("body_sha256")
-      .distinct()
-      .where("body_sha256", ">", after)
-      .orderBy("body_sha256")
+      .selectFrom(referenced.as("r"))
+      .select("r.sha256")
+      .where("r.sha256", ">", after)
+      .orderBy("r.sha256")
       .limit(pageSize)
       .execute();
     if (rows.length === 0) break;
-    const shas = rows.map((r) => r.body_sha256);
+    const shas = rows.map((r) => r.sha256);
     after = shas[shas.length - 1] as string;
     distinct += shas.length;
     const found = await inBatches(shas, (sha) => blobs.has(sha));
@@ -145,31 +178,56 @@ export async function verifyStore(
     if (v === "missing" || v === "corrupt") bad.push({ sha256, problem: v });
   });
 
-  // The versions that use each bad blob, a batch of hashes per query:
-  // versions.body_sha256 has no index, so one query per blob would scan the
-  // table once per problem.
-  const uses = new Map<string, VersionUse[]>();
+  // The versions and renditions that use each bad blob, a batch of hashes per
+  // query: none of the blob columns has an index, so one query per blob would
+  // scan the tables once per problem.
+  const bodyUses = new Map<string, VersionUse[]>();
+  const renditionUses = new Map<string, RenditionUse[]>();
+  const add = <T>(map: Map<string, T[]>, sha: string, use: T) => {
+    const list = map.get(sha) ?? [];
+    list.push(use);
+    map.set(sha, list);
+  };
   const batch = Math.min(pageSize, USES_BATCH);
   for (let i = 0; i < bad.length; i += batch) {
     const shas = bad.slice(i, i + batch).map((b) => b.sha256);
-    const rows = await q
+    const versions = await q
       .selectFrom("versions")
       .select(["id", "page_id", "number", "body_sha256"])
       .where("body_sha256", "in", shas)
       .orderBy("page_id")
       .orderBy("number")
       .execute();
-    for (const { body_sha256, ...use } of rows) {
-      const list = uses.get(body_sha256) ?? [];
-      list.push(use);
-      uses.set(body_sha256, list);
+    for (const { body_sha256, ...use } of versions) add(bodyUses, body_sha256, use);
+    const renditions = await q
+      .selectFrom("renditions as r")
+      .innerJoin("versions as v", "v.id", "r.version_id")
+      .select(["r.version_id", "v.page_id", "v.number", "r.markdown_sha256", "r.data_sha256"])
+      .where((eb) => eb.or([eb("r.markdown_sha256", "in", shas), eb("r.data_sha256", "in", shas)]))
+      .orderBy("v.page_id")
+      .orderBy("v.number")
+      .execute();
+    const wanted = new Set(shas);
+    for (const { markdown_sha256, data_sha256, ...use } of renditions) {
+      if (wanted.has(markdown_sha256))
+        add(renditionUses, markdown_sha256, { ...use, part: "markdown" as const });
+      if (wanted.has(data_sha256))
+        add(renditionUses, data_sha256, { ...use, part: "data" as const });
     }
   }
-  const problems: BlobProblem[] = bad.map((b) => ({ ...b, versions: uses.get(b.sha256) ?? [] }));
+  const problems: BlobProblem[] = bad.map((b) => {
+    const versions = bodyUses.get(b.sha256) ?? [];
+    const renditions = renditionUses.get(b.sha256) ?? [];
+    const kinds: BlobKind[] = [];
+    if (versions.length) kinds.push("body");
+    if (renditions.length) kinds.push("rendition");
+    return { ...b, kinds, versions, renditions };
+  });
   problems.sort((a, b) => a.sha256.localeCompare(b.sha256));
   return {
     ok: problems.length === 0,
     versions: Number(counted.n),
+    renditions: Number(renditionsCounted.n),
     blobs: distinct,
     rehashed: reservoir.length,
     problems,
