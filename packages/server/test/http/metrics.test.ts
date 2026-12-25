@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { enqueueJob } from "../../src/index.js";
 import { isPrivateAddress } from "../../src/routes/metrics.js";
 import { ENGINES, uniq } from "../store/harness.js";
-import { useApp } from "./app.js";
+import { CONFIG, useApp } from "./app.js";
 
 describe("isPrivateAddress", () => {
   it.each([
@@ -70,6 +70,56 @@ for (const engine of ENGINES) {
       const res = await fromIp("8.8.8.8", { Authorization: `Bearer ${readOnly.secret}` });
       expect(res.status).toBe(403);
       expect(await res.json()).toMatchObject({ error: { details: { reason: "scope" } } });
+    });
+  });
+
+  describe(`GET /metrics private-network rule (${engine.name})`, () => {
+    describe("trust_proxy = 0", () => {
+      const t = useApp(engine);
+      const from = (ip: string, headers: Record<string, string> = {}) =>
+        t.app().request("/metrics", { headers }, { incoming: { socket: { remoteAddress: ip } } });
+
+      it("lets a private socket peer in when no proxy header is present", async () => {
+        expect((await from("127.0.0.1")).status).toBe(200);
+      });
+
+      it.each([
+        ["X-Forwarded-For", "203.0.113.9"],
+        ["X-Forwarded-For", "10.0.0.1"],
+        ["Forwarded", "for=203.0.113.9"],
+        ["X-Real-IP", "203.0.113.9"],
+      ])("refuses a private peer whose request carries %s: %s", async (name, value) => {
+        // A proxy that trust_proxy does not declare: the peer is the proxy.
+        const res = await from("10.0.0.2", { [name]: value });
+        expect(res.status).toBe(401);
+      });
+    });
+
+    describe("trust_proxy = 2", () => {
+      const t = useApp(engine, { ...CONFIG, trustProxy: 2 });
+      const from = (ip: string, xff?: string) =>
+        t
+          .app()
+          .request(
+            "/metrics",
+            { headers: xff === undefined ? {} : { "X-Forwarded-For": xff } },
+            { incoming: { socket: { remoteAddress: ip } } },
+          );
+
+      it("judges the second entry from the right", async () => {
+        expect((await from("10.0.0.2", "203.0.113.9, 10.1.1.1, 10.0.0.3")).status).toBe(200);
+        expect((await from("10.0.0.2", "10.1.1.1, 203.0.113.9, 10.0.0.3")).status).toBe(401);
+      });
+
+      it("refuses fewer hops than trusted proxies, without falling back", async () => {
+        // The old fallback took hops[0] (client-written) or the private socket.
+        expect((await from("10.0.0.2", "10.1.1.1")).status).toBe(401);
+        expect((await from("10.0.0.2")).status).toBe(401);
+      });
+
+      it("refuses when the nearest peer is public (a client on the open port)", async () => {
+        expect((await from("203.0.113.7", "10.1.1.1, 10.0.0.3")).status).toBe(401);
+      });
     });
   });
 }

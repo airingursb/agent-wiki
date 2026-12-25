@@ -109,8 +109,32 @@ function addressOf(server: ServerType): string {
   return `http://${host}:${a.port}`;
 }
 
-/** How long `close` waits for running jobs before handing them back to the queue. */
-const JOB_SHUTDOWN_MS = 20_000;
+export interface ShutdownParts {
+  /** Stop listening and wait for open connections (SSE included) to end. */
+  servers: Array<() => Promise<void>>;
+  indexer: { close(): Promise<void> };
+  jobs: { close(timeoutMs: number): Promise<void> };
+  jobShutdownMs: number;
+  db: { close(): Promise<void> };
+}
+
+/**
+ * Stops everything, the database last. The job worker stops claiming at once,
+ * alongside the HTTP servers rather than after them: open connections (SSE)
+ * can keep a server closing for a long time, and the worker would go on
+ * taking jobs it then has to hand back. Within `jobShutdownMs` running jobs
+ * finish or go back to the queue.
+ */
+export async function shutDown(p: ShutdownParts): Promise<void> {
+  await Promise.all([
+    p.jobs.close(p.jobShutdownMs),
+    (async () => {
+      await Promise.all(p.servers.map((close) => close()));
+      await p.indexer.close();
+    })(),
+  ]);
+  await p.db.close();
+}
 
 const isLoopback = (url: string) =>
   /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(new URL(url).hostname);
@@ -188,12 +212,14 @@ export async function startServer(
       db,
       bootstrapPassword,
       warnings,
-      async close() {
-        await Promise.all(opened.map((s) => new Promise<void>((r) => s.close(() => r()))));
-        // Running jobs finish, or go back to the queue, before the database closes.
-        await Promise.all([indexer.close(), jobs.close(JOB_SHUTDOWN_MS)]);
-        await db.close();
-      },
+      close: () =>
+        shutDown({
+          servers: opened.map((s) => () => new Promise<void>((r) => s.close(() => r()))),
+          indexer,
+          jobs,
+          jobShutdownMs: start.jobShutdownMs,
+          db,
+        }),
     };
   } catch (err) {
     await Promise.all(opened.map((s) => new Promise<void>((r) => s.close(() => r()))));

@@ -8,8 +8,8 @@
  */
 import { BlockList, isIP } from "node:net";
 import { AwikiError, isModerator } from "@awiki/core";
-import type { Hono } from "hono";
-import { clientIp } from "../http/client-ip.js";
+import type { Context, Hono } from "hono";
+import { strictClientIp } from "../http/client-ip.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
 import { jobCounts } from "../jobs/queue.js";
 import { readCtx } from "../store/tx.js";
@@ -34,6 +34,17 @@ export function isPrivateAddress(address: string): boolean {
   return false;
 }
 
+/**
+ * Whether the client is on a private network, as far as can be told for
+ * sure (`strictClientIp`): behind a proxy that `trust_proxy` does not
+ * declare, every request would otherwise come from a private address. The
+ * reverse proxy should block `/metrics` from the internet anyway (§18.6).
+ */
+export function fromPrivateNetwork(c: Context, trustProxy: number): boolean {
+  const ip = strictClientIp(c, trustProxy, isPrivateAddress);
+  return ip !== null && isPrivateAddress(ip);
+}
+
 /** Escapes a Prometheus label value. */
 function label(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
@@ -43,7 +54,7 @@ export function metricsRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   app.get("/metrics", async (c) => {
     const auth = c.get("auth");
     const actor = auth.actor;
-    if (!isModerator(actor) && !isPrivateAddress(clientIp(c, deps.config.trustProxy ?? 0))) {
+    if (!isModerator(actor) && !fromPrivateNetwork(c, deps.config.trustProxy ?? 0)) {
       const hint =
         "Scrape from a private address, or send an admin's token with the admin scope (`awiki token create --scopes admin`).";
       if (actor.kind === "anonymous")

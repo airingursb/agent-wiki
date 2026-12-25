@@ -7,6 +7,7 @@ import {
   type JobHandler,
   JobWorker,
   jobCounts,
+  MIN_LEASE_MS,
   openPostgres,
   readCtx,
 } from "../../src/index.js";
@@ -22,6 +23,21 @@ async function until(check: () => boolean | Promise<boolean>, ms = 10_000): Prom
 }
 
 const quiet = { log: () => {} };
+
+interface Gate {
+  started: boolean;
+  wait: Promise<void>;
+  open: () => void;
+}
+
+/** A handler holds on `wait` until the test calls `open`. */
+function gate(): Gate {
+  let open!: () => void;
+  const wait = new Promise<void>((r) => {
+    open = r;
+  });
+  return { started: false, wait, open };
+}
 
 for (const engine of ENGINES) {
   describe(`jobs (${engine.name})`, () => {
@@ -280,6 +296,250 @@ for (const engine of ENGINES) {
       });
       expect(await next.drain()).toBe(1);
       expect(await getJob(ctx(), id)).toMatchObject({ state: "done", attempts: 2 });
+    });
+
+    it("rejects a lease too short to renew, and a non-positive timeout", () => {
+      expect(() => new JobWorker({ db: t.db(), handlers: {}, leaseMs: 1000 })).toThrow(/leaseMs/);
+      expect(
+        () => new JobWorker({ db: t.db(), handlers: { x: { timeoutMs: 0, run: async () => {} } } }),
+      ).toThrow(/timeoutMs/);
+    });
+
+    it.each(["succeeds", "throws"])(
+      "leaves the new holder's row alone when a worker whose lease ran out %s",
+      async (how) => {
+        const type = uniq("fence");
+        const { id } = await enqueueJob(ctx(), { type, key: `${type}:1` });
+        const a = gate();
+        const b = gate();
+        const worker = (g: Gate) =>
+          new JobWorker({
+            db: t.db(),
+            clock: t.clock,
+            leaseMs: MIN_LEASE_MS,
+            handlers: {
+              [type]: {
+                backoffMs: () => 0,
+                run: async () => {
+                  g.started = true;
+                  await g.wait;
+                  if (g === a && how === "throws") throw new Error("late failure");
+                },
+              },
+            },
+            ...quiet,
+          });
+        const aDrain = worker(a).drain();
+        await until(() => a.started);
+        // A stalls past its lease; B takes the job over.
+        t.clock.advance(MIN_LEASE_MS + 1);
+        const bDrain = worker(b).drain();
+        await until(() => b.started);
+        const held = await getJob(ctx(), id);
+        expect(held).toMatchObject({ state: "running", attempts: 2 });
+
+        a.open();
+        await aDrain;
+        expect(await getJob(ctx(), id)).toEqual(held);
+
+        b.open();
+        await bDrain;
+        expect(await getJob(ctx(), id)).toMatchObject({ state: "done", attempts: 2 });
+      },
+    );
+
+    it("renews the lease while the handler runs", async () => {
+      const type = uniq("renew");
+      const { id } = await enqueueJob(ctx(), { type, key: `${type}:1` });
+      const g = gate();
+      const worker = new JobWorker({
+        db: t.db(),
+        clock: t.clock,
+        leaseMs: MIN_LEASE_MS,
+        handlers: {
+          [type]: {
+            run: async () => {
+              g.started = true;
+              await g.wait;
+            },
+          },
+        },
+        ...quiet,
+      });
+      const draining = worker.drain();
+      await until(() => g.started);
+      expect((await getJob(ctx(), id))?.locked_until).toBe(t.clock.now() + MIN_LEASE_MS);
+      t.clock.advance(500);
+      // Renewals run every third of the lease (1 s here).
+      await until(
+        async () => (await getJob(ctx(), id))?.locked_until === t.clock.now() + MIN_LEASE_MS,
+        5000,
+      );
+      g.open();
+      await draining;
+      expect(await getJob(ctx(), id)).toMatchObject({ state: "done", locked_until: null });
+    });
+
+    it("aborts a handler whose lease another worker took, and writes nothing", async () => {
+      const type = uniq("lost");
+      const { id } = await enqueueJob(ctx(), { type, key: `${type}:1` });
+      let signal: AbortSignal | undefined;
+      const worker = new JobWorker({
+        db: t.db(),
+        clock: t.clock,
+        leaseMs: MIN_LEASE_MS,
+        handlers: {
+          [type]: {
+            run: (_p, job) =>
+              new Promise<void>((resolve) => {
+                signal = job.signal;
+                // Returns normally once stopped: that result must not be recorded.
+                job.signal.addEventListener("abort", () => resolve());
+              }),
+          },
+        },
+        ...quiet,
+      });
+      const draining = worker.drain();
+      await until(() => signal !== undefined);
+      // Another worker took it over meanwhile: attempt 2 under its own lease.
+      await t
+        .db()
+        .kysely.updateTable("jobs")
+        .set({ attempts: 2, locked_until: t.clock.now() + 60_000 })
+        .where("id", "=", id)
+        .execute();
+      const taken = await getJob(ctx(), id);
+      await until(() => signal?.aborted === true, 5000);
+      await draining;
+      expect(String(signal?.reason)).toMatch(/lease lost/);
+      expect(await getJob(ctx(), id)).toEqual(taken);
+      expect(worker.runningJobs()).toEqual([]);
+    });
+
+    it("keeps track of a job it claimed again after its own lease ran out", async () => {
+      const type = uniq("reclaim");
+      const { id } = await enqueueJob(ctx(), { type, key: `${type}:1` });
+      const first = gate();
+      const second = gate();
+      const worker = new JobWorker({
+        db: t.db(),
+        clock: t.clock,
+        leaseMs: MIN_LEASE_MS,
+        handlers: {
+          [type]: {
+            run: async (_p, job) => {
+              const g = job.attempt === 1 ? first : second;
+              g.started = true;
+              await g.wait;
+            },
+          },
+        },
+        ...quiet,
+      });
+      const firstDrain = worker.drain();
+      await until(() => first.started);
+      t.clock.advance(MIN_LEASE_MS + 1);
+      const secondDrain = worker.drain();
+      await until(() => second.started);
+
+      first.open();
+      await firstDrain;
+      // The stale attempt ending must not forget the live one.
+      expect(worker.runningJobs()).toEqual([id]);
+      second.open();
+      await secondDrain;
+      expect(worker.runningJobs()).toEqual([]);
+      expect(await getJob(ctx(), id)).toMatchObject({ state: "done", attempts: 2 });
+    });
+
+    it("aborts a handler past its timeout and counts the attempt as failed", async () => {
+      const type = uniq("hung");
+      const { id } = await enqueueJob(ctx(), { type, key: `${type}:1` });
+      const signals: AbortSignal[] = [];
+      const worker = new JobWorker({
+        db: t.db(),
+        clock: t.clock,
+        handlers: {
+          [type]: {
+            timeoutMs: 50,
+            maxAttempts: 2,
+            backoffMs: () => 0,
+            // Ignores its signal and never returns.
+            run: (_p, job) => {
+              signals.push(job.signal);
+              return new Promise<void>(() => {});
+            },
+          },
+        },
+        ...quiet,
+      });
+      // Without a timeout this never returns.
+      expect(await worker.drain()).toBe(2);
+      expect(signals.map((s) => s.aborted)).toEqual([true, true]);
+      expect(await getJob(ctx(), id)).toMatchObject({
+        state: "failed",
+        attempts: 2,
+        last_error: "timed out after 50 ms",
+        locked_until: null,
+      });
+      expect(worker.runningJobs()).toEqual([]);
+    });
+
+    it("hands back, unrun, a job claimed while shutdown began", async () => {
+      const type = uniq("late");
+      const { id } = await enqueueJob(ctx(), { type, key: `${type}:1`, runAfter: 1 });
+      let ran = false;
+      let closing: Promise<void> | undefined;
+      let worker: JobWorker | undefined;
+      // The claim reads the clock inside its transaction: close right then.
+      const clock = {
+        now: () => {
+          if (worker && !closing) closing = worker.close(10_000);
+          return t.clock.now();
+        },
+      };
+      worker = new JobWorker({
+        db: t.db(),
+        clock,
+        handlers: {
+          [type]: {
+            run: async () => {
+              ran = true;
+            },
+          },
+        },
+        pollMs: 10,
+        ...quiet,
+      });
+      worker.start();
+      await until(() => closing !== undefined);
+      await closing;
+      await until(async () => (await getJob(ctx(), id))?.state !== "running");
+      expect(ran).toBe(false);
+      expect(await getJob(ctx(), id)).toMatchObject({
+        state: "queued",
+        attempts: 0,
+        run_after: 1,
+        locked_until: null,
+      });
+    });
+
+    it("returns from close only once abandoned handlers no longer hold the worker", async () => {
+      const type = uniq("deaf");
+      const { id } = await enqueueJob(ctx(), { type, key: `${type}:1` });
+      const worker = new JobWorker({
+        db: t.db(),
+        // Ignores its signal and never returns.
+        handlers: { [type]: { run: () => new Promise<void>(() => {}) } },
+        pollMs: 10,
+        ...quiet,
+      });
+      worker.start();
+      await until(() => worker.runningJobs().includes(id));
+      await worker.close(50);
+      expect(worker.runningJobs()).toEqual([]);
+      expect(await getJob(ctx(), id)).toMatchObject({ state: "queued", attempts: 1 });
     });
 
     describe("two workers on one queue", () => {

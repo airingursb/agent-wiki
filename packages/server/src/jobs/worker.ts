@@ -12,19 +12,39 @@
  * Leases: a running job's lease is renewed while its handler runs. A job whose
  * lease ran out (its instance died) is ready again; if that was its last
  * attempt, it is marked failed instead, so a job that kills its process
- * cannot loop forever.
+ * cannot loop forever. Leases compare `locked_until` with each instance's own
+ * clock, so instances need roughly synchronised clocks; the default 5-minute
+ * lease tolerates skew of seconds. Every write about a running job is fenced
+ * on (id, state = running, attempts): a worker whose lease ran out and was
+ * taken over changes nothing. When a renewal finds the lease gone, the
+ * handler's `signal` is aborted and its result is dropped.
  *
- * Failures: a handler that throws is retried after an exponential backoff
- * until `maxAttempts`; then the job is `failed`, with the last error and the
- * number of attempts kept on the row.
+ * Failures: a handler that throws, or runs past its `timeoutMs`, is retried
+ * after an exponential backoff until `maxAttempts`; then the job is `failed`,
+ * with the last error and the number of attempts kept on the row. A timed-out
+ * handler is aborted (`signal`) and left behind: the worker moves on.
  *
  * Shutdown: `close` stops claiming and waits for running handlers. Past the
  * timeout it aborts them (`signal`) and puts their jobs back in the queue, so
  * no job is lost; jobs are idempotent (§4.5), so running one again is safe.
+ *
+ * Privacy (hard rule 9): `last_error` and the log are readable by operators
+ * who may not be able to read every page. Handlers must not put page titles,
+ * page ids or page text in thrown errors or log lines; the job key is the
+ * only reference to the work that leaves the handler.
  */
 import type { Db } from "../db/connect.js";
 import type { JobsTable } from "../db/schema.js";
-import { type Clock, transaction } from "../store/tx.js";
+import type { Clock } from "../store/tx.js";
+import {
+  type Claimed,
+  claimJob,
+  markDone,
+  markFailed,
+  releaseJob,
+  renewLease,
+  unclaimJob,
+} from "./rows.js";
 
 export interface JobRun {
   id: string;
@@ -32,16 +52,26 @@ export interface JobRun {
   type: string;
   /** 1 on the first run. */
   attempt: number;
-  /** Aborted when the server shuts down before the handler finished. */
+  /**
+   * Aborted when the job must stop: the server shuts down, the handler ran
+   * past `timeoutMs`, or the lease was lost to another worker. Whatever the
+   * handler does after that is not recorded.
+   */
   signal: AbortSignal;
 }
 
 export interface JobHandler {
+  /**
+   * Does the work. Errors thrown here end up in `jobs.last_error` and the
+   * server log: never put page titles, ids or text in them (hard rule 9).
+   */
   run(payload: unknown, job: JobRun): Promise<void>;
   /** Runs before the job is marked failed. Default 5. */
   maxAttempts?: number;
   /** Wait before attempt `attempt + 1`, after attempt `attempt` failed. Default: `defaultBackoff`. */
   backoffMs?: (attempt: number) => number;
+  /** How long one attempt may run before it is aborted and counted as failed. Default 10 min. */
+  timeoutMs?: number;
 }
 
 export type JobHandlers = Record<string, JobHandler>;
@@ -54,12 +84,21 @@ export interface JobWorkerOptions {
   concurrency?: number;
   /** How often an idle worker looks for jobs. Default 1 s. */
   pollMs?: number;
-  /** How long a claim holds before another worker may take the job. Renewed while running. Default 5 min. */
+  /**
+   * How long a claim holds before another worker may take the job. Renewed
+   * every third of it while running. Default 5 min; at least `MIN_LEASE_MS`.
+   */
   leaseMs?: number;
   log?: (message: string) => void;
 }
 
 export const DEFAULT_MAX_ATTEMPTS = 5;
+export const DEFAULT_TIMEOUT_MS = 10 * 60_000;
+export const DEFAULT_LEASE_MS = 5 * 60_000;
+/** Renewals run at most this often. */
+const MIN_RENEW_MS = 1000;
+/** Shortest lease: three renewals fit in it. */
+export const MIN_LEASE_MS = 3 * MIN_RENEW_MS;
 
 /** 10 s, 20 s, 40 s, … capped at one hour. */
 export function defaultBackoff(attempt: number): number {
@@ -68,15 +107,25 @@ export function defaultBackoff(attempt: number): number {
 
 const MAX_ERROR_LENGTH = 2000;
 
-interface Claimed {
-  row: JobsTable;
-  attempt: number;
-}
+/** How an attempt ended. Only `ok` and `error` are written to the row by `execute`. */
+type Outcome =
+  | { kind: "ok" }
+  | { kind: "error"; error: unknown }
+  /** Shutdown handed the job back; `close` wrote the row. */
+  | { kind: "released" }
+  /** Another worker holds the job now; nothing to write. */
+  | { kind: "lost" };
 
 interface Running {
-  abort: AbortController;
+  id: string;
   attempt: number;
+  abort: AbortController;
+  /** Stops waiting for the handler: aborts it and ends the attempt with `outcome`. */
+  abandon(reason: Error, outcome: Outcome): void;
 }
+
+/** One running attempt: a job can be claimed again by this same worker once its lease ran out. */
+const runKey = (id: string, attempt: number) => `${id}#${attempt}`;
 
 export class JobWorker {
   private readonly db: Db;
@@ -90,9 +139,8 @@ export class JobWorker {
   private loops: Promise<void>[] = [];
   private stopping = false;
   private sleepers = new Set<() => void>();
+  /** By `runKey`. */
   private running = new Map<string, Running>();
-  /** Jobs handed back to the queue at shutdown; their late results are dropped. */
-  private released = new Set<string>();
 
   constructor(options: JobWorkerOptions) {
     this.db = options.db;
@@ -101,7 +149,13 @@ export class JobWorker {
     this.concurrency =
       options.db.dialect === "sqlite" ? 1 : Math.max(1, Math.floor(options.concurrency ?? 1));
     this.pollMs = options.pollMs ?? 1000;
-    this.leaseMs = options.leaseMs ?? 5 * 60_000;
+    this.leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
+    if (!(this.leaseMs >= MIN_LEASE_MS))
+      throw new Error(`leaseMs must be at least ${MIN_LEASE_MS} ms (three renewals)`);
+    for (const [type, h] of Object.entries(this.handlers)) {
+      if (h.timeoutMs !== undefined && !(h.timeoutMs > 0))
+        throw new Error(`timeoutMs of job type ${type} must be positive`);
+    }
     this.log = options.log ?? (() => {});
   }
 
@@ -128,7 +182,7 @@ export class JobWorker {
       const claimed = await this.claim();
       if (claimed === "again") continue;
       if (!claimed) break;
-      await this.execute(claimed);
+      if (!(await this.runClaimed(claimed))) break;
       ran += 1;
     }
     return ran;
@@ -136,34 +190,37 @@ export class JobWorker {
 
   /** Job ids whose handlers are running in this worker. */
   runningJobs(): string[] {
-    return [...this.running.keys()];
+    return [...new Set([...this.running.values()].map((r) => r.id))];
   }
 
   /**
    * Stops claiming and waits up to `timeoutMs` for running handlers. Those
-   * still running then are aborted and their jobs queued again.
+   * still running then are aborted and their jobs queued again. Resolves once
+   * the worker has stopped touching the database.
    */
   async close(timeoutMs = 30_000): Promise<void> {
     this.stopping = true;
     this.wake();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const all = Promise.all(this.loops);
     const timedOut = await Promise.race([
-      Promise.all(this.loops).then(() => false),
+      all.then(() => false),
       new Promise<boolean>((resolve) => {
         timer = setTimeout(() => resolve(true), timeoutMs);
       }),
     ]);
     clearTimeout(timer);
     if (!timedOut) return;
-    for (const [id, run] of this.running) {
-      this.released.add(id);
-      run.abort.abort(new Error("server shutting down"));
+    for (const run of [...this.running.values()]) {
+      run.abandon(new Error("server shutting down"), { kind: "released" });
       try {
-        await this.release(id, run.attempt);
+        await releaseJob(this.db, run.id, run.attempt, this.clock.now());
       } catch (err) {
-        this.log(`jobs: could not hand back ${id}: ${(err as Error).message}`);
+        this.log(`jobs: could not hand back ${run.id}: ${(err as Error).message}`);
       }
     }
+    // The loops end now: every attempt was abandoned, so none waits for its handler.
+    await all;
   }
 
   private async loop(): Promise<void> {
@@ -175,7 +232,7 @@ export class JobWorker {
           await this.sleep();
           continue;
         }
-        await this.execute(claimed);
+        await this.runClaimed(claimed);
       } catch (err) {
         if (this.stopping) return;
         this.log(`jobs: ${(err as Error).message}`);
@@ -201,81 +258,73 @@ export class JobWorker {
     return this.handlers[type]?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   }
 
+  /**
+   * Runs a claimed job, unless `close` began while the claim was in flight:
+   * then the claim is undone and the handler never starts. False in that case.
+   */
+  private async runClaimed(claimed: Claimed): Promise<boolean> {
+    if (this.stopping) {
+      await unclaimJob(this.db, claimed, this.clock.now());
+      return false;
+    }
+    await this.execute(claimed);
+    return true;
+  }
+
   /** One ready job marked running, null when none is ready, "again" after a lost race. */
   private claim(): Promise<Claimed | null | "again"> {
-    const types = Object.keys(this.handlers);
-    if (types.length === 0) return Promise.resolve(null);
-    return transaction(
-      this.db,
-      async (tx) => {
-        const now = tx.now();
-        let pick = tx.q
-          .selectFrom("jobs")
-          .selectAll()
-          .where("type", "in", types)
-          .where((eb) =>
-            eb.or([
-              eb.and([eb("state", "=", "queued"), eb("run_after", "<=", now)]),
-              eb.and([eb("state", "=", "running"), eb("locked_until", "<=", now)]),
-            ]),
-          )
-          .orderBy("run_after")
-          .orderBy("id")
-          .limit(1);
-        if (this.db.dialect === "pg") pick = pick.forUpdate().skipLocked();
-        const row = await pick.executeTakeFirst();
-        if (!row) return null;
-        if (row.state === "running" && row.attempts >= this.maxAttempts(row.type)) {
-          await tx.q
-            .updateTable("jobs")
-            .set({
-              state: "failed",
-              locked_until: null,
-              last_error: `lease expired during attempt ${row.attempts}; the worker running it stopped`,
-              updated_at: now,
-            })
-            .where("id", "=", row.id)
-            .where("state", "=", "running")
-            .where("attempts", "=", row.attempts)
-            .execute();
-          this.log(`jobs: ${row.key} failed: its worker stopped during the last attempt`);
-          return "again";
-        }
-        const attempt = row.attempts + 1;
-        const claimed = await tx.q
-          .updateTable("jobs")
-          .set({
-            state: "running",
-            attempts: attempt,
-            locked_until: now + this.leaseMs,
-            updated_at: now,
-          })
-          .where("id", "=", row.id)
-          .where("state", "=", row.state)
-          .where("attempts", "=", row.attempts)
-          .executeTakeFirst();
-        if (Number(claimed.numUpdatedRows) === 0) return "again";
-        return { row, attempt };
-      },
-      this.clock,
-    );
+    return claimJob(this.db, this.clock, {
+      types: Object.keys(this.handlers),
+      leaseMs: this.leaseMs,
+      maxAttempts: (type) => this.maxAttempts(type),
+      log: this.log,
+    });
   }
 
   private async execute({ row, attempt }: Claimed): Promise<void> {
     const handler = this.handlers[row.type];
+    const key = runKey(row.id, attempt);
     const abort = new AbortController();
-    this.running.set(row.id, { abort, attempt });
+    let settle!: (outcome: Outcome) => void;
+    const abandoned = new Promise<Outcome>((resolve) => {
+      settle = resolve;
+    });
+    const run: Running = {
+      id: row.id,
+      attempt,
+      abort,
+      abandon(reason, outcome) {
+        // Settle first: a handler that returns as soon as it is aborted must not win the race.
+        settle(outcome);
+        abort.abort(reason);
+      },
+    };
+    this.running.set(key, run);
+
     const renew = setInterval(
       () => {
-        this.renew(row.id, attempt).catch((err) =>
-          this.log(`jobs: could not renew the lease of ${row.key}: ${(err as Error).message}`),
+        renewLease(this.db, row.id, attempt, this.clock.now(), this.leaseMs).then(
+          (held) => {
+            // Not held because the attempt just ended, or was already stopped: nothing to do.
+            if (held || abort.signal.aborted || this.running.get(key) !== run) return;
+            this.log(`jobs: ${row.key} lost its lease to another worker; stopping it`);
+            run.abandon(new Error("lease lost"), { kind: "lost" });
+          },
+          (err) =>
+            this.log(`jobs: could not renew the lease of ${row.key}: ${(err as Error).message}`),
         );
       },
-      Math.max(1000, Math.floor(this.leaseMs / 3)),
+      Math.max(MIN_RENEW_MS, Math.floor(this.leaseMs / 3)),
     );
     renew.unref();
-    let error: unknown = null;
-    try {
+    const timeoutMs = handler?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const deadline = setTimeout(() => {
+      const error = new Error(`timed out after ${timeoutMs} ms`);
+      run.abandon(error, { kind: "error", error });
+    }, timeoutMs);
+    deadline.unref();
+
+    const work = (async (): Promise<Outcome> => {
       if (!handler) throw new Error(`no handler for job type ${row.type}`);
       await handler.run(JSON.parse(row.payload), {
         id: row.id,
@@ -284,37 +333,23 @@ export class JobWorker {
         attempt,
         signal: abort.signal,
       });
-    } catch (err) {
-      error = err ?? new Error("job failed");
+      return { kind: "ok" };
+    })().catch((err): Outcome => ({ kind: "error", error: err ?? new Error("job failed") }));
+
+    let outcome: Outcome;
+    try {
+      outcome = await Promise.race([work, abandoned]);
     } finally {
       clearInterval(renew);
-      this.running.delete(row.id);
+      clearTimeout(deadline);
+      this.running.delete(key);
     }
-    if (this.released.delete(row.id)) return;
-    if (error === null) await this.finish(row, attempt);
-    else await this.fail(row, attempt, error);
-  }
-
-  private fence(id: string, attempt: number) {
-    return this.db.kysely
-      .updateTable("jobs")
-      .where("id", "=", id)
-      .where("state", "=", "running")
-      .where("attempts", "=", attempt);
-  }
-
-  private async renew(id: string, attempt: number): Promise<void> {
-    const now = this.clock.now();
-    await this.fence(id, attempt)
-      .set({ locked_until: now + this.leaseMs, updated_at: now })
-      .execute();
+    if (outcome.kind === "ok") await this.finish(row, attempt);
+    else if (outcome.kind === "error") await this.fail(row, attempt, outcome.error);
   }
 
   private async finish(row: JobsTable, attempt: number): Promise<void> {
-    const res = await this.fence(row.id, attempt)
-      .set({ state: "done", locked_until: null, last_error: null, updated_at: this.clock.now() })
-      .executeTakeFirst();
-    if (Number(res.numUpdatedRows) === 0)
+    if (!(await markDone(this.db, row.id, attempt, this.clock.now())))
       this.log(`jobs: ${row.key} finished after its lease ran out; another worker has it`);
   }
 
@@ -327,31 +362,15 @@ export class JobWorker {
     const handler = this.handlers[row.type];
     const last = attempt >= this.maxAttempts(row.type);
     const backoff = (handler?.backoffMs ?? defaultBackoff)(attempt);
-    await this.fence(row.id, attempt)
-      .set(
-        last
-          ? { state: "failed", locked_until: null, last_error: message, updated_at: now }
-          : {
-              state: "queued",
-              locked_until: null,
-              last_error: message,
-              run_after: now + Math.max(0, backoff),
-              updated_at: now,
-            },
-      )
-      .execute();
+    const retryAt = last ? null : now + Math.max(0, backoff);
+    if (!(await markFailed(this.db, row.id, attempt, now, message, retryAt))) {
+      this.log(`jobs: ${row.key} failed after its lease ran out; another worker has it`);
+      return;
+    }
     this.log(
       last
         ? `jobs: ${row.key} failed after ${attempt} attempts: ${message}`
         : `jobs: ${row.key} attempt ${attempt} failed, retrying: ${message}`,
     );
-  }
-
-  /** Back to the queue, ready now, keeping the attempt it used. */
-  private async release(id: string, attempt: number): Promise<void> {
-    const now = this.clock.now();
-    await this.fence(id, attempt)
-      .set({ state: "queued", locked_until: null, run_after: now, updated_at: now })
-      .execute();
   }
 }

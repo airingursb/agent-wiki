@@ -31,7 +31,7 @@ export interface Enqueued {
 /**
  * Schedules a job unless one with the same key exists. An existing job is
  * left as it is, whatever its state: `done` work is not redone and a `failed`
- * job is not revived by scheduling it again (see LANE_REPORT open questions).
+ * job is not revived by scheduling it again (open question on #152).
  */
 export async function enqueueJob(ctx: Ctx, job: EnqueueJob): Promise<Enqueued> {
   if (!job.type) throw new Error("job type is required");
