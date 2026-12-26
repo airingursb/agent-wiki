@@ -2021,7 +2021,8 @@ paths:
             schema:
               type: object
               properties:
-                version: { type: string, description: "`3`, `v3` or `v_…`. Default: the live version." }
+                version:
+                  { type: string, description: "`3`, `v3` or `v_…`. Default: the live version." }
                 paper: { $ref: "#/components/schemas/Paper" }
                 landscape: { type: boolean, default: false }
       responses:
