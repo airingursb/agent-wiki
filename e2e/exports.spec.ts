@@ -4,7 +4,7 @@
  * covers, the text of an app, and what a page can reach from there.
  */
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -207,4 +207,60 @@ test("pages get covers, and apps get their text", async ({ page }) => {
   await expect
     .poll(async () => JSON.stringify(await awiki("search", "zanzibar")), { timeout: 30_000 })
     .toContain("Tool");
+});
+
+test("agents see what a comment on an image or an element is about (D48)", async ({ page }) => {
+  // A real picture: 800×400, red on the left and blue on the right, shown at half its size.
+  const png = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    [c.width, c.height] = [800, 400];
+    const g = c.getContext("2d") as CanvasRenderingContext2D;
+    g.fillStyle = "rgb(255,0,0)";
+    g.fillRect(0, 0, 400, 400);
+    g.fillStyle = "rgb(0,0,255)";
+    g.fillRect(400, 0, 400, 400);
+    return c.toDataURL("image/png").split(",")[1] as string;
+  });
+  await writeFile(join(dir, "chart.png"), Buffer.from(png, "base64"));
+  const asset = await awiki("asset", "put", "chart.png");
+  await writeFile(
+    join(dir, "chart.html"),
+    `<title>Chart</title><body style="background:#fff"><div style="height:3000px"></div>
+     <img src="${asset.url}" width="400"><p id="note" style="background:rgb(0,128,0)">Note</p>`,
+  );
+  const made = await awiki("publish", "chart.html");
+  const comment = async (anchor: unknown) => {
+    const res = await page.request.post(`${app}/api/v1/pages/${made.page.id}/comments`, {
+      headers: { Authorization: `Bearer ${env.AWIKI_TOKEN}` },
+      data: { body: "Look here", anchor },
+    });
+    return ((await res.json()) as { id: string }).id;
+  };
+  const area = await comment({
+    type: "image",
+    src: asset.url,
+    rect: { x: 0.5, y: 0, w: 0.5, h: 1 },
+  });
+  const note = await comment({ type: "element", css: "#note", tag: "p", text: "Note" });
+
+  const { items } = await awiki("comments", "chart.html", "--images", "pics");
+  const look = async (id: string) => {
+    const picture = items.find((i: { id: string }) => i.id === id).picture;
+    expect(picture.part).toBe("anchor");
+    const b64 = (await readFile(picture.file)).toString("base64");
+    return page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      [c.width, c.height] = [img.naturalWidth, img.naturalHeight];
+      const g = c.getContext("2d") as CanvasRenderingContext2D;
+      g.drawImage(img, 0, 0);
+      const at = [...g.getImageData(c.width / 2, c.height / 2, 1, 1).data].slice(0, 3);
+      return { width: c.width, height: c.height, at };
+    }, b64);
+  };
+  // 200×200 on the page with a margin of 12, at the image's own two pixels to one.
+  expect(await look(area)).toEqual({ width: 448, height: 448, at: [0, 0, 255] });
+  expect((await look(note)).at[1]).toBeGreaterThan(100);
 });

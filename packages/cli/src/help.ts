@@ -277,7 +277,7 @@ Examples:
   awiki token revoke tk_7f3k2m9qx0ab
 `,
   comments: `Usage: awiki comments <page> [--open | --state open|resolved|all] [--file <source>]
-                      [--limit <n>] [--cursor <c>]
+                      [--images <dir>] [--limit <n>] [--cursor <c>]
 
 Lists a page's comment threads, oldest first, each with its anchor in words
 ("on text … under heading …"), replies and reactions. Comments are written by
@@ -294,6 +294,11 @@ as still there.
   --file <source>   Your local HTML or Markdown source: adds the lines each
                     comment is about, as source: { file, lines: { start, end } }
                     or null when they are not in the file
+  --images <dir>    Saves a picture of what each comment on an element, an
+                    image or a slide is about, and its path as picture:
+                    { file, part }. part "whole" is the whole image, when the
+                    server can't cut out the area (it needs Chromium); null
+                    when there is no picture
   --password <pw>   For password-protected pages
 
 <page> is a page id (pg_…), an awiki://space/slug address, a /p/<id> URL, or a
@@ -303,6 +308,7 @@ Examples:
   awiki comments ./report.html --open --json
   awiki comments ./report.html --open --file ./report.html --json
   awiki comments pg_7f3k2m9qx0ab --state resolved
+  awiki comments ./report.html --open --images ./comments --json
 `,
   comment: `Usage: awiki comment <page> --body <text> [--quote <text> | --element <css>] [--version <n>]
        awiki comment <page> --body <text> --parent <cm_…>

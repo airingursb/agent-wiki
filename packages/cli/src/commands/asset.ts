@@ -211,6 +211,15 @@ async function download(client: ApiClient, id: string): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer());
 }
 
+/** The bytes of an asset, and the file name ending for its type. */
+export async function downloadAsset(
+  client: ApiClient,
+  id: string,
+): Promise<{ data: Uint8Array; ext: string }> {
+  const a = (await client.request<Asset>("GET", `/assets/${id}`)).body;
+  return { data: await download(client, id), ext: EXTENSIONS[a.mime] ?? "" };
+}
+
 async function get(ctx: Ctx, args: ParsedArgs, raw: string | undefined): Promise<Output> {
   const id = assetId(raw);
   const { client } = await signedIn(ctx, args);
