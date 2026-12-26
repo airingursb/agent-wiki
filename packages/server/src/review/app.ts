@@ -24,6 +24,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { contentCsp, injectBridge, markdownDocument } from "../content/app.js";
+import { diagrams } from "../diagrams/index.js";
 import { appPageHtml, setAppPageHeaders } from "../http/app-page.js";
 import { field, jsonBody } from "../http/body.js";
 import { escapeHtml, htmlPage } from "../http/html.js";
@@ -32,7 +33,7 @@ import { type By, type Notes, PEOPLE } from "./notes.js";
 
 export interface Draft {
   name: string;
-  kind: "html" | "md";
+  kind: "html" | "md" | "slides";
   title: string;
   body: string;
   changedAt: number;
@@ -130,6 +131,7 @@ export function createReviewApp(s: ReviewState): Hono<{ Variables: { by: By } }>
   const version = () => ({
     id: `draft-${s.notes.number}`,
     number: s.notes.number,
+    kind: s.draft.kind,
     title: s.draft.title,
     created_at: s.draft.changedAt,
     author: { handle: PEOPLE.you.handle, display_name: s.draft.name },
@@ -338,10 +340,11 @@ export function createReviewContent(
     c.header("Content-Type", "text/javascript; charset=utf-8");
     return c.body(new Uint8Array(bytes));
   });
-  app.get("/c/:key/:number/index.html", (c) => {
+  app.get("/c/:key/:number/index.html", async (c) => {
     if (!same(c.req.param("key"), s.contentKey)) return c.text("Not found", 404);
     const { kind, body, title } = s.draft;
-    return c.html(injectBridge(kind === "md" ? markdownDocument(body, title) : body, s.appUrl));
+    const html = kind === "md" ? markdownDocument(body, title) : await diagrams.render(body);
+    return c.html(injectBridge(html, s.appUrl));
   });
   return app;
 }

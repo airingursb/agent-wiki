@@ -48,6 +48,8 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --with-deps chromium
+      # pdftotext and pdfinfo, to read the PDFs the server makes.
+      - run: sudo apt-get install -y --no-install-recommends poppler-utils
       - run: pnpm test:e2e
       - if: failure()
         uses: actions/upload-artifact@v4

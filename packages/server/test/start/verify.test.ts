@@ -7,6 +7,11 @@ import { DiskBlobStore } from "../../src/blobs/disk.js";
 import type { BlobStore } from "../../src/blobs/store.js";
 import type { RenditionsTable, VersionsTable } from "../../src/db/schema.js";
 import { verifyStore } from "../../src/start/verify.js";
+import { linkFiles } from "../../src/store/app-files.js";
+import { insertAsset, softDeleteAsset } from "../../src/store/assets.js";
+import { recordBlob } from "../../src/store/blobs.js";
+import { insertExport } from "../../src/store/exports.js";
+import { transaction } from "../../src/store/tx.js";
 import { fakeS3, s3Store } from "../helpers/fake-s3.js";
 import { ENGINES, useDb } from "../store/harness.js";
 import { seedPages, seedRenditions } from "./seed.js";
@@ -79,6 +84,7 @@ for (const engine of ENGINES) {
           ok: true,
           versions: 4,
           renditions: 0,
+          assets: 0,
           blobs: 3,
           rehashed: 3,
           problems: [],
@@ -101,9 +107,12 @@ for (const engine of ENGINES) {
             sha256: sha,
             problem: "missing",
             kinds: ["body"],
+            assets: [],
+            exports: [],
             versions: seeded.versions
               .filter((v) => v.body_sha256 === sha)
               .map((v) => ({ id: v.id, page_id: v.page_id, number: v.number })),
+            app_versions: [],
             renditions: [],
           },
         ]);
@@ -170,6 +179,7 @@ for (const engine of ENGINES) {
           ok: true,
           versions: 2,
           renditions: 2,
+          assets: 0,
           blobs: 5,
           rehashed: 5,
           problems: [],
@@ -190,7 +200,10 @@ for (const engine of ENGINES) {
               sha256: sha,
               problem: "missing",
               kinds: ["rendition"],
+              assets: [],
+              exports: [],
               versions: [],
+              app_versions: [],
               renditions: [use(row, "markdown")],
             },
           ]);
@@ -213,7 +226,10 @@ for (const engine of ENGINES) {
               sha256: sha,
               problem: "corrupt",
               kinds: ["rendition"],
+              assets: [],
+              exports: [],
               versions: [],
+              app_versions: [],
               renditions: rows
                 .map((row) => use(row, "data"))
                 .sort((x, y) => x.page_id.localeCompare(y.page_id)),
@@ -268,6 +284,7 @@ for (const engine of ENGINES) {
           ok: true,
           versions: 2,
           renditions: 1,
+          assets: 0,
           blobs: 3,
           rehashed: 3,
         });
@@ -280,7 +297,10 @@ for (const engine of ENGINES) {
             sha256: sha,
             problem: "missing",
             kinds: ["body", "rendition"],
+            assets: [],
+            exports: [],
             versions: [{ id: first.id, page_id: first.page_id, number: 1 }],
+            app_versions: [],
             renditions: [
               {
                 version_id: second.id,
@@ -329,9 +349,9 @@ for (const engine of ENGINES) {
 
         const r = await verifyStore(db, store, { sample: 0 });
         expect(r.problems).toHaveLength(5);
-        // Two counts + one page of hashes + the empty page + one uses batch
-        // (a versions and a renditions query).
-        expect(seen).toHaveLength(6);
+        // Three counts + one page of hashes + the empty page + one uses batch
+        // (versions, app files, renditions, assets and exports).
+        expect(seen).toHaveLength(10);
         const byVersion = (sha: string) =>
           versions
             .filter((v) => v.body_sha256 === sha)
@@ -342,7 +362,10 @@ for (const engine of ENGINES) {
             sha256: sha,
             problem: "missing",
             kinds: ["body"],
+            assets: [],
+            exports: [],
             versions: byVersion(sha),
+            app_versions: [],
             renditions: [],
           })),
         );
@@ -351,8 +374,89 @@ for (const engine of ENGINES) {
         seen.length = 0;
         const paged = await verifyStore(db, store, { sample: 0, pageSize: 2 });
         expect(paged.problems).toEqual(r.problems);
-        // Two counts + 3 full/partial pages + the empty page + 3 uses batches of two queries.
-        expect(seen).toHaveLength(12);
+        // Three counts + 3 full/partial pages + the empty page + 3 uses batches of five queries.
+        expect(seen).toHaveLength(22);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+  });
+}
+
+for (const engine of ENGINES) {
+  describe(`verifyStore on ${engine.name}: asset blobs (D44)`, () => {
+    const t = useDb(engine);
+    it("checks the files of assets that aren't deleted", async () => {
+      const root = await mkdtemp(join(tmpdir(), "awiki-verify-"));
+      try {
+        const store = new DiskBlobStore(root);
+        const { versions } = await seedPages(t.db(), t.clock, store, ["<p>a</p>"]);
+        const page = await t
+          .db()
+          .kysely.selectFrom("pages")
+          .selectAll()
+          .where("id", "=", (versions[0] as VersionsTable).page_id)
+          .executeTakeFirstOrThrow();
+        const ref = await store.put(new TextEncoder().encode("a picture"));
+        const asset = await transaction(t.db(), async (ctx) => {
+          await recordBlob(ctx, ref.sha256, ref.size);
+          return insertAsset(ctx, {
+            sha256: ref.sha256,
+            size: ref.size,
+            mime: "image/png",
+            filename: null,
+            alt: null,
+            ownerId: page.owner_id,
+            spaceId: page.space_id,
+            pageId: page.id,
+          });
+        });
+        expect(await verifyStore(t.db(), store)).toMatchObject({ ok: true, assets: 1, blobs: 2 });
+        await rm(join(root, ref.sha256.slice(0, 2), ref.sha256.slice(2, 4), ref.sha256));
+        expect((await verifyStore(t.db(), store, { sample: 0 })).problems).toEqual([
+          {
+            sha256: ref.sha256,
+            problem: "missing",
+            kinds: ["asset"],
+            versions: [],
+            app_versions: [],
+            renditions: [],
+            assets: [{ id: asset.id, page_id: page.id }],
+            exports: [],
+          },
+        ]);
+        await transaction(t.db(), (ctx) => softDeleteAsset(ctx, asset.id));
+        expect(await verifyStore(t.db(), store)).toMatchObject({ ok: true, assets: 0, blobs: 1 });
+
+        // The same bytes as a file of an app (D45).
+        const v = versions[0] as VersionsTable;
+        await transaction(t.db(), (ctx) => linkFiles(ctx, v.id, [ref.sha256]));
+        expect((await verifyStore(t.db(), store, { sample: 0 })).problems).toMatchObject([
+          {
+            sha256: ref.sha256,
+            kinds: ["app_file"],
+            app_versions: [{ id: v.id, page_id: v.page_id, number: v.number }],
+            assets: [],
+            exports: [],
+          },
+        ]);
+
+        // And as a PDF of a version (D47).
+        await transaction(t.db(), (ctx) =>
+          insertExport(ctx, {
+            version_id: v.id,
+            kind: "pdf:a4",
+            sha256: ref.sha256,
+            size: 1,
+            mime: "application/pdf",
+          }),
+        );
+        expect((await verifyStore(t.db(), store, { sample: 0 })).problems).toMatchObject([
+          {
+            kinds: ["app_file", "export"],
+            exports: [{ version_id: v.id, page_id: v.page_id, number: v.number, kind: "pdf:a4" }],
+          },
+        ]);
       } finally {
         await rm(root, { recursive: true, force: true });
       }

@@ -8,6 +8,7 @@
  * | Events | 90 days after `created_at` |
  * | Sessions | past `expires_at` |
  * | Jobs | `done` 7 days, `failed` 30 days after their last update |
+ * | App file uploads | 7 days after they were sent (the row; the blob stays) |
  * | Soft-deleted pages | 30 days after `deleted_at` (rows only; blobs stay, see purge-pages.ts) |
  *
  * Versions, renditions and blobs of live pages are kept forever.
@@ -47,6 +48,8 @@ export const RETENTION = {
   doneJobsMs: 7 * DAY_MS,
   /** Jobs that gave up, kept longer so operators can read `last_error`. */
   failedJobsMs: 30 * DAY_MS,
+  /** Files uploaded ahead of a publish (D45). */
+  blobUploadsMs: 7 * DAY_MS,
 } as const;
 
 export const CLEANUP_JOB = "cleanup";
@@ -55,7 +58,7 @@ export const DEFAULT_CLEANUP_BATCH = 500;
 export const DEFAULT_PURGE_BATCH = 20;
 
 export type CleanupKind =
-  "idempotency_keys" | "handoffs" | "events" | "sessions" | "jobs" | "pages";
+  "idempotency_keys" | "handoffs" | "events" | "sessions" | "jobs" | "blob_uploads" | "pages";
 
 export interface CleanupOptions {
   db: Db;
@@ -82,6 +85,7 @@ export interface CleanupResult {
   events: number;
   sessions: number;
   jobs: number;
+  blob_uploads: number;
   pages: number;
   /** Versions and comments deleted with the purged pages. */
   versions: number;
@@ -141,6 +145,7 @@ export async function runCleanup(o: CleanupOptions): Promise<CleanupResult> {
     events: 0,
     sessions: 0,
     jobs: 0,
+    blob_uploads: 0,
     pages: 0,
     versions: 0,
     comments: 0,
@@ -260,6 +265,28 @@ export async function runCleanup(o: CleanupOptions): Promise<CleanupResult> {
     return deleted(await tx.q.deleteFrom("jobs").where("id", "in", ids).executeTakeFirst());
   });
 
+  await rows("blob_uploads", async (tx) =>
+    deleted(
+      await tx.q
+        .deleteFrom("blob_uploads")
+        .where((eb) =>
+          eb(
+            eb.refTuple("user_id", "sha256"),
+            "in",
+            eb
+              .selectFrom("blob_uploads")
+              .select(["user_id", "sha256"])
+              .where("created_at", "<=", now - RETENTION.blobUploadsMs)
+              .limit(limit)
+              .$asTuple("user_id", "sha256"),
+          ),
+        )
+        // Again: one that was just uploaded a second time stays.
+        .where("created_at", "<=", now - RETENTION.blobUploadsMs)
+        .executeTakeFirst(),
+    ),
+  );
+
   // Pages last. A page that fails alone is skipped for the rest of the run.
   const skip = new Set<string>();
   const errors = new Set<string>();
@@ -299,7 +326,7 @@ export async function runCleanup(o: CleanupOptions): Promise<CleanupResult> {
     o.log?.(
       `cleanup: deleted ${result.pages} pages (${result.versions} versions, ${result.comments} comments), ` +
         `${result.idempotency_keys} idempotency keys, ${result.handoffs} handoffs, ` +
-        `${result.events} events, ${result.sessions} sessions, ${result.jobs} jobs`,
+        `${result.events} events, ${result.sessions} sessions, ${result.jobs} jobs, ${result.blob_uploads} uploads`,
     );
   }
   return result;

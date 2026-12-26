@@ -48,6 +48,8 @@ tags:
     description: Folders organise pages within a space without changing who can see them (§12.8, D31).
   - name: pages
     description: Publishing, reading and managing pages (§7, §8).
+  - name: assets
+    description: Images, video and files that pages use (§14.1, D44).
   - name: search
     description: Search and related pages (§13.3, §13.4, D39).
   - name: access
@@ -1142,6 +1144,62 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Internal" }
 
+  /comments/{comment_id}/crop:
+    post:
+      tags: [comments]
+      operationId: requestCrop
+      summary: Make a picture of what a thread is about
+      description: |
+        `canRead` (§11.4, D48). For threads anchored to an element, an image, an area of an image
+        or a slide: a headless browser on the server opens the version the comment was made on and
+        photographs that part. Safe to repeat: call it again until `state` is not `pending`, then
+        fetch `url`. A reply id stands for its thread. `invalid_argument` with
+        `details.reason: "no_crop"` for threads on text or on the whole page.
+
+        A server without Chromium answers `503 unavailable`, `details.dependency: "chromium"`.
+        CLI `awiki comments <page> --images <dir>`.
+      parameters:
+        - $ref: "#/components/parameters/CommentPath"
+      responses:
+        "200":
+          description: "`ready`, or `failed`: it could not be found on the page."
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Crop" }
+        "202":
+          description: "`pending`: being made."
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Crop" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      tags: [comments]
+      operationId: getCrop
+      summary: The picture of what a thread is about
+      description: "`canRead`. What `POST` made; `404` when there is none yet."
+      parameters:
+        - $ref: "#/components/parameters/CommentPath"
+      responses:
+        "200":
+          description: The picture.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            image/png: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
   /comments/{comment_id}/resolve:
     post:
       tags: [comments]
@@ -1878,7 +1936,7 @@ paths:
       description: |
         `canRead`. Served as data, never rendered on the platform origin (hard rule 7):
         `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
-        CLI `awiki content`, and `awiki pull`.
+        An `app` version's body is its manifest. CLI `awiki content`, and `awiki pull`.
       parameters:
         - $ref: "#/components/parameters/PageIdPath"
         - $ref: "#/components/parameters/VersionQuery"
@@ -1899,6 +1957,7 @@ paths:
           content:
             text/html: { schema: { type: string } }
             text/markdown: { schema: { type: string } }
+            application/json: { schema: { $ref: "#/components/schemas/AppManifest" } }
         "400": { $ref: "#/components/responses/InvalidArgument" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -1939,6 +1998,106 @@ paths:
         "410": { $ref: "#/components/responses/Gone" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
+
+  /pages/{page_id}/pdf:
+    post:
+      tags: [pages]
+      operationId: requestPdf
+      summary: Make a PDF of a version
+      description: |
+        `canRead` (§14.5). A headless browser on the server prints the page; the text stays
+        selectable. Safe to repeat: the answer says how far it is, so call it again until
+        `state` is `ready`, then fetch `url`. A version's PDF is made once per paper size and
+        orientation.
+
+        A server without Chromium answers `503 unavailable`, `details.dependency: "chromium"`.
+        CLI `awiki pdf <page>`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                version:
+                  { type: string, description: "`3`, `v3` or `v_…`. Default: the live version." }
+                paper: { $ref: "#/components/schemas/Paper" }
+                landscape: { type: boolean, default: false }
+      responses:
+        "200":
+          description: "`ready`, or `failed`: the page could not be printed."
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pdf" }
+        "202":
+          description: "`pending`: being made."
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pdf" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      tags: [pages]
+      operationId: getPdf
+      summary: A PDF that was made before
+      description: |
+        `canRead`. The file `POST /pages/{page_id}/pdf` made for the same version, paper and
+        orientation; `404` when there is none yet.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/VersionQuery"
+        - name: paper
+          in: query
+          schema: { $ref: "#/components/schemas/Paper" }
+        - name: landscape
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: The PDF, as an attachment.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/cover:
+    get:
+      tags: [pages]
+      operationId: getCover
+      summary: The picture of a page in lists and link previews
+      description: |
+        `canRead` (§14.6). 1200×630, or the image the page names with
+        `<meta property="og:image" content="/assets/ast_…">`. `404` when the page has none:
+        covers of other pages need Chromium on the server. `Page.cover` has the address.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/VersionQuery"
+      responses:
+        "200":
+          description: The image.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            image/*: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
 
   /pages/{page_id}/diff:
     get:
@@ -2159,6 +2318,256 @@ paths:
         "500": { $ref: "#/components/responses/Internal" }
 
   # ───────────────────────────── search (D39) ─────────────────────────────
+  /assets:
+    get:
+      tags: [assets]
+      operationId: listAssets
+      summary: The assets I uploaded
+      description: Newest first, without deleted ones. CLI `awiki asset ls`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of assets.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetList" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "500": { $ref: "#/components/responses/Internal" }
+    post:
+      tags: [assets]
+      operationId: uploadAsset
+      summary: Upload an asset
+      description: |
+        The raw file as the body, at most 50 MiB (`413` otherwise; D18). The type is worked
+        out from the bytes, not from `Content-Type`. With `page`, it belongs to that page
+        (`canEdit`) and whoever can read the page can read it. Without, only its owner can,
+        until they publish a page that uses it: then it belongs to that page.
+
+        Use the returned `url` in the page: `<img src="/assets/ast_…">`.
+
+        Uploading the same bytes to the same page again returns the asset that is already
+        there with `200`, so a repeated upload is safe without an `Idempotency-Key`.
+
+        Over the space's quota (1 GiB personal, 5 GiB team; D18): `413 payload_too_large`,
+        `details: { reason: "quota", limit, used, size }`. CLI `awiki asset put <file>`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - name: page
+          in: query
+          schema: { $ref: "#/components/schemas/PageId" }
+        - name: filename
+          in: query
+          description: Kept as a base name; directories are dropped.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: alt
+          in: query
+          description: What the image shows, for people who can't see it and for agents.
+          schema: { type: string, maxLength: 500 }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: The page already has these bytes; this is that asset.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "201":
+          description: Uploaded.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /blobs:check:
+    post:
+      tags: [assets]
+      operationId: checkBlobs
+      summary: Which files of an app do I still have to send?
+      description: |
+        The first step of publishing a web app page (§14.4). Send the sha256 of every file;
+        the answer lists the ones to upload with `PUT /blobs/{sha256}` before publishing.
+
+        Only files the caller may already name count as present: their own uploads of
+        the last 7 days, and, with `page` (`canEdit`), files of any version of that page.
+        So the answer says nothing about files that belong to someone else (D45).
+        CLI `awiki publish <dir> --app`.
+      security: [{ bearer: [] }, { session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sha256]
+              properties:
+                page: { $ref: "#/components/schemas/PageId" }
+                sha256:
+                  type: array
+                  minItems: 1
+                  maxItems: 5000
+                  items: { $ref: "#/components/schemas/Sha256" }
+      responses:
+        "200":
+          description: The files to upload; empty when there are none.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [missing]
+                properties:
+                  missing:
+                    type: array
+                    items: { $ref: "#/components/schemas/Sha256" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /blobs/{sha256}:
+    put:
+      tags: [assets]
+      operationId: uploadBlob
+      summary: Upload one file of an app
+      description: |
+        The raw file as the body, at most 50 MiB. Its sha256 must be the one in the path
+        (`400`, `reason: "hash_mismatch"` otherwise). Sending it again does nothing.
+
+        A file no version has used after 7 days has to be sent again. Files waiting to be
+        used count up to 1 GiB per person: over it, `413` with
+        `details: { reason: "pending", limit, used, size }`. CLI `awiki publish <dir> --app`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - name: sha256
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Sha256" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        "204":
+          description: Stored, or already there.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /assets/{asset_id}:
+    get:
+      tags: [assets]
+      operationId: getAsset
+      summary: One asset
+      description: |
+        For its owner, readers of its page, and readers of any page with a version that uses
+        it; `404` for everyone else. CLI `awiki asset get <ast_…>`.
+      parameters:
+        - $ref: "#/components/parameters/AssetIdPath"
+      responses:
+        "200":
+          description: The asset.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [assets]
+      operationId: deleteAsset
+      summary: Delete an asset
+      description: |
+        Its owner, or anyone who can edit its page. Refused with `409 conflict`, `details:
+        { reason: "referenced", referenced_by: [{ page, version }] }`, while the live version of a
+        page uses it; pages the caller can't read are counted in `details.hidden` instead of
+        named. Older versions that used it show a missing image afterwards. Deleting twice
+        succeeds. CLI `awiki asset rm <ast_…>`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AssetIdPath"
+      responses:
+        "204":
+          description: Deleted.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /assets/{asset_id}/content:
+    get:
+      tags: [assets]
+      operationId: getAssetContent
+      summary: An asset's bytes
+      description: |
+        Same access as `GET /assets/{asset_id}`. Raster images are served with their type;
+        everything else, SVG included, only as a download. Never runs as a document (hard
+        rule 7). Pages don't use this route: they get assets from the content origin.
+      parameters:
+        - $ref: "#/components/parameters/AssetIdPath"
+      responses:
+        "200":
+          description: The bytes.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            ETag:
+              description: The sha256, quoted.
+              schema: { type: string }
+          content:
+            image/*: { schema: { type: string, format: binary } }
+            application/octet-stream: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/assets:
+    get:
+      tags: [assets]
+      operationId: listPageAssets
+      summary: Assets of a page
+      description: |
+        `canRead`. The assets that belong to the page and the ones its versions use from other
+        pages, newest first, without deleted ones. CLI `awiki asset ls --page <page>`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of assets, each with `use`.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetList" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
   /search:
     get:
       tags: [search]
@@ -3095,6 +3504,11 @@ components:
       required: true
       description: A page id. Other selector forms go through `/resolve` first.
       schema: { $ref: "#/components/schemas/PageId" }
+    AssetIdPath:
+      name: asset_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/AssetId" }
     AccessRequestIdPath:
       name: access_request_id
       in: path
@@ -4263,6 +4677,7 @@ components:
           display,
           links,
           live,
+          cover,
           created_at,
           updated_at,
           deleted_at,
@@ -4282,6 +4697,12 @@ components:
         display: { $ref: "#/components/schemas/Display" }
         links: { $ref: "#/components/schemas/PageLinks" }
         live: { $ref: "#/components/schemas/VersionRef" }
+        cover:
+          type: [string, "null"]
+          description: |
+            Address of its picture (`GET /pages/{page_id}/cover`), of the newest version that
+            has one; null when there is none.
+          examples: ["/api/v1/pages/pg_7f3k2m9qx0ab/cover?version=3"]
         created_at: { $ref: "#/components/schemas/Timestamp" }
         updated_at: { $ref: "#/components/schemas/Timestamp" }
         deleted_at: { $ref: "#/components/schemas/TimestampOrNull" }
@@ -4296,6 +4717,35 @@ components:
             read: { type: boolean }
             edit: { type: boolean }
             manage: { type: boolean }
+    Paper:
+      type: string
+      enum: [a4, letter, slide]
+      description: |
+        `slide` is 13.33 × 7.5 inches, one slide per page. Default: `slide` for slide decks,
+        `a4` for other pages.
+    Pdf:
+      type: object
+      required: [state, version, paper, landscape, size, url]
+      properties:
+        state: { type: string, enum: [pending, ready, failed] }
+        version: { $ref: "#/components/schemas/VersionRef" }
+        paper: { $ref: "#/components/schemas/Paper" }
+        landscape: { type: boolean }
+        size: { type: [integer, "null"], minimum: 0 }
+        url:
+          type: [string, "null"]
+          description: Where to fetch it (`GET /pages/{page_id}/pdf?…`) once it is ready.
+    Crop:
+      type: object
+      required: [state, comment, version, size, url]
+      properties:
+        state: { type: string, enum: [pending, ready, failed] }
+        comment: { $ref: "#/components/schemas/CommentId" }
+        version: { $ref: "#/components/schemas/VersionRef" }
+        size: { type: [integer, "null"], minimum: 0 }
+        url:
+          type: [string, "null"]
+          description: Where to fetch it (`GET /comments/{comment_id}/crop`) once it is ready.
     Provenance:
       type: object
       description: |
@@ -4342,21 +4792,73 @@ components:
         created_at: { $ref: "#/components/schemas/Timestamp" }
     PublishFields:
       type: object
-      required: [content]
+      description: "`content`, or `manifest` for a web app page; not both."
+      anyOf:
+        - required: [content]
+        - required: [manifest]
       properties:
         content:
           type: string
           description: UTF-8 body (`html`, `md`, `slides`). At most 10 MiB (D18) → `413` otherwise.
-        kind: { $ref: "#/components/schemas/PageKind" }
+        manifest: { $ref: "#/components/schemas/AppManifestInput" }
+        kind:
+          $ref: "#/components/schemas/PageKind"
+          description: "`app` needs `manifest`, and `manifest` means `app`."
         title:
           {
             type: string,
             minLength: 1,
             maxLength: 500,
-            description: "On create: default the rendition title, then the base name of `provenance.source`, then `Untitled`. On update: default the live version's title.",
+            description: "On create: default the rendition title (for an app, the entry file's `<title>`), then the base name of `provenance.source`, then `Untitled`. On update: default the live version's title.",
           }
         note: { type: string, maxLength: 200, description: "One line: what changed." }
         provenance: { $ref: "#/components/schemas/Provenance" }
+    AppManifestInput:
+      type: object
+      description: |
+        The files of a web app page (§14.4). Every file must have been uploaded, or belong to
+        an earlier version of the page: otherwise `400 invalid_argument` with
+        `details: { field: "manifest", reason: "missing_files", missing: [sha256, …] }`.
+        At most 5,000 files and 200 MiB together (`413`; D18).
+      required: [entry, files]
+      properties:
+        entry:
+          {
+            type: string,
+            description: "The file shown when the page opens, an HTML file in `files`.",
+          }
+        spa:
+          type: boolean
+          default: false
+          description: Addresses that name no file show the entry, for apps with their own routes.
+        files:
+          type: object
+          description: |
+            Path → file. Paths are relative with `/` between names, without `.` or `..`, at most
+            512 characters.
+          minProperties: 1
+          maxProperties: 5000
+          additionalProperties:
+            type: object
+            required: [sha256]
+            properties:
+              sha256: { $ref: "#/components/schemas/Sha256" }
+    AppManifest:
+      type: object
+      description: An app version's body. `size` and `mime` are the server's (the type follows the file name).
+      required: [entry, spa, files]
+      properties:
+        entry: { type: string }
+        spa: { type: boolean }
+        files:
+          type: object
+          additionalProperties:
+            type: object
+            required: [sha256, size, mime]
+            properties:
+              sha256: { $ref: "#/components/schemas/Sha256" }
+              size: { type: integer, minimum: 0 }
+              mime: { type: string }
     CreatePageRequest:
       allOf:
         - $ref: "#/components/schemas/PublishFields"
@@ -4421,6 +4923,51 @@ components:
             type: boolean,
             description: "`true`: identical to the live version; nothing created (§7.7).",
           }
+        missing_assets:
+          type: array
+          description: |
+            Assets the body names that readers won't see: they don't exist, were deleted, or
+            the publisher can't read them. Absent when there are none.
+          items: { $ref: "#/components/schemas/AssetId" }
+
+    # ── assets ──
+    Sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+    AssetId: { type: string, pattern: "^ast_[0-9a-hjkmnp-tv-z]{12}$" }
+    Asset:
+      type: object
+      required: [id, url, page_id, filename, alt, mime, size, sha256, owner, created_at]
+      properties:
+        id: { $ref: "#/components/schemas/AssetId" }
+        url:
+          type: string
+          description: What a page's HTML uses, `/assets/ast_…`.
+        page_id:
+          description: The page it belongs to; `null` while only its owner can read it.
+          oneOf: [{ $ref: "#/components/schemas/PageId" }, { type: "null" }]
+        filename: { type: [string, "null"], maxLength: 200 }
+        alt: { type: [string, "null"], maxLength: 500 }
+        mime: { type: string, description: From the bytes., examples: ["image/png"] }
+        size: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        owner: { $ref: "#/components/schemas/UserRef" }
+        created_at: { type: integer }
+        use:
+          type: object
+          description: "Only in `GET /pages/{page_id}/assets`: where this page uses it."
+          required: [live, versions]
+          properties:
+            live:
+              { type: boolean, description: "The live version uses it, so it can't be deleted." }
+            versions:
+              type: array
+              description: Numbers of the page's versions that use it, newest first, at most 20.
+              items: { type: integer, minimum: 1 }
+    AssetList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Asset" } }
+        next_cursor: { type: [string, "null"] }
 
     # ── renditions ──
     Rendition:
@@ -4472,6 +5019,7 @@ components:
               script_generated,
               invalid_json_data,
               unrendered_graphics,
+              invalid_diagram,
               unsupported_kind,
             ]
         level: { type: string, enum: [info, warn] }

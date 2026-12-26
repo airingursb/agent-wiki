@@ -1,5 +1,6 @@
 import { RENDITION_REVISION, renderPage, VERSION } from "@awiki/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PELE_VERSION } from "../../src/diagrams/index.js";
 import {
   appendVersion,
   type BlobRef,
@@ -196,8 +197,11 @@ for (const engine of ENGINES) {
       await q.set({ renderer: "core@0.0.0-old" }).execute();
       expect((await reads(token, page.id)).full).toEqual(before.full);
       // Same package version, earlier rendering code: not used either.
-      expect(RENDERER).toBe(`core@${VERSION}+r${RENDITION_REVISION}`);
-      for (const old of [`core@${VERSION}`, `core@${VERSION}+r${RENDITION_REVISION - 1}`]) {
+      expect(RENDERER).toBe(`core@${VERSION}+r${RENDITION_REVISION}+pele@${PELE_VERSION}`);
+      for (const old of [
+        `core@${VERSION}`,
+        RENDERER.replace(`+r${RENDITION_REVISION}`, `+r${RENDITION_REVISION - 1}`),
+      ]) {
         await q.set({ renderer: old }).execute();
         expect((await reads(token, page.id)).full).toEqual(before.full);
       }

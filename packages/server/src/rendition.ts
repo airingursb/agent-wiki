@@ -7,6 +7,7 @@
 import { AwikiError, RENDITION_REVISION, type Rendition, renderPage, VERSION } from "@awiki/core";
 import type { BlobStore } from "./blobs/index.js";
 import type { VersionsTable } from "./db/schema.js";
+import { diagrams, PELE_VERSION } from "./diagrams/index.js";
 import type { Ctx } from "./store/context.js";
 import { json } from "./store/context.js";
 import { getRenditionRow } from "./store/renditions.js";
@@ -14,9 +15,10 @@ import { getRenditionRow } from "./store/renditions.js";
 /**
  * Stored with each rendition; a stored copy from another renderer is not used.
  * Carries RENDITION_REVISION because the package version is not bumped when
- * the rendering code changes.
+ * the rendering code changes, and Pele's version because it decides which
+ * diagrams get an `invalid_diagram` check.
  */
-export const RENDERER = `core@${VERSION}+r${RENDITION_REVISION}`;
+export const RENDERER = `core@${VERSION}+r${RENDITION_REVISION}+pele@${PELE_VERSION}`;
 
 type RenderVersion = Pick<VersionsTable, "id" | "kind" | "body_sha256">;
 
@@ -39,7 +41,10 @@ export async function computeRendition(
       },
     );
   }
-  return renderPage(v.kind, new TextDecoder().decode(bytes));
+  const body = new TextDecoder().decode(bytes);
+  const r = renderPage(v.kind, body);
+  if (v.kind === "html" || v.kind === "slides") r.checks.push(...(await diagrams.checks(body)));
+  return r;
 }
 
 /**
@@ -53,9 +58,11 @@ export async function storedRendition(
   blobs: BlobStore,
   versionId: string,
   log: RenditionLog = defaultLog,
+  /** Apps: another renderer's copy is better than none, and can't be made again on the spot. */
+  anyRenderer = false,
 ): Promise<Rendition | undefined> {
   const row = await getRenditionRow(ctx, versionId);
-  if (!row || row.renderer !== RENDERER) return undefined;
+  if (!row || (row.renderer !== RENDERER && !anyRenderer)) return undefined;
   try {
     const [markdown, data] = await Promise.all([
       blobs.get(row.markdown_sha256),
@@ -87,5 +94,7 @@ export async function readRendition(
   v: RenderVersion,
   log: RenditionLog = defaultLog,
 ): Promise<Rendition> {
-  return (await storedRendition(ctx, blobs, v.id, log)) ?? computeRendition(blobs, v);
+  return (
+    (await storedRendition(ctx, blobs, v.id, log, v.kind === "app")) ?? computeRendition(blobs, v)
+  );
 }

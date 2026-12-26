@@ -10,9 +10,14 @@ DELETE /api/v1/tokens/:token_id -> awiki token revoke <tk_>
 POST /api/v1/pages -> awiki publish <file>
 POST /api/v1/pages/:page_id/versions -> awiki publish <file> (bound) / awiki publish --stdin --page <page>
 PATCH /api/v1/pages/:page_id -> awiki share <page> · awiki mv <page> · awiki display <page> · awiki link <page>
+POST /api/v1/assets -> awiki asset put <file>
+DELETE /api/v1/assets/:asset_id -> awiki asset rm <ast_>
+POST /api/v1/blobs:check -> awiki publish <dir> --app
+PUT /api/v1/blobs/:sha256 -> awiki publish <dir> --app
 DELETE /api/v1/pages/:page_id -> awiki delete <page> --yes
 POST /api/v1/pages/:page_id/restore -> awiki restore <page>
 POST /api/v1/pages/:page_id/passes -> awiki open <page> (the reader asks for a pass to load the content origin)
+POST /api/v1/pages/:page_id/pdf -> awiki pdf <page>
 POST /api/v1/pages/:page_id/unlock -> awiki get <page> --password <password>
 PUT /api/v1/pages/:page_id/grants/:user -> awiki grant <page> <user> --scope read|edit
 DELETE /api/v1/pages/:page_id/grants/:user -> awiki ungrant <page> <user>
@@ -34,6 +39,7 @@ PATCH /api/v1/folders/:folder_id -> awiki folder mv <path> <new path>
 DELETE /api/v1/folders/:folder_id -> awiki folder rm <path>
 PUT /api/v1/folders/:folder_id/pages/:page_id -> awiki folder add <path> <page>
 DELETE /api/v1/folders/:folder_id/pages/:page_id -> awiki folder remove <path> <page>
+POST /api/v1/comments/:comment_id/crop -> awiki comments <page> --images <dir>
 POST /api/v1/pages/:page_id/comments -> awiki comment <page> --body <text>
 PATCH /api/v1/comments/:comment_id -> awiki comment edit <cm_> --body <text>
 DELETE /api/v1/comments/:comment_id -> awiki comment --delete <cm_>

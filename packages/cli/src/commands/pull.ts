@@ -21,6 +21,7 @@ import { baseCopyPath, bindingKey, getBinding, saveBaseCopy, saveBinding } from 
 import { normalizeServer } from "../config.js";
 import { type Ctx, emit, type Output } from "../context.js";
 import { bodyText, resolvePage } from "../target.js";
+import { inlineAgain } from "./asset.js";
 
 export const PULL_FLAGS = { out: "string", force: "boolean", merge: "boolean" } as const;
 
@@ -53,6 +54,13 @@ export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
 
   const res = await t.client.request<{ page: Page; version: Version }>("GET", `/pages/${t.page}`);
   const { page, version: live } = res.body;
+  if (live.kind === "app") {
+    throw new AwikiError("invalid_argument", "A web app can't be pulled into a file.", {
+      hint: "Its build comes from its source. To publish on top of someone else's build, use --base or --force.",
+      next: [`awiki versions ${t.page}`],
+      details: { field: "page", reason: "app" },
+    });
+  }
   const raw = await t.client.requestRaw("GET", `/pages/${t.page}/content`, {
     query: { version: live.id },
   });
@@ -83,9 +91,12 @@ export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     );
   }
   const local = await readIfExists(key);
+  // The file's inline images stand where the version names their assets (D44).
+  const asInFile = inlineAgain(local ?? "", binding?.inline_assets);
+  const liveInFile = asInFile(liveText);
 
   /** Writes `text` to the file and binds it to the live version. */
-  const writeAndBind = async (target: string, text: string) => {
+  const writeAndBind = async (target: string, text: string, inline = true) => {
     await writeFile(target, text);
     // A new file has a real path only now (macOS /var → /private/var); bind under that.
     key = await bindingKey(target, ctx.io.cwd);
@@ -95,6 +106,9 @@ export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       page: t.page,
       version: { id: live.id, number: live.number },
       sha256: live.sha256,
+      ...(inline && liveInFile !== liveText
+        ? { source_sha256: sha256(liveInFile), inline_assets: binding?.inline_assets ?? {} }
+        : {}),
       updated_at: ctx.io.now(),
     });
   };
@@ -107,11 +121,11 @@ export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const shown = relative(cwdReal, key) || key;
 
   if (local === null) {
-    await writeAndBind(key, liveText);
+    await writeAndBind(key, liveText, false);
     return done("created", `wrote ${shown} (v${live.number})  ${page.url}`);
   }
   if (force) {
-    await writeAndBind(key, liveText);
+    await writeAndBind(key, liveText, false);
     return done("forced", `overwrote ${shown} with v${live.number}`);
   }
   if (!binding) {
@@ -125,12 +139,12 @@ export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       },
     );
   }
-  const localChanged = sha256(local) !== binding.sha256;
+  const localChanged = sha256(local) !== (binding.source_sha256 ?? binding.sha256);
   const liveChanged = binding.version.id !== live.id;
 
   if (!localChanged) {
     if (!liveChanged) return done("up_to_date", `${shown} is up to date (v${live.number}).`);
-    await writeAndBind(key, liveText);
+    await writeAndBind(key, liveInFile);
     return done("updated", `updated ${shown} v${binding.version.number} → v${live.number}`);
   }
   if (!liveChanged) {
@@ -145,7 +159,7 @@ export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const result =
     base === null
       ? null
-      : merge3(base, local, liveText, {
+      : merge3(asInFile(base), local, liveInFile, {
           labels: { ours: shown, base: `v${binding.version.number}`, theirs: `v${live.number}` },
         });
   if (result?.clean) {

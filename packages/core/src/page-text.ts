@@ -11,6 +11,7 @@ import type { PageKind } from "./rendition/types.js";
 
 /** What the bridge leaves out, plus the head: it only reads `<body>`. */
 const SKIP = new Set(["head", "title", "script", "style", "noscript", "template", "textarea"]);
+const DIAGRAM = /(?:^|\s)mermaid(?:\s|$)/;
 const DATA_SCRIPT = /^(application\/(ld\+)?json|text\/plain)$/i;
 
 interface Piece {
@@ -31,7 +32,7 @@ export interface PageText {
   pieces: Piece[];
   elements: PageElement[];
   images: { src: string; source: Span }[];
-  /** The page runs scripts, so its text may differ from what is stored. */
+  /** The page runs scripts or has diagrams (§14.2), so its text may differ from what is stored. */
   scripted: boolean;
 }
 
@@ -61,6 +62,8 @@ export function pageText(kind: PageKind, body: string): PageText | null {
     onopentag(tag, attribs) {
       const source = { start: parser.startIndex, end: parser.endIndex + 1 };
       if (tag === "script" && !DATA_SCRIPT.test(attribs.type ?? "")) scripted = true;
+      if (DIAGRAM.test(attribs.class ?? "") || attribs["data-awiki-mermaid"] !== undefined)
+        scripted = true;
       if (SKIP.has(tag)) skipping++;
       if (tag === "img" && attribs.src) images.push({ src: attribs.src, source });
       open.push({ tag, text: { start: length, end: length }, source });

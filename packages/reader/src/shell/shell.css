@@ -568,6 +568,20 @@ body,
   background: #fff;
 }
 @media (max-width: 720px) {
+  /* Narrow: the title gives way; who and when are in the ⋯ menu. */
+  .awiki-topbar {
+    gap: 6px;
+    padding: 0 8px 0 16px;
+  }
+  .awiki-topbar > :not(.awiki-title) {
+    flex-shrink: 0;
+  }
+  .awiki-title {
+    min-width: 0;
+  }
+  .awiki-topbar:has(.awiki-more) .awiki-meta {
+    display: none;
+  }
   .awiki-share-menu {
     position: fixed;
     top: auto;

@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { Home } from "../src/home/Home.js";
 import { type HomeInput, parseHomeInput } from "../src/home/input.js";
+import { Cover, savedLayout } from "../src/home/PageTable.js";
 import { parts, searchFor } from "../src/home/TextMatches.js";
 import { purgeLabel } from "../src/home/Trash.js";
 import { agentHint, publishHint, queryFor, updatedLabel } from "../src/home/view.js";
@@ -443,5 +444,25 @@ describe("Home", () => {
     expect(avatar.textContent).toBe("A");
     act(() => avatar.click());
     expect(el.querySelector("[role=menu]")?.textContent).toContain("@alice");
+  });
+});
+
+describe("covers in the page list (§14.6)", () => {
+  const page = {
+    id: "pg_7f3k2m9qx0ab",
+    kind: "slides",
+    cover: "/api/v1/pages/x/cover?version=1",
+  } as never;
+  it("shows the picture, or the kind when there is none or it is lost", () => {
+    const with_ = document.createElement("div");
+    act(() => render(h(Cover, { page }), with_));
+    const img = with_.querySelector("img") as HTMLImageElement;
+    expect(img.getAttribute("src")).toBe("/api/v1/pages/x/cover?version=1");
+    act(() => {
+      img.dispatchEvent(new Event("error"));
+    });
+    expect(with_.querySelector("img")).toBeNull();
+    expect(with_.textContent).toBe("PPT");
+    expect(savedLayout()).toBe("list");
   });
 });

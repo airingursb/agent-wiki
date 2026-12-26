@@ -1,6 +1,9 @@
+import type { TextAnchor } from "@awiki/core/anchors";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ShellInput } from "../input.js";
 import type { Thread } from "./comments-api.js";
+import { Icon } from "./Icon.js";
+import { About } from "./Pick.js";
 import { Composer, ThreadCard } from "./Thread.js";
 import type { CommentsState } from "./useComments.js";
 
@@ -56,24 +59,43 @@ export function CommentsPanel({ s, input }: { s: CommentsState; input: ShellInpu
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          class="awiki-icon-btn"
-          aria-label="Close comments"
-          onClick={() => s.setOpen(false)}
-        >
-          ✕
-        </button>
+        <span class="awiki-comments-tools">
+          {viewer.can_comment && (
+            <button
+              type="button"
+              class="awiki-icon-btn"
+              aria-label="Comment on a part of the page"
+              title="Comment on a part of the page"
+              aria-pressed={s.picking}
+              onClick={() => (s.picking ? s.stopPick() : s.startPick())}
+            >
+              <Icon name="aim" />
+            </button>
+          )}
+          <button
+            type="button"
+            class="awiki-icon-btn"
+            aria-label="Close comments"
+            onClick={() => {
+              if (s.picking) s.stopPick();
+              s.setOpen(false);
+            }}
+          >
+            ✕
+          </button>
+        </span>
       </div>
       <div class="awiki-comments-body">
         {s.draft && (
           <div class="awiki-thread active awiki-draft">
-            {s.draft.anchor && (
-              <blockquote class="awiki-quote">{s.draft.anchor.quote.exact}</blockquote>
-            )}
+            {s.draft.anchor && <About anchor={s.draft.anchor} local={Boolean(input.local)} />}
             <Composer
               placeholder={
-                s.draft.anchor ? "Comment on the selected text" : "Comment on the whole page"
+                !s.draft.anchor
+                  ? "Comment on the whole page"
+                  : s.draft.anchor.type === "text"
+                    ? "Comment on the selected text"
+                    : "Comment on this part"
               }
               autoFocus
               cancel={s.cancelDraft}
@@ -97,7 +119,9 @@ export function CommentsPanel({ s, input }: { s: CommentsState; input: ShellInpu
         )}
         {readonly && <p class="awiki-c-muted">Comments are closed on this page.</p>}
         {viewer.can_comment && tab === "open" && !s.draft && (
-          <p class="awiki-c-hint">Select text in the page to comment on it.</p>
+          <p class="awiki-c-hint">
+            Select text to comment on it, or pick any part of the page with the crosshair.
+          </p>
         )}
         {s.loadError && <p class="awiki-c-error">{s.loadError}</p>}
         {s.threads && shown.length === 0 && orphans.length === 0 && !s.draft && (
@@ -125,9 +149,11 @@ export function CommentsPanel({ s, input }: { s: CommentsState; input: ShellInpu
 export function SelectionButton({
   s,
   frame,
+  pick,
 }: {
   s: CommentsState;
   frame: HTMLIFrameElement | null;
+  pick: (anchor: TextAnchor) => void;
 }) {
   const sel = s.selection;
   if (!sel || !frame) return null;
@@ -145,7 +171,7 @@ export function SelectionButton({
       class="awiki-select-comment"
       style={{ left: `${x}px`, top: `${Math.max(box.top + 4, y - 40)}px` }}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => s.startDraft(sel.anchor)}
+      onClick={() => pick(sel.anchor)}
     >
       Comment
     </button>

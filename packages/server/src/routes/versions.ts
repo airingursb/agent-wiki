@@ -9,7 +9,7 @@ import { idempotentWrite } from "../http/idempotent.js";
 import { pageJson, versionJson } from "../http/page-json.js";
 import { loadPage, notFound, parseVersionSelector, resolveVersion } from "../http/pages.js";
 import { parseUpdate, writerOf } from "../http/publish-body.js";
-import { publishVersion, storeBody } from "../publish.js";
+import { appBody, publishVersion, storeBody } from "../publish.js";
 import { RENDERER, readRendition } from "../rendition.js";
 import { loadPageAccess } from "../store/pages.js";
 import { readCtx } from "../store/tx.js";
@@ -58,6 +58,12 @@ export function versionRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     const pageId = c.req.param("page_id");
     const { raw, body } = await rawJson(c);
     const input = parseUpdate(body);
+    if (input.manifest) {
+      // Before looking at which files the page already has.
+      const { page } = await loadPage(read(), auth.actor, pageId, "edit");
+      const o = { userId: auth.user.id, pageId: page.id };
+      Object.assign(input, await appBody(read(), deps.blobs, deps.config, o, input.manifest));
+    }
     const stored = await storeBody(deps.blobs, input.content);
     const writer = writerOf(auth, input.provenance);
     return idempotentWrite(
@@ -77,6 +83,7 @@ export function versionRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
               access: loaded.access,
             }),
             unchanged: out.unchanged,
+            ...(out.missingAssets.length > 0 ? { missing_assets: out.missingAssets } : {}),
           },
         };
       },
@@ -99,12 +106,17 @@ export function versionRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         "The body of this version is missing from the blob store.",
       );
     // Data, never rendered on the app origin (hard rule 7).
-    const type = v.kind === "md" ? "text/markdown" : "text/html";
+    const [type, ext] =
+      v.kind === "md"
+        ? ["text/markdown", "md"]
+        : v.kind === "app"
+          ? ["application/json", "json"]
+          : ["text/html", "html"];
     return new Response(Buffer.from(bytes), {
       status: 200,
       headers: {
         "Content-Type": `${type}; charset=utf-8`,
-        "Content-Disposition": `attachment; filename="${page.slug}.${v.kind === "md" ? "md" : "html"}"`,
+        "Content-Disposition": `attachment; filename="${page.slug}.${ext}"`,
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "X-Awiki-Version": v.id,

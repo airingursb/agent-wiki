@@ -25,6 +25,8 @@ export interface ServerConfig {
    * `X-Forwarded-For` (§18.2 `trust_proxy`). 0: use the socket address.
    */
   trustProxy?: number;
+  /** Bytes of assets per space (D18, D44). Default 1 GiB personal, 5 GiB team; tests lower them. */
+  assetQuota?: Partial<Record<"personal" | "team", number>>;
   /** Built reader shell (`dist/shell` with `.vite/manifest.json`). Default: the reader package's build. */
   shellDir?: string;
   /**

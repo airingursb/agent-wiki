@@ -61,6 +61,16 @@ describe("local review server (§11.7)", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it("draws Mermaid diagrams in the draft as the server will", async () => {
+    await writeFile(file, '<h1>Draft</h1><pre class="mermaid">flowchart LR\nA --&gt; B</pre>');
+    await expect
+      .poll(async () => {
+        const res = await you("POST", `/pages/${page}/passes`);
+        return (await fetch(res.json.url)).text();
+      })
+      .toMatch(/<figure class="awiki-diagram">.*<svg /);
+  });
+
   it("lets in only the key's holder, on our host, from our origin", async () => {
     const path = `/pages/${page}/comments`;
     expect((await send("GET", `/api/v1${path}`, {})).status).toBe(401);

@@ -46,7 +46,7 @@ awiki
 ├─ folder ls|mkdir|add|remove|mv|rm "<path>" [--space s] · publish --folder "<path>"   [0.1]  D31
 ├─ share-link <page> [--scope] [--expires-in] [--max-uses] [--note] · share-link ls <page> · share-link revoke <sl_> · share-link redeem <url>   [0.3]
 ├─ access request <page> [--scope] [--message] · access pending [--page] · access decide <ar_> --approve|--reject [--scope]   [0.3]
-├─ asset put <file> [--page p] [--alt …] · asset ls · asset get <ast_> [-o] · asset rm <ast_>   [0.4]
+├─ asset put <file> [--page p] [--alt …] · asset ls [--page p] · asset get <ast_> [-o] · asset get --from <page> [-o dir] · asset rm <ast_>   [0.4]
 ├─ pdf <page> [-o out.pdf] [--version N] [--paper A4] [--landscape]              [0.4]
 ├─ mcp                                                [0.4]  §17.3
 ├─ kb mount <space|folder> <dir> · kb sync [<dir>] · kb ls · kb unmount <dir>     [0.5]  §13.5
@@ -117,7 +117,7 @@ The 3-way merge is line-based (`diff3`) and lives in `core` so the local review 
 
 ## 10.7 Retries and timeouts
 
-- Retries: up to 3 attempts with jittered backoff (0.5 s, 2 s, 5 s) for network errors, `429`, `502–504`, and errors with `retryable: true`; always with the same idempotency key.
+- Retries: up to 3 attempts with jittered backoff (0.5 s, 2 s, 5 s) for network errors, `429`, `502–504` from anything that isn't the wiki, and errors with `retryable: true`; always with the same idempotency key.
 - Default request timeout 30 s; `watch` and `review wait` use long polls with their own `--timeout`.
 
 ## 10.8 Exit codes

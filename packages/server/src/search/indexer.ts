@@ -12,9 +12,11 @@ import { renderPage } from "@awiki/core";
 import type { Insertable } from "kysely";
 import type { BlobStore } from "../blobs/index.js";
 import type { Db } from "../db/connect.js";
-import type { PagesTable, SearchChunksTable } from "../db/schema.js";
+import type { PagesTable, SearchChunksTable, VersionsTable } from "../db/schema.js";
+import { readRendition } from "../rendition.js";
 import type { Ctx } from "../store/context.js";
 import { findPageBySlug, getPage } from "../store/pages.js";
+import { getRenditionRow } from "../store/renditions.js";
 import { getSpaceByName } from "../store/spaces.js";
 import { type Clock, readCtx, transaction } from "../store/tx.js";
 import { getVersion } from "../store/versions.js";
@@ -142,12 +144,13 @@ export class SearchIndexer {
   }
 
   private async index(page: PagesTable): Promise<void> {
-    const { db, blobs, clock } = this.deps;
+    const { db, clock } = this.deps;
     const version = await getVersion(readCtx(db, clock), page.live_version_id as string);
     if (!version) return;
-    const bytes = await blobs.get(version.body_sha256);
-    if (!bytes) throw new Error("the body is missing from the blob store");
-    const { markdown } = renderPage(version.kind, new TextDecoder().decode(bytes));
+    // An app's text comes from the render job; until then only its title is found.
+    const unread =
+      version.kind === "app" && !(await getRenditionRow(readCtx(db, clock), version.id));
+    const markdown = await this.text(version);
     const built = indexRows(version.title, page.slug, markdown);
     const rows: Insertable<SearchChunksTable>[] = built.rows.map((r) => ({
       page_id: page.id,
@@ -161,6 +164,8 @@ export class SearchIndexer {
         const now = await getPage(tx, page.id);
         // Published again meanwhile: the next pass takes the newer version.
         if (now?.live_version_id !== version.id || now.slug !== page.slug) return;
+        // The app's text came while this ran: the render job wakes us for it.
+        if (unread && (await getRenditionRow(tx, version.id))) return;
         const state = { version_id: version.id, slug: page.slug, indexer: INDEXER };
         // First, because its row lock keeps two processes from indexing one page at once.
         await tx.q
@@ -179,6 +184,15 @@ export class SearchIndexer {
       },
       clock,
     );
+  }
+
+  private async text(version: VersionsTable): Promise<string> {
+    const { db, blobs, clock } = this.deps;
+    if (version.kind === "app")
+      return (await readRendition(readCtx(db, clock), blobs, version, this.log)).markdown;
+    const bytes = await blobs.get(version.body_sha256);
+    if (!bytes) throw new Error("the body is missing from the blob store");
+    return renderPage(version.kind, new TextDecoder().decode(bytes)).markdown;
   }
 
   /** Links to pages that exist. Whether a reader may see the target is asked when they look. */

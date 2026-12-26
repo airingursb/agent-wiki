@@ -58,6 +58,27 @@ export async function seedPage(db: Db, clock: TestClock, ownerId: string, otherI
           created_at: now,
         })
         .execute();
+      const asset = newId("asset");
+      await q
+        .insertInto("assets")
+        .values({
+          id: asset,
+          sha256: DATA,
+          size: 5,
+          mime: "image/png",
+          filename: null,
+          alt: null,
+          owner_id: ownerId,
+          space_id: page.space_id,
+          page_id: page.id,
+          created_at: now,
+          deleted_at: null,
+        })
+        .execute();
+      await q
+        .insertInto("version_assets")
+        .values({ version_id: version.id, asset_id: asset })
+        .execute();
       const root = newId("comment");
       const reply = newId("comment");
       await q
@@ -270,6 +291,8 @@ export async function rowsOf(db: Db, pageId: string, versionId: string) {
     pages: await count(db, "pages", "id", pageId),
     versions: await count(db, "versions", "page_id", pageId),
     renditions: await count(db, "renditions", "version_id", versionId),
+    assets: await count(db, "assets", "page_id", pageId),
+    version_assets: await count(db, "version_assets", "version_id", versionId),
     comments: await count(db, "comments", "page_id", pageId),
     handoffs: await count(db, "handoffs", "page_id", pageId),
     grants: await count(db, "grants", "page_id", pageId),

@@ -20,6 +20,11 @@ export const LIMITS = {
   px: 10_000_000,
   /** Comment threads the shell asks the bridge to find. */
   threads: 500,
+  slides: 500,
+  slideTitle: 200,
+  slideNotes: 10_000,
+  /** A short line in words: what broke in an app, the text of a picked part. */
+  line: 300,
 } as const;
 
 /** A box in the iframe's viewport, in CSS px. */
@@ -46,6 +51,44 @@ export interface Heading {
   top: number;
 }
 
+/** One slide of a deck (§14.3). `notes` is the text of its `aside.notes`, for the presenter. */
+export interface Slide {
+  title: string;
+  notes: string;
+}
+
+/** A part of the page the reader picked to comment on (§11.1). */
+export interface PickedPart {
+  anchor: Anchor;
+  /** Can it still be made wider, or narrower again? */
+  wider: boolean;
+  narrower: boolean;
+}
+
+/** Keys the bridge passes on while a deck is presented or a part is being picked. */
+export const PASSED_KEYS = [
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+  "Enter",
+  "Escape",
+  "c",
+  "g",
+  "s",
+] as const;
+export type PassedKey = (typeof PASSED_KEYS)[number];
+
+export function passedKey(key: string): PassedKey | null {
+  const k = key.length === 1 ? key.toLowerCase() : key;
+  return PASSED_KEYS.find((p) => p === k) ?? null;
+}
+
 /** Messages from the bridge to the shell. */
 export type BridgeMessage =
   | { type: "ready" }
@@ -55,9 +98,23 @@ export type BridgeMessage =
   /** The reader selected text (anchor) or cleared the selection (null). Added with comments (D32). */
   | { type: "selection"; anchor: TextAnchor | null; rect: ViewRect | null }
   /** Where the highlighted threads are now: `top` in document px; `missing` are orphaned. */
-  | { type: "anchors"; found: { id: string; top: number }[]; missing: string[] }
+  | { type: "anchors"; found: { id: string; top: number; slide?: number }[]; missing: string[] }
   /** The reader clicked a highlight. */
-  | { type: "thread-click"; id: string };
+  | { type: "thread-click"; id: string }
+  /** The deck's slides, in order. Not sent for other pages. Added with v0.4. */
+  | { type: "slides"; items: Slide[] }
+  /** The slide on screen changed. */
+  | { type: "slide"; index: number }
+  /** A key the shell handles while presenting or picking; focus is in the page then. */
+  | { type: "key"; key: PassedKey }
+  /** The pointer moved over the page while presenting. */
+  | { type: "activity" }
+  /** The reader picked a part of the page, or let go of it (null). */
+  | { type: "picked"; part: PickedPart | null }
+  /** A script or a file of the page failed before it showed anything (§14.4). */
+  | { type: "broken"; what: "error" | "file"; text: string }
+  /** The page has something to show. */
+  | { type: "shown" };
 
 /** Messages from the shell to the bridge. */
 export type ShellMessage =
@@ -71,10 +128,28 @@ export type ShellMessage =
   /** Scroll to a thread's highlight and emphasise it; null clears the emphasis. */
   | { type: "focus"; id: string | null }
   /** Drop the reader's text selection (after a comment is posted or cancelled). */
-  | { type: "clear-selection" };
+  | { type: "clear-selection" }
+  /** Scroll to a slide, or show it when presenting. */
+  | { type: "slide-to"; index: number }
+  /** Show one slide at a time, filling the frame; null goes back to the whole page. */
+  | { type: "present"; index: number | null }
+  /** Print the page from this browser. */
+  | { type: "print" }
+  /** Let the reader pick a part of the page to comment on, or stop. */
+  | { type: "pick"; on: boolean }
+  /** The picked part becomes what is around it, or goes back in. */
+  | { type: "pick-step"; to: "wider" | "narrower" };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function isText(v: unknown, max: number): v is string {
+  return typeof v === "string" && v.length <= max;
+}
+
+export function isSlideIndex(v: unknown): v is number {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v < LIMITS.slides;
 }
 
 function isPx(v: unknown): v is number {
@@ -141,6 +216,42 @@ export function parseBridgeMessage(data: unknown): BridgeMessage | null {
       return parseSelection(data);
     case "anchors":
       return parseAnchors(data);
+    case "slides": {
+      const items = data.items;
+      if (!Array.isArray(items) || items.length > LIMITS.slides) return null;
+      const out: Slide[] = [];
+      for (const s of items) {
+        if (!isRecord(s) || !isText(s.title, LIMITS.slideTitle)) return null;
+        if (!isText(s.notes, LIMITS.slideNotes)) return null;
+        out.push({ title: s.title, notes: s.notes });
+      }
+      return { type: "slides", items: out };
+    }
+    case "slide":
+      return isSlideIndex(data.index) ? { type: "slide", index: data.index } : null;
+    case "key": {
+      const key = typeof data.key === "string" ? passedKey(data.key) : null;
+      return key ? { type: "key", key } : null;
+    }
+    case "activity":
+      return { type: "activity" };
+    case "shown":
+      return { type: "shown" };
+    case "broken":
+      return (data.what === "error" || data.what === "file") && isText(data.text, LIMITS.line)
+        ? { type: "broken", what: data.what, text: data.text }
+        : null;
+    case "picked": {
+      if (data.part === null) return { type: "picked", part: null };
+      if (!isRecord(data.part)) return null;
+      const { wider, narrower } = data.part;
+      const anchor = parseAnchor(data.part.anchor);
+      if (!anchor || anchor.type === "page" || anchor.type === "text") return null;
+      return {
+        type: "picked",
+        part: { anchor, wider: wider === true, narrower: narrower === true },
+      };
+    }
     case "thread-click":
       return isCommentId(data.id) ? { type: "thread-click", id: data.id } : null;
     default:
@@ -176,10 +287,11 @@ function parseAnchors(data: Record<string, unknown>): BridgeMessage | null {
   const { found, missing } = data;
   if (!Array.isArray(found) || !Array.isArray(missing)) return null;
   if (found.length + missing.length > LIMITS.threads) return null;
-  const f: { id: string; top: number }[] = [];
+  const f: { id: string; top: number; slide?: number }[] = [];
   for (const item of found) {
     if (!isRecord(item) || !isCommentId(item.id) || !isPx(item.top)) return null;
-    f.push({ id: item.id, top: item.top });
+    const slide = isSlideIndex(item.slide) ? { slide: item.slide } : {};
+    f.push({ id: item.id, top: item.top, ...slide });
   }
   if (!missing.every(isCommentId)) return null;
   return { type: "anchors", found: f, missing: missing as string[] };

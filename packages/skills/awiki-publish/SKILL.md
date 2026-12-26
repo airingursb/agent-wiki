@@ -39,12 +39,21 @@ awiki list --link https://github.com/acme/app/issues/12 --json
 
 ## Writing a page that works
 
-- One file. Put CSS in a `<style>` tag, and images in as `data:` URIs or inline SVG: local image files are not uploaded. The limit is 10 MB.
+- One file. Put CSS in a `<style>` tag. For images use inline SVG, a `data:` URI (large ones are uploaded for you), or `awiki asset put chart.png --page report.html --json` and the `url` it returns; a path to a local file shows nothing. The limit is 10 MB without the images.
+- Diagrams: Mermaid source in `<pre class="mermaid">`, no script needed.
 - Real structure: one `<h1>`, sections with `<h2>` and `<h3>`, `<table>` with `<th>`, `alt` text on images. Readers get a table of contents from the headings, and other agents read the page as Markdown.
 - Put the text in the HTML. Text drawn by scripts can't be read by other agents, and comments on it are hard to find again.
 - Lead with the conclusion. State where numbers come from.
 - The page runs in a sandbox: no cookies, no storage, no form posts, no access to the wiki.
 - Slides: give each slide a top-level `<section class="slide">`; two or more make a deck.
+
+For something people use rather than read (a calculator, an explorer over a data set), publish a built web app. Build it with relative addresses (Vite: `--base=./`), and keep state in memory and routes in the hash:
+
+```sh
+awiki publish dist --app --title "Capacity explorer" --json
+```
+
+Publishing `dist` again with the same command uploads only the files that changed. `awiki pull` doesn't work for apps: on a conflict, look at `awiki versions ./dist --json` and ask the user before you publish over someone else's build.
 
 After publishing, `awiki read report.html --check --json` lists problems, such as images without alt text.
 

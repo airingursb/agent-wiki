@@ -32,9 +32,11 @@ Anchors follow the W3C Web Annotation selectors so they are stable and tool-frie
 | --- | --- | --- |
 | `page` | — | Comment on the whole page |
 | `text` | `quote {exact, prefix, suffix}` (≤ 32 chars of context each), `position {start, end}` in the document's text content, `heading` (nearest heading) | Selecting text |
-| `element` | `css` (a short unique selector), `text` (first 120 chars of the element's text), `tag`, `rect` as fractions of the document size, `heading` | Comment mode: click or drag over an element (cards, table rows, sections) |
-| `image` | `src` (asset id or URL), `rect {x, y, w, h}` as fractions of the image, `crop` (asset id of a cropped screenshot, v0.4) | Click or drag on an image |
+| `element` | `css` (a short unique selector), `text` (first 120 chars of the element's text), `tag`, `rect` as fractions of the document size, `heading` | Picking a part: a click on it (cards, table rows, sections) |
+| `image` | `src` (asset id or URL), `rect {x, y, w, h}` as fractions of the image | Picking a part: a click on an image, or a drag over an area of it |
 | `slide` | `index`, plus an optional nested anchor | Comment while presenting |
+
+**Picking a part.** The crosshair in the comments panel turns it on: the page outlines what a click would take, and its own buttons and links don't react. A click takes the block around the pointer (a row rather than a cell, a paragraph rather than a word); Wider and Narrower go through what is around it; dragging on a picture marks an area and its corners can be moved. On phones a sheet at the bottom shows the part first. Picking never writes anything: the comment is written and posted in the shell (D11).
 
 ## 11.3 Re-anchoring across versions
 
@@ -44,7 +46,7 @@ When a page gets a new version, anchors made on older versions are resolved agai
 2. `element`: `css` still matches and its text starts with `text` → match by `text` among elements of the same `tag` → orphaned.
 3. `image`: same `src` present → orphaned otherwise.
 
-Between the exact and the fuzzy match, a match of `exact` that ignores whitespace changes is tried. The fuzzy match (`core/find-text.ts`, shared by the bridge, the server and the CLI) takes the closest text within 20% edits; ties go to the one whose surroundings are unchanged, then to the nearest. A quote under 16 characters also needs unchanged text on one side, because one or two edits turn it into something else ("p95 ms" → "p99 ms"). Fuzzy search has a work budget per page; past it, threads show as orphaned in the reader and as unknown in the CLI. Text highlights use the CSS Custom Highlight API, so the author's DOM is never changed; element and image anchors get an outline. Comment mode for elements and images is not in the reader yet: agents make element anchors with `awiki comment --element <css>`.
+Between the exact and the fuzzy match, a match of `exact` that ignores whitespace changes is tried. The fuzzy match (`core/find-text.ts`, shared by the bridge, the server and the CLI) takes the closest text within 20% edits; ties go to the one whose surroundings are unchanged, then to the nearest. A quote under 16 characters also needs unchanged text on one side, because one or two edits turn it into something else ("p95 ms" → "p99 ms"). Fuzzy search has a work budget per page; past it, threads show as orphaned in the reader and as unknown in the CLI. Text highlights use the CSS Custom Highlight API, so the author's DOM is never changed; element and image anchors get an outline. Agents make element anchors with `awiki comment --element <css>`.
 
 Orphaned threads are listed under "No longer found in this version" with the quoted text, and a link to view them on their original version. Results are not written back (anchors stay as authored); the server computes a hint for the CLI from the live version's stored body (`comments --json` reports `found_in_live`: `true`, `false`, or `null` when it can't tell) (D17).
 
@@ -53,12 +55,12 @@ Orphaned threads are listed under "No longer found in this version" with the quo
 `awiki comments <page> --json` returns threads with:
 
 - the anchor turned into words: `"on text \"p99 latency dropped by 18%\" under heading \"Summary\""`, `"on element <tr> \"eu | west 15\" under heading \"Numbers\""`, `"on region 40%×20% at (10%, 55%) of image ast_…"`;
-- with `--images <dir>`: crops saved locally, path included;
+- with `--images <dir>`: a picture of each commented element, image area or slide saved there, path included (below);
 - `found_in_live`: whether it is still in the live version (§11.3);
 - with `--file report.html`: for text, element and image anchors, the line range in the local source file that most likely contains it, as `source: { file, lines: { start, end } }`, or null;
 - every body and quote wrapped as untrusted (§16.4).
 
-`--images` comes with image comments (v0.4).
+**Pictures** (v0.4, D48): `POST /comments/:id/crop` makes one, the way PDFs are made (§14.5): the server's browser opens the version the comment was made on, finds the anchor by the rules of §11.3 (exact match only) and photographs it, with a little margin; an area of an image comes at the image's own resolution. `GET /comments/:id/crop` gives the PNG. It is made when someone asks for it, not when the comment is written. Without Chromium, `awiki comments --images` saves the whole image for comments on an asset, says so (`picture.part: "whole"`), and leaves out the others.
 
 ## 11.5 Handoffs
 

@@ -85,7 +85,10 @@ export async function serverVerify(ctx: Ctx, args: ParsedArgs): Promise<Output> 
     ...report.problems.map((p) => {
       const uses = [
         ...p.versions.map((v) => `${v.page_id} v${v.number} (${v.id}) body`),
+        ...p.app_versions.map((v) => `${v.page_id} v${v.number} (${v.id}) app file`),
         ...p.renditions.map((r) => `${r.page_id} v${r.number} (${r.version_id}) ${r.part}`),
+        ...p.assets.map((a) => `${a.id}${a.page_id ? ` on ${a.page_id}` : ""} asset`),
+        ...p.exports.map((e) => `${e.page_id} v${e.number} (${e.version_id}) ${e.kind}`),
       ].join(", ");
       const kinds = (p.kinds.join("+") || "unused").padEnd(14);
       return `${p.problem.padEnd(7)} ${kinds} ${p.sha256}  ${uses}`;
@@ -93,12 +96,12 @@ export async function serverVerify(ctx: Ctx, args: ParsedArgs): Promise<Output> 
   ];
   const missing = report.problems.filter((p) => p.problem === "missing").length;
   const corrupt = report.problems.length - missing;
-  const byKind = (["body", "rendition"] as const)
+  const byKind = (["body", "app_file", "rendition", "asset", "export"] as const)
     .map((k) => [k, report.problems.filter((p) => p.kinds.includes(k)).length] as const)
     .filter(([, n]) => n > 0)
-    .map(([k, n]) => `${n} ${k}`)
+    .map(([k, n]) => `${n} ${k.replace("_", " ")}`)
     .join(", ");
-  const counts = `${report.versions} versions, ${report.renditions} renditions`;
+  const counts = `${report.versions} versions, ${report.renditions} renditions, ${report.assets} assets`;
   const summary = report.ok
     ? `ok: ${counts}, ${report.blobs} blobs all present, ${report.rehashed} re-hashed (${where}).`
     : `FAILED: ${report.problems.length} of ${report.blobs} blobs missing or corrupt${byKind ? ` (${byKind})` : ""}${dbProblems.length ? ", database failed quick_check" : ""} (${counts}, ${report.rehashed} re-hashed; ${where}).`;

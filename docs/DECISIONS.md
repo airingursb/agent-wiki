@@ -165,7 +165,7 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 | Inline image extracted to an asset | > 64 KiB |
 | Asset upload | 50 MiB |
 | App bundle | 200 MiB, 5,000 files |
-| Quota | 1 GiB per personal space, 5 GiB per team space |
+| Quota (assets and app files) | 1 GiB per personal space, 5 GiB per team space |
 | Comment body | 10,000 chars |
 | Note | 200 chars |
 | Rate limits | 60 writes/min, 600 reads/min per actor; 10 publishes/min per page |
@@ -384,6 +384,86 @@ All configurable (`limits.*`, §18.2).
   - Not in this step: re-rendering stored copies when the renderer changes (the backfill of §13.1; their reads compute in the meantime), and the search indexer, which still renders the live version itself.
 - Why: publishing stays as fast as it is, nobody waits for a job, and the cache needs no invalidation within one renderer revision because versions are immutable (§8.6); a new revision recomputes on read.
 - Status: **decided** (2026-12-25, #157). Answers Q4.
+
+### D43. Mermaid diagrams: drawn by the server with Pele
+
+- Context: §14.2 planned to draw Mermaid at publish time "in a worker with a Mermaid build". Mermaid itself needs a real DOM to measure text, so that build would have needed Chromium, which many small deployments don't have.
+- **Decisions**:
+  - **[Pele](https://github.com/obsidianmd/pele)** (MIT, no dependencies) draws the diagrams. It takes Mermaid syntax, needs no DOM, and measures text with a built-in table. Its layout differs from Mermaid's, we give it the reader's colours, and Mermaid's own themes (`%%{init: {"theme": …}}%%`) are ignored.
+  - **Drawn when served, not written into the body.** Bodies stay what the author sent (hard rule 5), and a newer Pele improves old pages too. Drawings are cached in memory by diagram source; the render job (D42) draws a new version's diagrams, so the first reader usually finds them ready.
+  - **In a worker thread** that is stopped when one diagram takes more than 3 seconds, because diagram source is untrusted and the server has one event loop.
+  - **`invalid_diagram`** is a rendition check, not a publish error: a report with one broken diagram is still worth publishing. The message gives the diagram's number and line, never its text.
+  - **A page that brings its own Mermaid is left alone**, so no existing page changes its look.
+- Why: diagrams work on every deployment, with no script in the page and nothing for readers to download.
+- Status: **proposed**.
+
+### D44. Assets: who can see one, and how a page shows it
+
+- Context: §14.1 let the content origin serve an asset "if it belongs to the page in the pass, or to no page and is owned by the page owner". That breaks a page that reuses another page's image, and lets an editor show the owner's unattached uploads by guessing ids.
+- **Decisions**:
+  - **`version_assets`** is written when a version is published: the assets its body names that the publisher can read. The content origin serves those and nothing else. The publisher could have uploaded the same bytes again, so this gives no one more than they had. An asset an earlier version of the page already uses stays usable by the page's other editors.
+  - **An asset uploaded before its page exists** belongs to nobody but its owner, and moves to the page when its owner publishes one that uses it. The CLI needs this to take large inline images out of a new page.
+  - **Raw body, not multipart**, as for avatars: one file per request, metadata in the query.
+  - **Same bytes, same page → same asset.** Retries need no idempotency key, and publishing an unchanged file with inline images gives the same body again, so the unchanged check (§7.7) still works.
+  - **Unknown assets don't block publishing**; they come back as `missing_assets`.
+  - **Quota per space**, counting assets that aren't deleted. Page bodies don't count.
+  - **No upload in the reader** for page assets: after an upload the page's source still has to change, which is the agent's work. Rule 1 (CLI parity) isn't affected.
+- Status: **proposed**.
+
+### D45. App pages: files by hash, and who may name one
+
+- Context: §14.4 publishes a build as a manifest of hashes, so that only changed files are uploaded. If the server accepted any hash it has, someone who knows or guesses the hash of a file they can't read could publish it on their own page, and `blobs:check` would tell anyone whether a file exists on the server.
+- **Decisions**:
+  - **A hash gives access only to what the caller could already use**: files they uploaded themselves in the last 7 days (`blob_uploads`), and files of earlier versions of the page they are publishing. `POST /blobs:check` answers by the same rule, so the second publish of a build uploads only what changed. The price is one more upload when an older file goes to another page.
+  - **`version_files`** lists each version's blobs, for quotas, `awiki server verify` and that check. The manifest stays the version's body, written in one canonical form, so hashes, diffs and the unchanged check (§7.7) work as for any page.
+  - **`manifest` is its own field** next to `content`, not JSON inside a string.
+  - **Types come from file names**, not from the client or the bytes: a script has to be served as a script. Nothing is gained by lying about one, since pages may run scripts anyway and only inside the sandbox.
+  - **App files are served with `Access-Control-Allow-Origin: *`.** The sandbox has an opaque origin, and module scripts and fonts need it. The pass in the address is what gives access.
+  - **Builds that use addresses from the root** (`/assets/app.js`, Vite's default) are helped where it is safe: such addresses in HTML and CSS are made relative when they name a file of the app. Scripts are left alone, and the CLI suggests `--base=./`.
+  - **Quota**: an app's files count against its space together with assets, each file once however many versions have it.
+- Status: **proposed**.
+
+### D46. MCP server without an SDK
+
+- Context: §17.3 wants an MCP server over stdio. MCP's July 2026 revision dropped the `initialize` handshake, and clients of both kinds are in use. The official TypeScript SDK handles both; its server package brings `zod` and the OpenTelemetry API, and the 1.x one a dozen more.
+- **Decisions**:
+  - **Written by hand** (`packages/cli/src/mcp/server.ts`): newline-delimited JSON-RPC with six methods, for a server that only has tools. If we ever serve MCP over HTTP, with its sign-in rules, we take the SDK.
+  - **A tool is a command.** The call becomes a command line and runs through `run()` in the same process. So there is one implementation, and MCP can't be allowed more than the CLI.
+  - **Tool failures are results** (`isError`), protocol mistakes are JSON-RPC errors, as MCP asks.
+- Status: **proposed**.
+
+### D47. Headless Chromium: how it is run and what it may reach
+
+- Context: PDFs, covers and the text of apps need a browser on the server. It runs pages written by anyone who can publish, inside the server's network, so a page could try to reach what readers can't: the database, a cloud metadata address, the wiki's own API.
+- **Decisions**:
+  - **DevTools protocol over a pipe, no library.** Puppeteer and Playwright are large and pull in a browser of their own; we need about ten commands (`packages/server/src/browser/`). The operator installs Chromium.
+  - **The browser has no network.** Names resolve to nothing, and every request is intercepted and answered by the server: the content origin by calling the content app in-process, `https:` through a fetch that checks the address it connects to. It also means the server needn't be able to reach its own public URL.
+  - **Not a job API.** `POST /pages/:id/pdf` can be repeated and says `pending`, `ready` or `failed`; readers never see job ids.
+  - **Exports in their own table**, not as assets: they are derived, belong to a version, and shouldn't use up a quota.
+  - **Not in the default Docker image** (it adds about 400 MB); `--build-arg CHROMIUM=1` builds one with it.
+- Status: **proposed**.
+
+### D48. Pictures of what a comment is about come from the server's browser
+
+- Context: an agent that reads "this bar looks wrong" on an area of a chart needs to see the area. §11.2 planned a `crop` in the anchor: an asset the reader uploads with the comment. The page runs in a frame with an opaque origin, so neither the shell nor the bridge can read its pixels; only the area of an image that is an asset could be cropped that way, and people who may only comment would need to upload to someone else's page.
+- **Decisions**:
+  - **The server makes the picture from the anchor**, with the browser it already has for PDFs (D47). It works for elements, images from anywhere and slides, for comments made by agents too, and nothing has to be sent with the comment.
+  - **On request, once.** Most threads are read as text. The picture shows the version the comment was made on, so it never goes stale; it is kept in `version_exports` as `crop:<comment>`.
+  - **The anchor stays as it was**: no `crop` field.
+  - **Without Chromium** the CLI saves the whole image when it is an asset, and the area is in the anchor as before.
+- Status: **proposed**.
+
+### D49. Presenting happens in the page's own frame, and the shell drives it
+
+- Context: decks are ordinary HTML in a sandboxed frame. A presenter needs full screen, notes for the speaker, a second window and comments, without a slide framework and without trusting the page.
+- **Decisions**:
+  - **The page isn't rebuilt or copied.** The bridge puts one section on top with a fixed position and a scale, by two attributes and one style element, and takes them away again. The author's CSS, fonts and scripts go on working.
+  - **The shell goes full screen, not the frame**, so the bar and the comment box stay reachable and the frame needs no new permission.
+  - **The speaker's window is the same page** with `?speaker`. The two talk over a `BroadcastChannel` of the app origin, which the sandboxed page can't reach. The show leads: a speaker's window that opens late asks where it is. Tabs that only read a deck aren't tied together.
+  - **Small slides are the page again**, in frames as contained as the reader's, loaded when they come into view. There is no job that renders thumbnails.
+  - **Notes are visible to every reader.** They are in the HTML; hiding them in the shell would only look private.
+  - **Picking a part of the page** uses the same frame: while it is on, the bridge catches the clicks and only describes what was picked.
+- Status: **proposed**.
 
 ### D23. Groups later
 

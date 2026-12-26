@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { basename } from "node:path";
-import { AwikiError, renderPage } from "@awiki/core";
+import { AwikiError, isSlideDeck, renderPage } from "@awiki/core";
 import { type ServerType, serve } from "@hono/node-server";
 import { readBridge } from "../content/app.js";
 import { ShellAssets } from "../http/shell-assets.js";
@@ -42,7 +42,7 @@ async function load(file: string): Promise<Draft & { sha256: string }> {
     throw new AwikiError("payload_too_large", `${file} is larger than 10 MB.`);
   }
   const body = new TextDecoder().decode(bytes);
-  const kind = /\.(md|markdown)$/i.test(file) ? "md" : "html";
+  const kind = /\.(md|markdown)$/i.test(file) ? "md" : isSlideDeck(body) ? "slides" : "html";
   const name = basename(file);
   return {
     name,

@@ -3,8 +3,6 @@ import type { Heading } from "./protocol.js";
 /**
  * Display settings (design §8.5), stored as `pages.display`. The shell gets
  * them as untrusted JSON and falls back to defaults for anything unknown.
- * `present` arrives with v0.4; it is accepted and ignored here so older
- * shells don't break on newer data.
  */
 export interface DisplaySettings {
   header: "full" | "float" | "none";
@@ -12,6 +10,8 @@ export interface DisplaySettings {
   meta: "on" | "off";
   /** `readonly`: threads are shown, nobody can add to them (D32). */
   comments: "on" | "readonly" | "off";
+  /** The presenter bar: `auto` for decks, `on` also for slides a script makes (§14.3). */
+  present: "auto" | "on" | "off";
 }
 
 export const DEFAULT_DISPLAY: DisplaySettings = {
@@ -19,6 +19,7 @@ export const DEFAULT_DISPLAY: DisplaySettings = {
   toc: "auto",
   meta: "on",
   comments: "on",
+  present: "auto",
 };
 
 /** With `toc: "auto"`, the TOC shows once a page has at least this many headings. */
@@ -35,6 +36,7 @@ export function parseDisplay(raw: unknown): DisplaySettings {
     toc: pick(r.toc, ["auto", "on", "off"], DEFAULT_DISPLAY.toc),
     meta: pick(r.meta, ["on", "off"], DEFAULT_DISPLAY.meta),
     comments: pick(r.comments, ["on", "readonly", "off"], DEFAULT_DISPLAY.comments),
+    present: pick(r.present, ["auto", "on", "off"], DEFAULT_DISPLAY.present),
   };
 }
 

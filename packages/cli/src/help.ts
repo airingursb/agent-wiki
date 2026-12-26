@@ -1,7 +1,10 @@
 import { VERSION } from "@awiki/core";
+import { ASSETS_HELP } from "./help-assets.js";
 import { HANDOFF_HELP } from "./help-handoff.js";
 import { MANAGE_HELP } from "./help-manage.js";
+import { MCP_HELP } from "./help-mcp.js";
 import { NOTIFICATIONS_HELP } from "./help-notifications.js";
+import { PDF_HELP } from "./help-pdf.js";
 import { READ_HELP } from "./help-read.js";
 import { REVIEW_HELP } from "./help-review.js";
 import { SEARCH_HELP } from "./help-search.js";
@@ -32,10 +35,12 @@ Commands:
   review <file>      Collect notes on a local draft in the browser before publishing
   subscribe <page>   Follow a page's events (unsubscribe <page> stops)
   publish <file>     Publish a page, or a new version of a bound file
+  asset              Images and files that pages use: put, ls, get, rm
   pull <page>        Bring a local file up to the live version (merges local edits)
   get <page>         Show a page and one of its versions
   read <page>        Print a page as Markdown (--section, --data, --check)
   content <page>     Print or save the exact stored body of a version
+  pdf <page>         Save a page as a PDF
   versions <page>    List a page's versions
   diff <page>        Diff two versions
   list               List pages you can read
@@ -53,6 +58,7 @@ Commands:
   delete <page>      Move a page to the trash (--yes); restore <page> brings it back
   setup skills       Teach your coding agents to use awiki; setup hooks tells
                      them about threads handed to you when a session starts
+  mcp                The same operations as tools, for MCP clients
   server             Run the server (SQLite + disk by default, or Postgres);
                      server backup / server verify for backups and restore checks
 
@@ -90,6 +96,10 @@ unless --database-url points at Postgres.
                              AWIKI_S3_ACCESS_KEY_ID / AWIKI_S3_SECRET_ACCESS_KEY
   --config <file>            awiki.toml (also AWIKI_CONFIG)
 
+PDFs, covers and the text of web apps need Chromium on this machine. It is
+found by its usual names; AWIKI_CHROMIUM=<path>|off says otherwise, and
+AWIKI_CHROMIUM_SANDBOX=off is for containers that forbid its sandbox.
+
 Precedence: flags, then AWIKI_* environment variables, then the config file,
 then defaults (§18.2). --json prints one JSON line when listening (with
 app_url, bootstrap_admin { handle, password } and warnings) and one when
@@ -108,9 +118,10 @@ versioning for S3.
 --json prints { source, out, bytes, blobs { store, location, copy[] } }.
 
 verify: the restore check. On SQLite it first runs PRAGMA quick_check. Then
-every blob a version body (versions.body_sha256) or a rendition
-(renditions.markdown_sha256, data_sha256) names must be in the blob store,
-and a random sample of those blobs is read back and re-hashed. Avatars are
+every blob a version body (versions.body_sha256), a file of an app
+(version_files.sha256), a rendition (renditions.markdown_sha256, data_sha256),
+an asset (assets.sha256, unless deleted) or a PDF or cover
+(version_exports.sha256) names must be in the blob store, and a random sample of those blobs is read back and re-hashed. Avatars are
 not checked. Works on SQLite and Postgres, disk and S3; it only reads. To
 check a restored backup, put it at <dir>/awiki.sqlite and pass --data <dir>
 (and --blobs disk:<copy> if the blobs are elsewhere).
@@ -119,7 +130,7 @@ check a restored backup, put it at <dir>/awiki.sqlite and pass --data <dir>
                              that they exist)
 
 When something is wrong, each missing or corrupt blob is printed with its
-kinds (body, rendition) and the versions and renditions that use it, e.g.
+kinds (body, app_file, rendition, asset, export) and what uses it, e.g.
   missing rendition      3f2a…  pg_… v2 (v_…) markdown
 stderr gets the error object (code verify_failed,
 "verify found N missing and M corrupt blobs", details { missing_blobs,
@@ -142,11 +153,14 @@ A database verify can't use is one of three kinds:
 An S3 bucket that can't be reached (including a wrong bucket name) is also
 unavailable, exit 7 (dependency "s3"). Nothing is verified in these cases.
 
---json prints { ok, versions, renditions, blobs, rehashed, database,
+--json prints { ok, versions, renditions, assets, blobs, rehashed, database,
 blob_store, quick_check, problems: [{ sha256, problem: "missing" | "corrupt",
-kinds: ("body" | "rendition")[], versions: [{ id, page_id, number }],
-renditions: [{ version_id, page_id, number, part: "markdown" | "data" }] }] }
-on stdout, also when it fails. versions and renditions count rows; blobs
+kinds: ("body" | "app_file" | "rendition" | "asset" | "export")[],
+versions: [{ id, page_id, number }], app_versions: [{ id, page_id, number }],
+renditions: [{ version_id, page_id, number, part: "markdown" | "data" }],
+assets: [{ id, page_id }],
+exports: [{ version_id, page_id, number, kind: "cover" | "pdf:a4" | … }] }] }
+on stdout, also when it fails. versions, renditions and assets count rows; blobs
 counts distinct blobs (one used by a body and a rendition counts once);
 versions in a problem are the bodies that use it. quick_check is ["ok"] on a
 sound SQLite file and null on Postgres.
@@ -157,6 +171,8 @@ Examples:
   awiki server backup ./backups/awiki-2026-12-25.sqlite --data ./awiki-data
   awiki server verify --data ./restored --blobs disk:./backups/awiki-2026-12-25-blobs --sample 500
 `,
+  ...ASSETS_HELP,
+  ...PDF_HELP,
   ...NOTIFICATIONS_HELP,
   ...READ_HELP,
   ...MANAGE_HELP,
@@ -164,6 +180,7 @@ Examples:
   ...REVIEW_HELP,
   ...SEARCH_HELP,
   ...SETUP_HELP,
+  ...MCP_HELP,
   ...SHARING_HELP,
   login: `Usage: awiki login <url> [--token <token>] [--scopes <list>] [--no-browser]
 
@@ -260,7 +277,7 @@ Examples:
   awiki token revoke tk_7f3k2m9qx0ab
 `,
   comments: `Usage: awiki comments <page> [--open | --state open|resolved|all] [--file <source>]
-                      [--limit <n>] [--cursor <c>]
+                      [--images <dir>] [--limit <n>] [--cursor <c>]
 
 Lists a page's comment threads, oldest first, each with its anchor in words
 ("on text … under heading …"), replies and reactions. Comments are written by
@@ -277,6 +294,11 @@ as still there.
   --file <source>   Your local HTML or Markdown source: adds the lines each
                     comment is about, as source: { file, lines: { start, end } }
                     or null when they are not in the file
+  --images <dir>    Saves a picture of what each comment on an element, an
+                    image or a slide is about, and its path as picture:
+                    { file, part }. part "whole" is the whole image, when the
+                    server can't cut out the area (it needs Chromium); null
+                    when there is no picture
   --password <pw>   For password-protected pages
 
 <page> is a page id (pg_…), an awiki://space/slug address, a /p/<id> URL, or a
@@ -286,6 +308,7 @@ Examples:
   awiki comments ./report.html --open --json
   awiki comments ./report.html --open --file ./report.html --json
   awiki comments pg_7f3k2m9qx0ab --state resolved
+  awiki comments ./report.html --open --images ./comments --json
 `,
   comment: `Usage: awiki comment <page> --body <text> [--quote <text> | --element <css>] [--version <n>]
        awiki comment <page> --body <text> --parent <cm_…>
@@ -402,11 +425,18 @@ Space titles and names are written by people: --json marks them untrusted.
 `,
   publish: `Usage: awiki publish <file.html|file.md> [options]
        cat out.html | awiki publish --stdin [--page <page>] [options]
+       awiki publish <dir> --app [--entry <file>] [--spa] [options]
 
 First publish of a file creates a page and binds the file to it. Publishing
 a bound file again creates a new version on top of the version it is bound to;
 if someone else published in between, it fails with exit code 6 instead of
 overwriting their work. Unchanged content creates no version.
+
+--app publishes a built web app, like Vite's dist, as one page. Only files the
+page doesn't have yet are uploaded. Hidden files are left out; at most 5,000
+files, 50 MiB each, 200 MiB together. The app runs in a sandbox: no cookies or
+storage, and routes have to be in the hash (#/settings). Build it with relative
+addresses (vite build --base=./).
 
 Options:
   --title <text>       Page title (default: from the page, then the file name)
@@ -421,6 +451,13 @@ Options:
   --slug <slug>        Address for a new page (default: from the title)
   --visibility <v>     private, internal or public
   --kind <kind>        html, md or slides (default: detected)
+  --app                Publish a directory as a web app
+  --entry <file>       With --app: the page it starts with (default index.html)
+  --spa                With --app: unknown addresses show the entry page
+  --keep-inline-images Leave data: images in the page. Without it, ones larger
+                       than 64 KiB are uploaded as assets (awiki help asset)
+                       and the published page uses their address; your file
+                       isn't changed
   --with-review-notes  Also post the open notes of the file's local review
                        (awiki review) as comments on the new version. Each is
                        posted once, however often you publish
@@ -438,5 +475,6 @@ Examples:
   awiki publish report.html --title "Q4 latency report" --note "first draft"
   awiki publish report.html --note "address review comments" --json
   awiki publish report.html --force --note "overwrite after review"
+  awiki publish dist --app --title "Capacity explorer"
 `,
 };

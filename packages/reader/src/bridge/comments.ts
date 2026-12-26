@@ -23,6 +23,10 @@ const STYLE = `::highlight(awiki-comment){background-color:rgba(255,200,0,.32)}
 interface Found {
   id: string;
   resolved: boolean;
+  /** The slide it is on (§14.3). */
+  slide?: number;
+  /** On a slide as a whole: outlined only while it is the active thread. */
+  whole?: boolean;
   range?: Range;
   start?: number;
   end?: number;
@@ -56,7 +60,15 @@ function locateImage(doc: Document, a: ImageAnchor): Element | null {
   return null;
 }
 
-export function startComments(win: Window, post: (msg: Record<string, unknown>) => void) {
+export function startComments(
+  win: Window,
+  post: (msg: Record<string, unknown>) => void,
+  o: {
+    /** Nothing is highlighted while the page is presented or a part is being picked. */
+    quiet?: () => boolean;
+    slides?: () => Element[];
+  } = {},
+) {
   const doc = win.document;
   const css = (win as unknown as { CSS?: { highlights?: HighlightsLike } }).CSS;
   const Highlight = (win as unknown as { Highlight?: HighlightCtor }).Highlight;
@@ -80,9 +92,9 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
       el.removeAttribute(MARK);
       el.removeAttribute(ACTIVE);
     }
-    const open = found.filter((f) => !f.resolved || f.id === active);
+    const open = o.quiet?.() ? [] : found.filter((f) => !f.resolved || f.id === active);
     for (const f of open) {
-      if (!f.el) continue;
+      if (!f.el || (f.whole && f.id !== active)) continue;
       f.el.setAttribute(MARK, f.id);
       if (f.id === active) f.el.setAttribute(ACTIVE, "");
     }
@@ -101,6 +113,7 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
     const budget = searchBudget();
     found = [];
     const missing: string[] = [];
+    const slides = o.slides?.() ?? [];
     for (const item of items) {
       const a = item.anchor.type === "slide" ? item.anchor.anchor : item.anchor;
       const f: Found = { id: item.id, resolved: item.resolved };
@@ -113,6 +126,13 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
       } else if (a?.type === "image") {
         f.el = locateImage(doc, a) ?? undefined;
       }
+      if (item.anchor.type === "slide" && !a) {
+        f.el = slides[item.anchor.index];
+        f.whole = true;
+      }
+      const at = f.range?.startContainer ?? f.el;
+      const slide = at ? slides.findIndex((s) => s.contains(at)) : -1;
+      if (slide >= 0) f.slide = slide;
       if (f.range || f.el) found.push(f);
       else missing.push(item.id);
     }
@@ -122,7 +142,15 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
       const r = (f.range ?? f.el)?.getBoundingClientRect();
       return Math.max(0, Math.round((r?.top ?? 0) + win.scrollY));
     };
-    post({ type: "anchors", found: found.map((f) => ({ id: f.id, top: top(f) })), missing });
+    post({
+      type: "anchors",
+      found: found.map((f) => ({
+        id: f.id,
+        top: top(f),
+        ...(f.slide === undefined ? {} : { slide: f.slide }),
+      })),
+      missing,
+    });
   };
 
   // ── the reader's selection ──
@@ -157,7 +185,7 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
 
   // ── clicks on highlights ──
   doc.addEventListener("click", (e: MouseEvent) => {
-    if (win.getSelection()?.isCollapsed === false) return;
+    if (o.quiet?.() || win.getSelection()?.isCollapsed === false) return;
     const t = e.target as { closest?: (s: string) => Element | null } | null;
     const target = typeof t?.closest === "function" ? t.closest(`[${MARK}]`) : null;
     let id = target?.getAttribute(MARK) ?? null;
@@ -190,30 +218,88 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
     if (id) post({ type: "thread-click", id });
   });
 
+  // ── scrolling to a thread ──
+  /**
+   * The thread the shell asked for, until the reader moves the page. A scroll
+   * made while the page is still loading can be lost or left behind by what
+   * loads above it, so it is checked again as the page settles. The thread's
+   * place may not even be parsed yet: then it is scrolled to once it is found.
+   */
+  let aim: string | null = null;
+  const letGo = () => {
+    aim = null;
+  };
+  for (const type of ["wheel", "touchstart", "pointerdown", "keydown"])
+    win.addEventListener(type, letGo, { passive: true, capture: true });
+  const boxOf = (id: string | null) => {
+    const f = found.find((x) => x.id === id);
+    return (f?.range ?? f?.el)?.getBoundingClientRect();
+  };
+  const scrollToThread = (box: DOMRect) =>
+    win.scrollTo({ top: Math.max(0, box.top + win.scrollY - win.innerHeight / 3) });
+  /** Scrolls to the thread again if it isn't on screen any more. */
+  const keepAim = () => {
+    const box = aim === null ? undefined : boxOf(aim);
+    if (box && (box.bottom <= 0 || box.top >= win.innerHeight)) scrollToThread(box);
+  };
+  /** Checks again shortly after a scroll, then stops minding it once the page has loaded. */
+  const settle = (delays: number[]) => {
+    const [next, ...rest] = delays;
+    if (next === undefined) {
+      if (doc.readyState === "complete") letGo();
+      return;
+    }
+    win.setTimeout(() => {
+      keepAim();
+      if (aim !== null) settle(rest);
+    }, next);
+  };
+  const goToAim = () => {
+    let box = boxOf(aim);
+    if (!box && doc.readyState === "complete" && items.some((i) => i.id === aim)) {
+      // Looked for before the end of the page was there, and nothing will ask again.
+      locate();
+      box = boxOf(aim);
+    }
+    if (box) {
+      scrollToThread(box);
+      settle([50, 300, 700]);
+    } else if (doc.readyState === "complete") letGo();
+  };
+  if (doc.readyState !== "complete")
+    win.addEventListener("load", () => settle([0, 300, 700]), { once: true });
+
   let relocate = 0;
   return {
+    repaint: paint,
     /** After layout changes: positions move, so report them again. */
     onResize() {
       if (!items.length) return;
       win.clearTimeout(relocate);
-      relocate = win.setTimeout(locate, 200);
+      relocate = win.setTimeout(() => {
+        locate();
+        keepAim();
+      }, 200);
     },
     /** Handles a shell message; returns false for messages that aren't about comments. */
     handle(d: Record<string, unknown>): boolean {
       if (d.type === "highlight") {
         const next = parseHighlightItems(d.items);
         if (next) {
+          const waiting = aim !== null && !boxOf(aim);
           items = next;
           locate();
+          if (waiting) goToAim();
         }
         return true;
       }
       if (d.type === "focus") {
         active = typeof d.id === "string" ? d.id : null;
         paint();
-        const f = found.find((x) => x.id === active);
-        const box = (f?.range ?? f?.el)?.getBoundingClientRect();
-        if (box) win.scrollTo({ top: Math.max(0, box.top + win.scrollY - win.innerHeight / 3) });
+        // A presented deck shows a slide, not a place on the page; the shell moves it.
+        if (o.quiet?.()) return true;
+        aim = active;
+        goToAim();
         return true;
       }
       if (d.type === "clear-selection") {

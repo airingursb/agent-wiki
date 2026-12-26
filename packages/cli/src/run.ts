@@ -1,4 +1,5 @@
 import { homedir, hostname } from "node:os";
+import { createInterface } from "node:readline";
 import { AwikiError, VERSION } from "@awiki/core";
 import { type FlagSpec, parseArgs } from "./args.js";
 import { ACCESS_FLAGS, access } from "./commands/access.js";
@@ -12,6 +13,7 @@ import {
   SESSIONS_FLAGS,
   sessions,
 } from "./commands/account.js";
+import { ASSET_FLAGS, asset } from "./commands/asset.js";
 import { LOGIN_FLAGS, LOGOUT_FLAGS, login, logout, WHOAMI_FLAGS, whoami } from "./commands/auth.js";
 import {
   COMMENT_FLAGS,
@@ -40,7 +42,9 @@ import {
   UNGRANT_FLAGS,
   ungrant,
 } from "./commands/manage.js";
+import { MCP_FLAGS, mcp } from "./commands/mcp.js";
 import { NOTIFICATIONS_FLAGS, notifications } from "./commands/notifications.js";
+import { PDF_FLAGS, pdf } from "./commands/pdf.js";
 import { PUBLISH_FLAGS, publish } from "./commands/publish.js";
 import { PULL_FLAGS, pull } from "./commands/pull.js";
 import {
@@ -106,6 +110,8 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   subscribe: { flags: SUBSCRIBE_FLAGS, run: subscribe },
   unsubscribe: { flags: UNSUBSCRIBE_FLAGS, run: unsubscribe },
   publish: { flags: PUBLISH_FLAGS, run: publish },
+  asset: { flags: ASSET_FLAGS, run: asset },
+  pdf: { flags: PDF_FLAGS, run: pdf },
   pull: { flags: PULL_FLAGS, run: pull },
   get: { flags: GET_FLAGS, run: get },
   versions: { flags: VERSIONS_FLAGS, run: versions },
@@ -129,6 +135,7 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   restore: { flags: RESTORE_FLAGS, run: restore },
   hook: { flags: HOOK_FLAGS, run: hook },
   setup: { flags: SETUP_FLAGS, run: setup },
+  mcp: { flags: MCP_FLAGS, run: mcp },
   server: { flags: SERVER_FLAGS, run: server },
 };
 
@@ -147,6 +154,8 @@ export function defaultIo(): Io {
       for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
       return Buffer.concat(chunks).toString("utf8");
     },
+    stdinLines: () =>
+      createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }),
     log: (line) => process.stderr.write(`${line}\n`),
     ...(process.stdin.isTTY ? { promptSecret, confirm } : {}),
     openUrl: () => {},

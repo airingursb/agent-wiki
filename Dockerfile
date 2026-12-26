@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # agent-wiki server image (§18.1). Build: docker build -t agent-wiki .
+# With Chromium, for PDFs, covers and the text of web apps (§14.7, +400 MB): --build-arg CHROMIUM=1
 # Run:   docker run -p 7420:7420 -p 7421:7421 -v awiki:/data -e AWIKI_BOOTSTRAP_ADMIN=alice agent-wiki
 
 ARG NODE_VERSION=22
@@ -45,6 +46,13 @@ ENV NODE_ENV=production \
     AWIKI_DATA=/data \
     AWIKI_HOST=0.0.0.0 \
     AWIKI_ADDRESS_FILE=/tmp/awiki-address
+# Before the files, so its layer is cached across source changes.
+ARG CHROMIUM=0
+RUN if [ "$CHROMIUM" = 1 ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends chromium fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 WORKDIR /app
 COPY --from=prod-deps /app ./
 COPY --from=build /src/packages/core/dist packages/core/dist

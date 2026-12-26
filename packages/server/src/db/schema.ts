@@ -205,6 +205,50 @@ export interface GrantsTable {
   created_at: number;
 }
 
+/** Uploaded files (0016, D44). `page_id` null: only the owner can read it. */
+export interface AssetsTable {
+  id: string;
+  sha256: string;
+  size: number;
+  mime: string;
+  filename: string | null;
+  alt: string | null;
+  owner_id: string;
+  space_id: string;
+  page_id: string | null;
+  created_at: number;
+  deleted_at: number | null;
+}
+
+export interface VersionAssetsTable {
+  version_id: string;
+  asset_id: string;
+}
+
+/** The distinct blobs an app version's manifest names (0017, D45). */
+export interface VersionFilesTable {
+  version_id: string;
+  sha256: string;
+}
+
+/** PDFs and covers made from a version (0018, D47). */
+export interface VersionExportsTable {
+  version_id: string;
+  /** `cover`, or `pdf:<paper>[:landscape]`. */
+  kind: string;
+  sha256: string;
+  size: number;
+  mime: string;
+  created_at: number;
+}
+
+/** Who uploaded which file in the last 7 days, ahead of a publish (0017, D45). */
+export interface BlobUploadsTable {
+  user_id: string;
+  sha256: string;
+  created_at: number;
+}
+
 export interface EventsTable {
   seq: Generated<number>;
   id: string;
@@ -361,6 +405,11 @@ export interface Database {
   page_aliases: PageAliasesTable;
   versions: VersionsTable;
   renditions: RenditionsTable;
+  assets: AssetsTable;
+  version_assets: VersionAssetsTable;
+  version_files: VersionFilesTable;
+  blob_uploads: BlobUploadsTable;
+  version_exports: VersionExportsTable;
   grants: GrantsTable;
   folders: FoldersTable;
   folder_items: FolderItemsTable;
@@ -580,6 +629,23 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "decided_at",
     "created_at",
   ],
+  assets: [
+    "id",
+    "sha256",
+    "size",
+    "mime",
+    "filename",
+    "alt",
+    "owner_id",
+    "space_id",
+    "page_id",
+    "created_at",
+    "deleted_at",
+  ],
+  version_assets: ["version_id", "asset_id"],
+  version_files: ["version_id", "sha256"],
+  blob_uploads: ["user_id", "sha256", "created_at"],
+  version_exports: ["version_id", "kind", "sha256", "size", "mime", "created_at"],
   events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],
   jobs: [
     "id",

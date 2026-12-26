@@ -16,11 +16,13 @@
  * Errors name no page, title or text (hard rule 9); the job key carries the
  * version id.
  */
+import type { Rendition } from "@awiki/core";
 import type { BlobStore } from "../blobs/index.js";
 import type { Db } from "../db/connect.js";
+import type { VersionsTable } from "../db/schema.js";
 import { computeRendition, RENDERER } from "../rendition.js";
 import { recordBlob } from "../store/blobs.js";
-import { json } from "../store/context.js";
+import { type Ctx, json } from "../store/context.js";
 import type { RenderPayload } from "../store/render-jobs.js";
 import { getRenditionRow, insertRendition } from "../store/renditions.js";
 import { type Clock, readCtx, transaction } from "../store/tx.js";
@@ -34,10 +36,14 @@ export interface RenderDeps {
   db: Db;
   blobs: BlobStore;
   clock?: Clock;
+  /** Reads what a web app shows, with a browser (§14.7). Without it, apps get no stored rendition. */
+  app?: (v: VersionsTable, signal: AbortSignal) => Promise<Rendition>;
+  /** Told when the text of an app can be indexed. */
+  indexer?: { wake(): void };
 }
 
-/** What one run did: `stored` wrote the row, `exists` found one, `gone` found no version. */
-export type RenderResult = "stored" | "exists" | "gone";
+/** What one run did: `stored` wrote the row, `exists` found one, `gone` found no version, `skipped` can't read it. */
+export type RenderResult = "stored" | "exists" | "gone" | "skipped";
 
 function stopIfAborted(signal: AbortSignal): void {
   if (signal.aborted) throw signal.reason ?? new Error("render aborted");
@@ -56,7 +62,11 @@ export async function renderVersion(
   // Purged with its page: nothing to render, and nothing to retry.
   if (!v) return "gone";
   stopIfAborted(signal);
-  const r = await computeRendition(deps.blobs, v);
+  if (v.kind === "app" && !deps.app) return "skipped";
+  const r =
+    v.kind === "app" && deps.app
+      ? await deps.app(v, signal)
+      : await computeRendition(deps.blobs, v);
   const text = new TextEncoder();
   const markdown = text.encode(r.markdown);
   const data = text.encode(json.stringify(r.data));
@@ -73,6 +83,8 @@ export async function renderVersion(
       await recordBlob(tx, dt.sha256, dt.size);
       // Aborted while the transaction ran: throwing rolls it back, so nothing commits.
       stopIfAborted(signal);
+      // It was indexed without its text: once more.
+      if (v.kind === "app") await reindex(tx, v.page_id);
       return insertRendition(tx, {
         version_id: v.id,
         renderer: RENDERER,
@@ -85,7 +97,16 @@ export async function renderVersion(
     },
     deps.clock,
   );
+  if (v.kind === "app") deps.indexer?.wake();
   return wrote ? "stored" : "exists";
+}
+
+async function reindex(tx: Ctx, pageId: string): Promise<void> {
+  await tx.q
+    .updateTable("search_pages")
+    .set({ indexer: "" })
+    .where("page_id", "=", pageId)
+    .execute();
 }
 
 function parsePayload(payload: unknown): RenderPayload {

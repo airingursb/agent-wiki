@@ -3,12 +3,16 @@
  * `<script type="application/json" id="awiki-shell">` and an empty
  * `<div id="awiki-root">`; see the package README.
  */
+// Before the components: their own styles build on these.
+import "./shell.css";
+import "./comments.css";
+import "./pick.css";
+import "./links.css";
 import { render } from "preact";
 import { parseShellInput } from "../input.js";
 import { App } from "./App.js";
-import "./shell.css";
-import "./comments.css";
-import "./links.css";
+import { Speaker } from "./Speaker.js";
+import { canPresent } from "./useDeck.js";
 
 const root = document.getElementById("awiki-root");
 const raw = document.getElementById("awiki-shell")?.textContent ?? "";
@@ -19,6 +23,8 @@ try {
   input = null;
 }
 if (root) {
-  if (input) render(<App input={input} />, root);
+  // The speaker's window is the same page with `?speaker` (§14.3).
+  const speaker = input && canPresent(input) && new URLSearchParams(location.search).has("speaker");
+  if (input) render(speaker ? <Speaker input={input} /> : <App input={input} />, root);
   else root.textContent = "This page could not be loaded.";
 }

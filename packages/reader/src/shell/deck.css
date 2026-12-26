@@ -1,0 +1,352 @@
+/* Slide decks (§14.3): the presenter bar, the overview and the speaker's window. */
+.awiki-deck {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 3;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  border: 1px solid var(--awiki-line);
+  border-radius: 12px;
+  background: var(--awiki-bg);
+  color: var(--awiki-fg);
+  box-shadow:
+    0 12px 32px rgb(0 0 0 / 16%),
+    0 1px 3px rgb(0 0 0 / 8%);
+  font-size: 13px;
+  white-space: nowrap;
+  transition: opacity 0.2s ease;
+}
+.with-comments .awiki-deck:not(.on-stage) {
+  left: calc((100vw - var(--awiki-comments)) / 2);
+}
+.awiki-deck.idle {
+  opacity: 0;
+  pointer-events: none;
+}
+.awiki-deck.idle:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.awiki-deck button {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 36px;
+  min-width: 36px;
+  justify-content: center;
+  padding: 0 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.awiki-deck button:focus-visible {
+  outline: 2px solid var(--awiki-accent);
+  outline-offset: 1px;
+}
+.awiki-deck button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.awiki-deck button.primary {
+  background: var(--awiki-accent);
+  color: #fff;
+  font-weight: 600;
+}
+.awiki-deck button.primary:hover {
+  background: color-mix(in srgb, var(--awiki-accent) 88%, #000);
+}
+.awiki-deck .n,
+.awiki-speaker .n {
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.awiki-deck .sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--awiki-line);
+}
+.awiki-shell kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 4px;
+  font:
+    11px system-ui,
+    sans-serif;
+  color: var(--awiki-muted);
+}
+
+/* On stage: only the slide, and the bar while something moves. */
+.awiki-shell.presenting {
+  grid-template: "frame" 1fr / 1fr;
+  background: #000;
+}
+.awiki-shell.presenting > .awiki-topbar,
+.awiki-shell.presenting > .awiki-toc,
+.awiki-shell.presenting > .awiki-comments,
+.awiki-shell.presenting > .awiki-live,
+.awiki-shell.presenting > .awiki-comments-toggle {
+  display: none;
+}
+.awiki-shell.presenting .awiki-frame {
+  margin-right: 0;
+}
+.awiki-deck-comment {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  z-index: 4;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 24px));
+  padding: 12px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 12px;
+  background: var(--awiki-bg);
+  color: var(--awiki-fg);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 30%);
+}
+.awiki-deck-comment .more {
+  margin-left: auto;
+}
+.awiki-deck-notes {
+  display: none;
+}
+@media (max-width: 720px) {
+  .awiki-deck .word,
+  .awiki-deck kbd,
+  .awiki-deck.on-stage .copy {
+    display: none;
+  }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  .awiki-shell.presenting.with-notes {
+    grid-template: "frame" auto "notes" 1fr / 1fr;
+    color: #f2f2f4;
+  }
+  .awiki-shell.presenting.with-notes .awiki-frame {
+    height: 56.25vw;
+    margin-top: 12vh;
+  }
+  .with-notes .awiki-deck-notes {
+    grid-area: notes;
+    display: block;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px 20px 80px;
+    font-size: 18px;
+    line-height: 1.5;
+  }
+}
+.awiki-deck-notes p,
+.awiki-speaker .notes p {
+  margin: 0 0 12px;
+}
+.awiki-deck-notes .none,
+.awiki-speaker .none {
+  color: #a1a1a8;
+}
+
+/* A small slide: the page in a frame, scaled down. */
+.awiki-slide {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #000;
+}
+.awiki-slide iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.awiki-slide.awiki-skeleton iframe {
+  opacity: 0;
+}
+.awiki-skeleton {
+  border-radius: 6px;
+  background: linear-gradient(90deg, #2a2a2e 25%, #35353a 50%, #2a2a2e 75%) 0 0 / 200% 100%;
+  animation: awiki-shimmer 1.4s linear infinite;
+}
+@keyframes awiki-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.awiki-overview {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow-y: auto;
+  background: #161618;
+  color: #f2f2f4;
+  --awiki-line: #2c2c30;
+  --awiki-muted: #a1a1a8;
+  --awiki-accent: #8aa8ff;
+}
+.awiki-overview .head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 56px;
+  padding: 0 36px;
+  background: inherit;
+}
+.awiki-overview .grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 42vw), 1fr));
+  gap: 22px 28px;
+  padding: 4px 36px 36px;
+}
+.awiki-overview .thumb {
+  all: unset;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  cursor: pointer;
+}
+.awiki-overview .lazy {
+  display: block;
+}
+.awiki-overview .lazy:empty {
+  border-radius: 6px;
+  background: #2a2a2e;
+}
+.awiki-overview .thumb[aria-current="true"] .lazy {
+  outline: 3px solid var(--awiki-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.awiki-overview .line {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+}
+.awiki-overview .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--awiki-muted);
+}
+.awiki-overview .count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--awiki-muted);
+}
+
+.awiki-speaker {
+  min-height: 100%;
+  background: #161618;
+  color: #f2f2f4;
+  --awiki-line: #2c2c30;
+  --awiki-muted: #a1a1a8;
+  --awiki-accent: #5b7fe6;
+}
+.awiki-speaker header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--awiki-line);
+}
+.awiki-speaker header .title,
+.awiki-speaker header time,
+.awiki-speaker .quiet {
+  color: var(--awiki-muted);
+}
+.awiki-speaker header .title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.awiki-speaker .timer {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.awiki-speaker main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px;
+  padding: 24px 48px;
+}
+.awiki-speaker main > section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.awiki-speaker main > section:last-child {
+  flex: 1;
+  min-width: 400px;
+}
+.awiki-speaker .controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.awiki-speaker .controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+}
+.awiki-speaker .controls .next {
+  flex: 1;
+}
+.awiki-speaker .quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.awiki-speaker .label,
+.awiki-deck-notes .label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #a1a1a8;
+}
+.awiki-speaker .notes {
+  font-size: 20px;
+  line-height: 1.5;
+}
+.awiki-deck button:hover:not(:disabled),
+.awiki-deck button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--awiki-fg) 8%, transparent);
+}
+.awiki-overview .thumb:focus-visible .awiki-slide {
+  outline: 2px solid var(--awiki-accent);
+  outline-offset: 1px;
+}
+.awiki-shell.presenting .awiki-frame iframe {
+  background: #000;
+}
+@media (prefers-reduced-motion: reduce) {
+  .awiki-deck {
+    transition: none;
+  }
+  .awiki-skeleton {
+    animation: none;
+  }
+}

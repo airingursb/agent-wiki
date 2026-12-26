@@ -81,7 +81,7 @@ const REJECTED: Record<string, string> = {
   "handle reused": `INSERT INTO users (id, handle, display_name, created_at) VALUES ('usr_alice0000001', 'alice', 'Alice 2', ${T})`,
 };
 
-/** Foreign-key columns that page purge deletes through, each leading its own index (0015, #162). */
+/** Foreign-key columns that page purge deletes through, each leading its own index (0015, #162; 0016). */
 const FK_INDEXES: Record<string, [table: string, column: string]> = {
   comments_parent: ["comments", "parent_id"],
   comments_anchor_version: ["comments", "anchor_version_id"],
@@ -90,6 +90,7 @@ const FK_INDEXES: Record<string, [table: string, column: string]> = {
   search_chunks_version: ["search_chunks", "version_id"],
   search_pages_version: ["search_pages", "version_id"],
   page_vectors_version: ["page_vectors", "version_id"],
+  version_assets_asset: ["version_assets", "asset_id"],
 };
 
 /** table → sorted "column" or "column NOT NULL" entries. */

@@ -26,6 +26,7 @@ import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js
 import { notSignedIn } from "../credentials.js";
 import { anchorOut, type Handoff, handoffOut, personOut } from "../marked.js";
 import { resolvePage } from "../target.js";
+import { type Picture, savePictures } from "./comment-pictures.js";
 
 export const COMMENTS_FLAGS = {
   open: "boolean",
@@ -33,6 +34,7 @@ export const COMMENTS_FLAGS = {
   limit: "string",
   cursor: "string",
   file: "string",
+  images: "string",
   password: "string",
 } as const;
 export const COMMENT_FLAGS = {
@@ -107,7 +109,11 @@ function reactionsLine(c: Comment): string {
 }
 
 /** Plain-text threads, for wrapping as one untrusted block. */
-export function threadsText(threads: Thread[], sources?: SourceLines): string {
+export function threadsText(
+  threads: Thread[],
+  sources?: SourceLines,
+  pictures?: Map<string, Picture | null>,
+): string {
   const lines: string[] = [];
   const who = (c: Comment) => `@${c.author.handle} (${c.author.display_name})`;
   const body = (c: Comment) => (c.deleted ? "[deleted]" : c.body);
@@ -120,6 +126,9 @@ export function threadsText(threads: Thread[], sources?: SourceLines): string {
       }${at ? ` [${sources?.file}:${at.start}${at.end > at.start ? `-${at.end}` : ""}]` : ""}`,
     );
     lines.push(`  ${who(t)}: ${body(t)}${reactionsLine(t)}`);
+    const picture = pictures?.get(t.id);
+    if (picture)
+      lines.push(`  picture${picture.part === "whole" ? " (whole image)" : ""}: ${picture.file}`);
     for (const r of t.replies) lines.push(`    ↳ ${r.id} ${who(r)}: ${body(r)}${reactionsLine(r)}`);
     if (t.resolved) {
       lines.push(
@@ -155,7 +164,7 @@ async function sourceLines(ctx: Ctx, file: string, threads: Thread[]): Promise<S
   return { file, lines };
 }
 
-/** `awiki comments <page> [--open | --state …] [--file <source>]`. */
+/** `awiki comments <page> [--open | --state …] [--file <source>] [--images <dir>]`. */
 export async function comments(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const t = await resolvePage(
     ctx,
@@ -181,6 +190,8 @@ export async function comments(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   );
   const file = stringFlag(args, "file");
   const sources = file ? await sourceLines(ctx, file, res.body.items) : undefined;
+  const images = stringFlag(args, "images");
+  const pictures = images ? await savePictures(ctx, t.client, res.body.items, images) : undefined;
   const items = res.body.items.map((th) => ({
     ...commentOut(th, t.page),
     replies: th.replies.map((r) => commentOut(r, t.page)),
@@ -191,9 +202,10 @@ export async function comments(ctx: Ctx, args: ParsedArgs): Promise<Output> {
             : null,
         }
       : {}),
+    ...(pictures?.has(th.id) ? { picture: pictures.get(th.id) } : {}),
   }));
   const human = res.body.items.length
-    ? wrapUntrusted(threadsText(res.body.items, sources), `${t.page} comments`) +
+    ? wrapUntrusted(threadsText(res.body.items, sources, pictures), `${t.page} comments`) +
       (res.body.next_cursor
         ? `\nmore: awiki comments ${t.page} --cursor ${res.body.next_cursor}`
         : "")

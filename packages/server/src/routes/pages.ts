@@ -26,7 +26,7 @@ import {
   parseVisibility,
   writerOf,
 } from "../http/publish-body.js";
-import { createPage, storeBody } from "../publish.js";
+import { appBody, createPage, storeBody } from "../publish.js";
 import type { Ctx } from "../store/context.js";
 import { appendEvent } from "../store/events.js";
 import { addToFolder } from "../store/folders.js";
@@ -192,6 +192,10 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         hint: "List your spaces with `awiki space list`.",
       });
     }
+    if (input.manifest) {
+      const o = { userId: auth.user.id, pageId: null };
+      Object.assign(input, await appBody(ctx, deps.blobs, deps.config, o, input.manifest));
+    }
     const stored = await storeBody(deps.blobs, input.content);
     const writer = writerOf(auth, input.provenance);
     return idempotentWrite(
@@ -214,6 +218,7 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
               access: loaded.access,
             }),
             unchanged: false,
+            ...(out.missingAssets.length > 0 ? { missing_assets: out.missingAssets } : {}),
           },
         };
       },

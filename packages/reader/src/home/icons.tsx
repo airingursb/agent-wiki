@@ -18,6 +18,8 @@ export function Icon({ d, size = 16 }: { d: string; size?: number }) {
 }
 
 export const ICONS = {
+  list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   all: "M4 4h10l6 6v10H4zM14 4v6h6",
   mine: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 8 0 0 1 16 0",
   space: "M3 21V8l9-5 9 5v13M9 21v-6h6v6",

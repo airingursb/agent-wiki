@@ -24,6 +24,8 @@ export interface RequestOptions {
   body?: unknown;
   /** A non-JSON body (an image), sent as-is with its type. */
   raw?: { data: Uint8Array; type: string };
+  /** Instead of the client's own limit, for large files. */
+  timeoutMs?: number;
   /** Send an `Idempotency-Key`, reused across retries. Only for routes that take one. */
   idempotent?: boolean;
 }
@@ -60,7 +62,7 @@ export class ApiError extends AwikiError {
 
 /**
  * The typed HTTP client the CLI uses (and MCP will share). Retries network
- * errors, 429 and 502–504, and errors marked `retryable`, always with the
+ * errors, errors marked `retryable`, and 429 and 502–504 without one of our errors, always with the
  * same idempotency key, so a retried publish can never create two versions.
  */
 export class ApiClient {
@@ -113,7 +115,7 @@ export class ApiClient {
       const delay = RETRY_DELAYS_MS[attempt];
       let res: Response;
       try {
-        res = await this.fetchWithTimeout(url, init);
+        res = await this.fetchWithTimeout(url, init, req.timeoutMs);
       } catch (err) {
         if (delay === undefined) throw unreachable(this.server, err);
         await sleep(jitter(delay, random));
@@ -121,8 +123,8 @@ export class ApiClient {
       }
       if (res.ok) return res;
       const error = await parseError(res);
-      const retry = RETRY_STATUSES.has(res.status) || error.retryable;
-      if (!retry || delay === undefined) throw error;
+      // An awiki error says for itself; for others (a proxy's page) the status decides.
+      if (!error.retryable || delay === undefined) throw error;
       await sleep(Math.max(jitter(delay, random), retryAfterMs(res)));
     }
   }
@@ -135,8 +137,12 @@ export class ApiClient {
     return url.toString();
   }
 
-  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
-    const signal = AbortSignal.timeout(this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  private async fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    timeoutMs = this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  ): Promise<Response> {
+    const signal = AbortSignal.timeout(timeoutMs);
     return this.options.fetch(url, { ...init, signal });
   }
 }

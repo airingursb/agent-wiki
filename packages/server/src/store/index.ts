@@ -1,5 +1,6 @@
 /** Metadata store: typed reads and writes over the awiki tables (#17). */
 export * from "./access-requests.js";
+export * from "./assets.js";
 export * from "./blobs.js";
 export * from "./cli-logins.js";
 export * from "./context.js";

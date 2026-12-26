@@ -13,7 +13,7 @@ export type * from "./types.js";
  * computed again on read (D42). `test/rendition-revision.test.ts` fails when
  * the rendition of the fixtures changes and this number did not.
  */
-export const RENDITION_REVISION = 1;
+export const RENDITION_REVISION = 3;
 
 /** Converts one page version into its rendition. */
 export function renderPage(kind: PageKind, body: string): Rendition {
@@ -25,7 +25,7 @@ export function renderPage(kind: PageKind, body: string): Rendition {
     case "slides":
       return renderHtml(body, { slides: true });
     case "app":
-      // Web apps render their text in a browser; that happens server-side in a later milestone.
+      // What an app shows takes a browser: the server's render job stores it (§13.1, §14.7).
       return {
         title: null,
         markdown: "",
@@ -35,7 +35,7 @@ export function renderPage(kind: PageKind, body: string): Rendition {
             code: "unsupported_kind",
             level: "warn",
             message:
-              "Web app pages are rendered in a headless browser, which is not available yet.",
+              "The text of this web app isn't available: the server has no browser to read it with, or hasn't got to it yet.",
           },
         ],
       };

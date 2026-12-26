@@ -29,6 +29,8 @@ export type CheckCode =
   | "script_generated"
   | "invalid_json_data"
   | "unrendered_graphics"
+  /** A Mermaid diagram that couldn't be drawn; readers see its source (D43). */
+  | "invalid_diagram"
   | "unsupported_kind";
 
 export interface RenditionCheck {

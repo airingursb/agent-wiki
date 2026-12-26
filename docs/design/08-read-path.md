@@ -5,7 +5,7 @@
 | Who | Route | Gets |
 | --- | --- | --- |
 | Person in a browser | `GET /p/:id[@n]` (app origin) | Reader shell around a sandboxed iframe (§8.2) |
-| Signed-in person | `GET /` (app origin) | Home page: the pages they can read, newest first, by space; kind filter and title search through `GET /api/v1/pages`, text search through `GET /api/v1/search` (§13.3). Signed-out visitors go to `/login` |
+| Signed-in person | `GET /` (app origin) | Home page: the pages they can read, newest first, by space; kind filter and title search through `GET /api/v1/pages`, text search through `GET /api/v1/search` (§13.3). A list with small covers (§14.6), or a grid with large ones; the choice stays in the browser. Signed-out visitors go to `/login` |
 | Agent | `GET /api/v1/pages/:id/rendition` | Markdown, data, checks (§13.1) |
 | Agent / tool | `GET /api/v1/pages/:id/content` | Raw body of a version |
 | Link unfurler, search engine | `GET /p/:id` without JS | Server-rendered `<title>`, Open Graph tags; body only for `public` pages (§8.7) |
@@ -57,7 +57,7 @@ Because the pass is in the **path**, relative URLs inside the page inherit it:
 | Path under `/c/<pass>/` | Serves |
 | --- | --- |
 | `index.html` | the version body, with the bridge script injected (§8.4) and `/assets/…` references rewritten to `assets/…` |
-| `assets/ast_…` | an asset belonging to the page (§14.1) |
+| `assets/ast_…` | an asset this version uses, as recorded when it was published (§14.1) |
 | `<any path>` | for `app` pages: the file at that path in the bundle (§14.4) |
 
 ## 8.4 Bridge script
@@ -65,9 +65,10 @@ Because the pass is in the **path**, relative URLs inside the page inherit it:
 A small script (`packages/reader/bridge`) is inserted at the start of `<head>` of HTML bodies when serving. It runs inside the sandbox with the page and:
 
 - reports headings (for the TOC), document height, and scroll position;
-- reports text selections as anchors (§11.2) and, in comment mode, element under the pointer;
+- reports text selections as anchors (§11.2) and, while the reader picks a part of the page (§11.1), what was clicked or dragged over;
 - scrolls to and highlights an anchor when asked;
-- detects slides and drives presenter mode (§14.3).
+- detects slides and drives presenter mode (§14.3);
+- says whether a page got to show something, so the shell can say why an app didn't start (§14.4).
 
 Messages are JSON `{ awiki: 1, type, … }`. The shell accepts only messages whose `event.source` is its iframe's `contentWindow`, and treats their content as untrusted: author scripts can forge bridge messages, so a message can never cause a write by itself. Writes always need a user gesture in the shell (D11).
 
@@ -83,6 +84,19 @@ Messages in v0.1 (`packages/reader/src/protocol.ts` is the source of truth; late
 | shell → bridge | `scroll-by` | `dy` px; added in v0.1.x for the TOC rail | the bridge acts only on finite `\|dy\| ≤ 10⁴` |
 | shell → bridge | `report` | none: the bridge resends `headings` and `height` even if unchanged; the shell sends it on the iframe's `load` | none |
 
+Added in v0.4:
+
+| Direction | `type` | Fields | Shell-side limits |
+| --- | --- | --- | --- |
+| bridge → shell | `slides` | `items: [{ title, notes }]`; only for pages with 2 or more slides | ≤ 500 slides; titles and notes cut by the bridge |
+| bridge → shell | `slide` | `index` of the slide on screen | a slide number |
+| bridge → shell | `key`, `activity` | keys pressed in the page while presenting, `Escape` while picking; the pointer moved | a fixed list of keys |
+| bridge → shell | `picked` | `part: { anchor, wider, narrower } \| null` | a valid anchor (§11.2); ignored unless the reader is picking |
+| bridge → shell | `shown`; `broken` | `what` (`error` or `file`), `text` | one line of text; used for `app` pages only |
+| shell → bridge | `slide-to`, `present` | `index`; `present` with `null` goes back to reading | none |
+| shell → bridge | `pick`, `pick-step` | `on`; `to` (`wider`, `narrower`) | none |
+| shell → bridge | `print` | none: opens the browser's print dialog | none |
+
 A message that breaks any rule is dropped whole; unknown fields are dropped. Heading ids: the bridge keeps a valid author `id`, gives headings without one `id` = slug of their text, and marks headings whose `id` is invalid or duplicated with `data-awiki-heading` instead of renaming them, so author CSS and links keep working. The bridge posts to the app origin given in its `data-parent-origin` attribute; the shell must post to `*`, because the sandboxed page has an opaque origin. Neither side sends anything the page couldn't already see.
 
 ## 8.5 Display settings
@@ -94,7 +108,7 @@ Stored as `pages.display` (JSON), changed with `awiki display` or the page menu,
 | `header` | `full`, `float`, `none` | `full` |
 | `toc` | `auto`, `on`, `off` | `auto` (shown when ≥ 3 headings) |
 | `comments` | `on`, `readonly`, `off` | `on` |
-| `present` | `auto`, `on`, `off` | `auto` (on for `slides`) |
+| `present` | `auto`, `on`, `off` | `auto` (on for `slides`; `on` is for slides that a script makes) |
 | `meta` | `on`, `off` (author/date line) | `on` |
 
 ## 8.6 Caching
