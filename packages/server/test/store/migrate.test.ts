@@ -38,6 +38,8 @@ describe("listMigrations", () => {
       "0015_fk_indexes.sql",
       "0016_assets.sql",
       "0016_assets.sqlite.sql",
+      "0017_apps.sql",
+      "0017_apps.sqlite.sql",
     ]);
     expect(pg).toEqual([
       "0001_init.sql",
@@ -66,6 +68,8 @@ describe("listMigrations", () => {
       "0015_fk_indexes.sql",
       "0016_assets.sql",
       "0016_assets.pg.sql",
+      "0017_apps.sql",
+      "0017_apps.pg.sql",
     ]);
     expect(listMigrations("pg").map((m) => m.id)).toEqual([
       "0001_init",
@@ -94,6 +98,8 @@ describe("listMigrations", () => {
       "0015_fk_indexes",
       "0016_assets",
       "0016_assets",
+      "0017_apps",
+      "0017_apps",
     ]);
   });
 

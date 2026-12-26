@@ -8,7 +8,8 @@ A publish turns some bytes into a new version of a page, or into a new page with
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| `content` | yes | UTF-8 text for `html` / `md`; for `app`, a manifest (§14.4) |
+| `content` | yes, or `manifest` | UTF-8 text for `html` / `md` / `slides` |
+| `manifest` | for `app` | The app's files by hash, uploaded before (§14.4, D45) |
 | `kind` | no | Inferred: `.md` → `md`; HTML with ≥ 2 top-level `section.slide` → `slides`; otherwise `html` (§7.5) |
 | `page` | for updates | Page id; omitted when creating |
 | `space`, `slug` | for creates | Default space: the actor's personal space; default slug: from the resulting title (`untitled` if nothing is left), de-duplicated with `-2`, `-3` |

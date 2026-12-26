@@ -31,11 +31,21 @@ Detected by `isSlideDeck` (≥ 2 top-level `section.slide`). The reader adds a p
 
 `awiki publish dist --app [--entry index.html] [--spa]` publishes a built directory.
 
-1. The CLI hashes every file and sends a **manifest** `{ entry, spa, files: { "index.html": { sha256, size, mime }, "assets/app-3f2a.js": … } }`.
-2. `POST /blobs:check` returns which hashes the server lacks; the CLI uploads only those (`PUT /blobs/:sha256`).
-3. Publishing the manifest (as the version body, kind `app`) is the same path as §7.3.
+1. The CLI hashes every file. Hidden files (names starting with `.`) are left out; a link that leaves the directory is an error.
+2. `POST /blobs:check` says which of them still have to be sent; the CLI uploads only those (`PUT /blobs/:sha256`). The caller's own unused uploads and files of the page's earlier versions count as there (D45).
+3. The CLI publishes the **manifest** `{ entry, spa, files: { "index.html": { sha256 }, "assets/app-3f2a.js": … } }`. The server adds each file's size and type and stores it as the version's body, kind `app`. The rest is the same path as §7.3.
 
-Serving: `/c/<pass>/<path>` maps to the manifest; unknown paths fall back to `entry` when `spa` is set. The iframe sandbox and CSP are the same as HTML pages; apps cannot use cookies or `localStorage` (opaque origin), so state must go through the platform API below.
+Limits (D18): 5,000 files, 50 MiB per file, 200 MiB per app. The files count against the space's quota, each once however many versions have it.
+
+Serving: `/c/<pass>/` goes to the entry and `/c/<pass>/<path>` to the file. With `spa`, a page address that names no file shows the entry; a missing script or image is still a 404. Addresses from the root (`/assets/app.js`) in HTML and CSS are made relative when they name a file of the app; scripts are left alone, so `vite build --base=./` is the safe choice, and the CLI says so when the entry needs it.
+
+The iframe sandbox and CSP are the same as for HTML pages. What that means for an app:
+
+- No cookies, `localStorage` or `indexedDB` (opaque origin): state goes in memory, or later through the platform API below.
+- Routes go in the hash (`#/settings`): the browser refuses `history.pushState` to another path here.
+- The app can't read the wiki's cookies or call its API as the reader.
+
+`awiki pull` doesn't bring an app back to a directory: the build comes from its source. On a conflict, look at `awiki versions`, then publish with `--base` or `--force`.
 
 **Platform API for apps** (v0.5+, D24): the bridge exposes `window.awiki` inside the iframe:
 

@@ -78,6 +78,7 @@ awiki server verify --database-url "$DATABASE_URL" --blobs "s3://bucket/blobs?en
 | Versions, renditions, assets, blobs | Forever, unless their page is purged: a purged page's versions, renditions and assets are deleted with it (an asset another page still shows goes back to its owner). Blobs stay until GC of unreferenced blobs (later) |
 | Soft-deleted pages | 30 days, then purged (rows; blobs stay until GC) |
 | Idempotency keys | 7 days (D4) |
+| App files uploaded but not published | 7 days, then they have to be sent again (blobs stay until GC) |
 | Passes | Not stored (stateless) |
 | Handoffs | Finished ones 90 days; a purged page's handoffs are deleted with it |
 | Events | 90 days (webhook cursors must not fall behind; deliveries older than that are dropped and logged) |

@@ -145,6 +145,9 @@ describe("route contract", () => {
     "DELETE /assets/{asset_id}",
     "GET /assets/{asset_id}/content",
     "GET /pages/{page_id}/assets",
+    // v0.4 app pages contract (D45)
+    "POST /blobs:check",
+    "PUT /blobs/{sha256}",
     // v0.3 search contract (D39)
     "GET /search",
     "GET /pages/{page_id}/related",

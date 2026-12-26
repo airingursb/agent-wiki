@@ -225,6 +225,19 @@ export interface VersionAssetsTable {
   asset_id: string;
 }
 
+/** The distinct blobs an app version's manifest names (0017, D45). */
+export interface VersionFilesTable {
+  version_id: string;
+  sha256: string;
+}
+
+/** Files sent ahead of a publish; dropped once a version uses them (0017, D45). */
+export interface BlobUploadsTable {
+  user_id: string;
+  sha256: string;
+  created_at: number;
+}
+
 export interface EventsTable {
   seq: Generated<number>;
   id: string;
@@ -383,6 +396,8 @@ export interface Database {
   renditions: RenditionsTable;
   assets: AssetsTable;
   version_assets: VersionAssetsTable;
+  version_files: VersionFilesTable;
+  blob_uploads: BlobUploadsTable;
   grants: GrantsTable;
   folders: FoldersTable;
   folder_items: FolderItemsTable;
@@ -616,6 +631,8 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "deleted_at",
   ],
   version_assets: ["version_id", "asset_id"],
+  version_files: ["version_id", "sha256"],
+  blob_uploads: ["user_id", "sha256", "created_at"],
   events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],
   jobs: [
     "id",

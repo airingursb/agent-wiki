@@ -165,7 +165,7 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 | Inline image extracted to an asset | > 64 KiB |
 | Asset upload | 50 MiB |
 | App bundle | 200 MiB, 5,000 files |
-| Quota (assets) | 1 GiB per personal space, 5 GiB per team space |
+| Quota (assets and app files) | 1 GiB per personal space, 5 GiB per team space |
 | Comment body | 10,000 chars |
 | Note | 200 chars |
 | Rate limits | 60 writes/min, 600 reads/min per actor; 10 publishes/min per page |
@@ -408,6 +408,19 @@ All configurable (`limits.*`, §18.2).
   - **Unknown assets don't block publishing**; they come back as `missing_assets`.
   - **Quota per space**, counting assets that aren't deleted. Page bodies don't count.
   - **No upload in the reader** for page assets: after an upload the page's source still has to change, which is the agent's work. Rule 1 (CLI parity) isn't affected.
+- Status: **proposed**.
+
+### D45. App pages: files by hash, and who may name one
+
+- Context: §14.4 publishes a build as a manifest of hashes, so that only changed files are uploaded. If the server accepted any hash it has, someone who knows or guesses the hash of a file they can't read could publish it on their own page, and `blobs:check` would tell anyone whether a file exists on the server.
+- **Decisions**:
+  - **A hash gives access only to what the caller could already use**: files they uploaded themselves and no version uses yet (`blob_uploads`), and files of earlier versions of the page they are publishing. `POST /blobs:check` answers by the same rule, so the second publish of a build uploads only what changed. The price is one more upload when the same file goes to another page.
+  - **`version_files`** lists each version's blobs, for quotas, `awiki server verify` and that check. The manifest stays the version's body, written in one canonical form, so hashes, diffs and the unchanged check (§7.7) work as for any page.
+  - **`manifest` is its own field** next to `content`, not JSON inside a string.
+  - **Types come from file names**, not from the client or the bytes: a script has to be served as a script. Nothing is gained by lying about one, since pages may run scripts anyway and only inside the sandbox.
+  - **App files are served with `Access-Control-Allow-Origin: *`.** The sandbox has an opaque origin, and module scripts and fonts need it. The pass in the address is what gives access.
+  - **Builds that use addresses from the root** (`/assets/app.js`, Vite's default) are helped where it is safe: such addresses in HTML and CSS are made relative when they name a file of the app. Scripts are left alone, and the CLI suggests `--base=./`.
+  - **Quota**: an app's files count against its space together with assets, each file once however many versions have it.
 - Status: **proposed**.
 
 ### D23. Groups later

@@ -1880,7 +1880,7 @@ paths:
       description: |
         `canRead`. Served as data, never rendered on the platform origin (hard rule 7):
         `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
-        CLI `awiki content`, and `awiki pull`.
+        An `app` version's body is its manifest. CLI `awiki content`, and `awiki pull`.
       parameters:
         - $ref: "#/components/parameters/PageIdPath"
         - $ref: "#/components/parameters/VersionQuery"
@@ -1901,6 +1901,7 @@ paths:
           content:
             text/html: { schema: { type: string } }
             text/markdown: { schema: { type: string } }
+            application/json: { schema: { $ref: "#/components/schemas/AppManifest" } }
         "400": { $ref: "#/components/responses/InvalidArgument" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -2233,6 +2234,86 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "410": { $ref: "#/components/responses/Gone" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /blobs:check:
+    post:
+      tags: [assets]
+      operationId: checkBlobs
+      summary: Which files of an app do I still have to send?
+      description: |
+        The first step of publishing a web app page (§14.4). Send the sha256 of every file;
+        the answer lists the ones to upload with `PUT /blobs/{sha256}` before publishing.
+
+        Only files the caller may already name count as present: their own uploads that no
+        version uses yet, and, with `page` (`canEdit`), files of any version of that page.
+        So the answer says nothing about files that belong to someone else (D45).
+        CLI `awiki publish <dir> --app`.
+      security: [{ bearer: [] }, { session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sha256]
+              properties:
+                page: { $ref: "#/components/schemas/PageId" }
+                sha256:
+                  type: array
+                  minItems: 1
+                  maxItems: 5000
+                  items: { $ref: "#/components/schemas/Sha256" }
+      responses:
+        "200":
+          description: The files to upload; empty when there are none.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [missing]
+                properties:
+                  missing:
+                    type: array
+                    items: { $ref: "#/components/schemas/Sha256" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /blobs/{sha256}:
+    put:
+      tags: [assets]
+      operationId: uploadBlob
+      summary: Upload one file of an app
+      description: |
+        The raw file as the body, at most 50 MiB. Its sha256 must be the one in the path
+        (`400`, `reason: "hash_mismatch"` otherwise). Sending it again does nothing.
+
+        A file no version has used after 7 days has to be sent again. Files waiting to be
+        used count up to 1 GiB per person: over it, `413` with
+        `details: { reason: "pending", limit, used, size }`. CLI `awiki publish <dir> --app`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - name: sha256
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/Sha256" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        "204":
+          description: Stored, or already there.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "500": { $ref: "#/components/responses/Internal" }
 
@@ -4519,21 +4600,69 @@ components:
         created_at: { $ref: "#/components/schemas/Timestamp" }
     PublishFields:
       type: object
-      required: [content]
+      description: "`content`, or `manifest` for a web app page; not both."
+      anyOf:
+        - required: [content]
+        - required: [manifest]
       properties:
         content:
           type: string
           description: UTF-8 body (`html`, `md`, `slides`). At most 10 MiB (D18) → `413` otherwise.
-        kind: { $ref: "#/components/schemas/PageKind" }
+        manifest: { $ref: "#/components/schemas/AppManifestInput" }
+        kind:
+          $ref: "#/components/schemas/PageKind"
+          description: "`app` needs `manifest`, and `manifest` means `app`."
         title:
           {
             type: string,
             minLength: 1,
             maxLength: 500,
-            description: "On create: default the rendition title, then the base name of `provenance.source`, then `Untitled`. On update: default the live version's title.",
+            description: "On create: default the rendition title (for an app, the entry file's `<title>`), then the base name of `provenance.source`, then `Untitled`. On update: default the live version's title.",
           }
         note: { type: string, maxLength: 200, description: "One line: what changed." }
         provenance: { $ref: "#/components/schemas/Provenance" }
+    AppManifestInput:
+      type: object
+      description: |
+        The files of a web app page (§14.4). Every file must have been uploaded, or belong to
+        an earlier version of the page: otherwise `400 invalid_argument` with
+        `details: { field: "manifest", reason: "missing_files", missing: [sha256, …] }`.
+        At most 5,000 files and 200 MiB together (`413`; D18).
+      required: [entry, files]
+      properties:
+        entry: { type: string, description: "The file shown when the page opens, an HTML file in `files`." }
+        spa:
+          type: boolean
+          default: false
+          description: Addresses that name no file show the entry, for apps with their own routes.
+        files:
+          type: object
+          description: |
+            Path → file. Paths are relative with `/` between names, without `.` or `..`, at most
+            512 characters.
+          minProperties: 1
+          maxProperties: 5000
+          additionalProperties:
+            type: object
+            required: [sha256]
+            properties:
+              sha256: { $ref: "#/components/schemas/Sha256" }
+    AppManifest:
+      type: object
+      description: An app version's body. `size` and `mime` are the server's (the type follows the file name).
+      required: [entry, spa, files]
+      properties:
+        entry: { type: string }
+        spa: { type: boolean }
+        files:
+          type: object
+          additionalProperties:
+            type: object
+            required: [sha256, size, mime]
+            properties:
+              sha256: { $ref: "#/components/schemas/Sha256" }
+              size: { type: integer, minimum: 0 }
+              mime: { type: string }
     CreatePageRequest:
       allOf:
         - $ref: "#/components/schemas/PublishFields"
@@ -4606,6 +4735,7 @@ components:
           items: { $ref: "#/components/schemas/AssetId" }
 
     # ── assets ──
+    Sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
     AssetId: { type: string, pattern: "^ast_[0-9a-hjkmnp-tv-z]{12}$" }
     Asset:
       type: object

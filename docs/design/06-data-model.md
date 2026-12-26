@@ -330,6 +330,23 @@ CREATE TABLE version_assets (                    -- which assets a version shows
 );
 ```
 
+### App files (v0.4)
+
+```sql
+CREATE TABLE version_files (                     -- (0017, D45) the blobs an app version's manifest names
+  version_id  TEXT NOT NULL REFERENCES versions(id),
+  sha256      TEXT NOT NULL REFERENCES blobs(sha256),
+  PRIMARY KEY (version_id, sha256)
+);
+
+CREATE TABLE blob_uploads (                      -- files sent ahead of a publish; kept 7 days
+  user_id     TEXT NOT NULL REFERENCES users(id),
+  sha256      TEXT NOT NULL REFERENCES blobs(sha256),
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (user_id, sha256)
+);
+```
+
 ### Events, jobs, idempotency
 
 ```sql
