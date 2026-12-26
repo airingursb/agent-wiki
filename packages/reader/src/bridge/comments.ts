@@ -255,7 +255,12 @@ export function startComments(
     }, next);
   };
   const goToAim = () => {
-    const box = boxOf(aim);
+    let box = boxOf(aim);
+    if (!box && doc.readyState === "complete" && items.some((i) => i.id === aim)) {
+      // Looked for before the end of the page was there, and nothing will ask again.
+      locate();
+      box = boxOf(aim);
+    }
     if (box) {
       scrollToThread(box);
       settle([50, 300, 700]);
