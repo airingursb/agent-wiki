@@ -72,6 +72,8 @@ describe("loadStartConfig", () => {
       host: "127.0.0.1",
       bootstrapAdmin: null,
       jobShutdownMs: 8000,
+      chromium: null,
+      chromiumSandbox: true,
     });
     expect(warnings).toEqual([]);
   });

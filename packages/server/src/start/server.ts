@@ -11,6 +11,7 @@ import { type ServerType, serve } from "@hono/node-server";
 import { hashPassword } from "../auth/password.js";
 import { DiskBlobStore } from "../blobs/disk.js";
 import { S3BlobStore } from "../blobs/s3.js";
+import { Chromium, findChromium } from "../browser/index.js";
 import { checkOrigins, type ServerConfig } from "../config.js";
 import { createContentApp } from "../content/app.js";
 import { type Db, openPostgres, openSqlite } from "../db/connect.js";
@@ -175,9 +176,21 @@ export async function startServer(
     }
     const indexer = new SearchIndexer({ db, blobs, ...vectors }, (m) => console.error(m));
     const log = (m: string) => console.error(m);
-    const jobs = new JobWorker({ db, handlers: jobHandlers({ db, blobs, log }), log });
+    const chromium = await findChromium(start.chromium, env).then(
+      (path) => (path ? new Chromium({ path, sandbox: start.chromiumSandbox }) : null),
+      (err: Error) => {
+        warnings.push(`${err.message} PDFs, covers and the text of apps are off.`);
+        return null;
+      },
+    );
+    const browser = chromium ? { chromium } : {};
+    const jobs = new JobWorker({
+      db,
+      handlers: jobHandlers({ db, blobs, config, log, ...browser }),
+      log,
+    });
     const cleanup = new CleanupScheduler({ db, log, onScheduled: () => jobs.wake() });
-    const deps = { db, blobs, config, indexer, ...vectors };
+    const deps = { db, blobs, config, indexer, ...vectors, ...browser };
     const appFetch = createApp(deps).fetch;
     const contentFetch = createContentApp(deps).fetch;
     let app: ServerType;
@@ -220,7 +233,13 @@ export async function startServer(
         return shutDown({
           servers: opened.map((s) => () => new Promise<void>((r) => s.close(() => r()))),
           indexer,
-          jobs,
+          jobs: {
+            // The browser goes once no job uses it.
+            close: async (ms) => {
+              await jobs.close(ms);
+              await chromium?.close();
+            },
+          },
           jobShutdownMs: start.jobShutdownMs,
           db,
         });

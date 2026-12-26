@@ -1,7 +1,8 @@
 /**
  * `awiki server verify` (§18.3): the restore check. Every blob a version body
  * (`versions.body_sha256`), a rendition (`renditions.markdown_sha256`,
- * `data_sha256`), a file of an app (`version_files.sha256`) or an asset (`assets.sha256`) names must be in the store (I3, §6.6), and a random sample of
+ * `data_sha256`), a file of an app (`version_files.sha256`), an asset
+ * (`assets.sha256`) or a PDF or cover (`version_exports.sha256`) names must be in the store (I3, §6.6), and a random sample of
  * those blobs is read back and re-hashed. Works on SQLite and Postgres, disk
  * and S3; it only reads, through the same `Db` and `BlobStore` the server
  * uses. A SQLite file is first run through `PRAGMA quick_check`. Avatars are
@@ -46,13 +47,22 @@ export interface AssetUse {
   page_id: string | null;
 }
 
+/** A PDF or cover of version `version_id` (D47). */
+export interface ExportUse {
+  version_id: string;
+  page_id: string;
+  number: number;
+  /** `cover`, or `pdf:<paper>`. */
+  kind: string;
+}
+
 /** What can refer to a blob. */
-export type BlobKind = "body" | "app_file" | "rendition" | "asset";
+export type BlobKind = "body" | "app_file" | "rendition" | "asset" | "export";
 
 export interface BlobProblem {
   sha256: string;
   problem: "missing" | "corrupt";
-  /** What refers to this blob, in this order: from the four lists below. */
+  /** What refers to this blob, in this order: from the five lists below. */
   kinds: BlobKind[];
   /** The versions whose body is this blob. */
   versions: VersionUse[];
@@ -61,6 +71,7 @@ export interface BlobProblem {
   /** The renditions whose Markdown or data is this blob. */
   renditions: RenditionUse[];
   assets: AssetUse[];
+  exports: ExportUse[];
 }
 
 export interface VerifyReport {
@@ -71,7 +82,7 @@ export interface VerifyReport {
   renditions: number;
   /** Asset rows checked. */
   assets: number;
-  /** Distinct blobs they name, files of apps included. */
+  /** Distinct blobs they name, files of apps, PDFs and covers included. */
   blobs: number;
   /** Blobs read back and re-hashed. */
   rehashed: number;
@@ -152,7 +163,8 @@ export async function verifyStore(
     .union(q.selectFrom("version_files").select("sha256"))
     .union(q.selectFrom("renditions").select("markdown_sha256 as sha256"))
     .union(q.selectFrom("renditions").select("data_sha256 as sha256"))
-    .union(q.selectFrom("assets").select("sha256").where("deleted_at", "is", null));
+    .union(q.selectFrom("assets").select("sha256").where("deleted_at", "is", null))
+    .union(q.selectFrom("version_exports").select("sha256"));
   const missing: string[] = [];
   // Reservoir sample of present blobs, so the whole list is never in memory.
   const reservoir: string[] = [];
@@ -203,6 +215,7 @@ export async function verifyStore(
   const fileUses = new Map<string, VersionUse[]>();
   const renditionUses = new Map<string, RenditionUse[]>();
   const assetUses = new Map<string, AssetUse[]>();
+  const exportUses = new Map<string, ExportUse[]>();
   const add = <T>(map: Map<string, T[]>, sha: string, use: T) => {
     const list = map.get(sha) ?? [];
     list.push(use);
@@ -244,6 +257,16 @@ export async function verifyStore(
       .orderBy("id")
       .execute();
     for (const { sha256, ...use } of assets) add(assetUses, sha256, use);
+    const exports = await q
+      .selectFrom("version_exports as e")
+      .innerJoin("versions as v", "v.id", "e.version_id")
+      .select(["e.sha256", "e.version_id", "v.page_id", "v.number", "e.kind"])
+      .where("e.sha256", "in", shas)
+      .orderBy("v.page_id")
+      .orderBy("v.number")
+      .orderBy("e.kind")
+      .execute();
+    for (const { sha256, ...use } of exports) add(exportUses, sha256, use);
     const wanted = new Set(shas);
     for (const { markdown_sha256, data_sha256, ...use } of renditions) {
       if (wanted.has(markdown_sha256))
@@ -262,7 +285,9 @@ export async function verifyStore(
     if (renditions.length) kinds.push("rendition");
     const assets = assetUses.get(b.sha256) ?? [];
     if (assets.length) kinds.push("asset");
-    return { ...b, kinds, versions, app_versions, renditions, assets };
+    const exports = exportUses.get(b.sha256) ?? [];
+    if (exports.length) kinds.push("export");
+    return { ...b, kinds, versions, app_versions, renditions, assets, exports };
   });
   problems.sort((a, b) => a.sha256.localeCompare(b.sha256));
   return {

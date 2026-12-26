@@ -58,9 +58,11 @@ export async function storedRendition(
   blobs: BlobStore,
   versionId: string,
   log: RenditionLog = defaultLog,
+  /** Apps: another renderer's copy is better than none, and can't be made again on the spot. */
+  anyRenderer = false,
 ): Promise<Rendition | undefined> {
   const row = await getRenditionRow(ctx, versionId);
-  if (!row || row.renderer !== RENDERER) return undefined;
+  if (!row || (row.renderer !== RENDERER && !anyRenderer)) return undefined;
   try {
     const [markdown, data] = await Promise.all([
       blobs.get(row.markdown_sha256),
@@ -92,5 +94,7 @@ export async function readRendition(
   v: RenderVersion,
   log: RenditionLog = defaultLog,
 ): Promise<Rendition> {
-  return (await storedRendition(ctx, blobs, v.id, log)) ?? computeRendition(blobs, v);
+  return (
+    (await storedRendition(ctx, blobs, v.id, log, v.kind === "app")) ?? computeRendition(blobs, v)
+  );
 }

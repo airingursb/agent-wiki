@@ -1,6 +1,7 @@
 import { AwikiError, newId } from "@awiki/core";
 import type { PagesTable, VersionsTable } from "../db/schema.js";
 import { type Ctx, isUniqueViolation, json } from "./context.js";
+import { enqueueCover } from "./exports.js";
 import { enqueueRender } from "./render-jobs.js";
 
 /** Who and where a write came from (AGENTS.md › Provenance). Stored as JSON. */
@@ -119,8 +120,9 @@ export async function appendVersion(
     .where("live_number", "=", page.live_number)
     .executeTakeFirst();
   if (Number(moved.numUpdatedRows) !== 1) throw raced();
-  // Same transaction: the render job exists exactly when the version does (§4.5, D42).
+  // Same transaction: the render and cover jobs exist exactly when the version does (§4.5, D42).
   await enqueueRender(ctx, row.id);
+  await enqueueCover(ctx, row.id);
   return row;
 }
 

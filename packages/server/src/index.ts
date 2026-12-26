@@ -13,6 +13,7 @@ import { blobRoutes } from "./routes/blobs.js";
 import { commentRoutes } from "./routes/comments.js";
 import { contentAccessRoutes, unlockLimiter } from "./routes/content-access.js";
 import { eventRoutes } from "./routes/events.js";
+import { exportRoutes } from "./routes/exports.js";
 import { folderRoutes } from "./routes/folders.js";
 import { grantRoutes } from "./routes/grants.js";
 import { handoffRoutes } from "./routes/handoffs.js";
@@ -86,6 +87,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     versionRoutes(app, deps);
     assetRoutes(app, deps);
     blobRoutes(app, deps);
+    exportRoutes(app, deps);
     grantRoutes(app, deps);
     sharingRoutes(app, deps, sharing);
     searchRoutes(app, deps);

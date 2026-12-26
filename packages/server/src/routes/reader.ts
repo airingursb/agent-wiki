@@ -32,6 +32,7 @@ import type { PagesTable, VersionsTable } from "../db/schema.js";
 import { type AppPageAssets, appPageHtml, setAppPageHeaders } from "../http/app-page.js";
 import type { AppDeps, AppEnv } from "../http/env.js";
 import { escapeHtml, htmlPage } from "../http/html.js";
+import { previewTags } from "../http/link-preview.js";
 import { displayOf } from "../http/page-json.js";
 import { parseVersionSelector, resolveVersion } from "../http/pages.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
@@ -300,10 +301,7 @@ async function shellPage(
   };
   const title = escapeHtml(version.title);
   // Link previews (§8.7): only public pages describe themselves.
-  const og =
-    page.visibility === "public"
-      ? `<meta property="og:title" content="${title}"><meta property="og:type" content="article">`
-      : "";
+  const og = page.visibility === "public" ? await previewTags(ctx, deps, page, version) : "";
   setAppPageHeaders(c, { frameSrc: contentOrigin(deps.config) });
   return c.html(appPageHtml({ title, assets: shell, inputId: "awiki-shell", input, head: og }));
 }

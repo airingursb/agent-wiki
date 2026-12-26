@@ -10,6 +10,7 @@ import { verifyStore } from "../../src/start/verify.js";
 import { linkFiles } from "../../src/store/app-files.js";
 import { insertAsset, softDeleteAsset } from "../../src/store/assets.js";
 import { recordBlob } from "../../src/store/blobs.js";
+import { insertExport } from "../../src/store/exports.js";
 import { transaction } from "../../src/store/tx.js";
 import { fakeS3, s3Store } from "../helpers/fake-s3.js";
 import { ENGINES, useDb } from "../store/harness.js";
@@ -107,6 +108,7 @@ for (const engine of ENGINES) {
             problem: "missing",
             kinds: ["body"],
             assets: [],
+            exports: [],
             versions: seeded.versions
               .filter((v) => v.body_sha256 === sha)
               .map((v) => ({ id: v.id, page_id: v.page_id, number: v.number })),
@@ -199,6 +201,7 @@ for (const engine of ENGINES) {
               problem: "missing",
               kinds: ["rendition"],
               assets: [],
+              exports: [],
               versions: [],
               app_versions: [],
               renditions: [use(row, "markdown")],
@@ -224,6 +227,7 @@ for (const engine of ENGINES) {
               problem: "corrupt",
               kinds: ["rendition"],
               assets: [],
+              exports: [],
               versions: [],
               app_versions: [],
               renditions: rows
@@ -294,6 +298,7 @@ for (const engine of ENGINES) {
             problem: "missing",
             kinds: ["body", "rendition"],
             assets: [],
+            exports: [],
             versions: [{ id: first.id, page_id: first.page_id, number: 1 }],
             app_versions: [],
             renditions: [
@@ -345,8 +350,8 @@ for (const engine of ENGINES) {
         const r = await verifyStore(db, store, { sample: 0 });
         expect(r.problems).toHaveLength(5);
         // Three counts + one page of hashes + the empty page + one uses batch
-        // (versions, app files, renditions and assets).
-        expect(seen).toHaveLength(9);
+        // (versions, app files, renditions, assets and exports).
+        expect(seen).toHaveLength(10);
         const byVersion = (sha: string) =>
           versions
             .filter((v) => v.body_sha256 === sha)
@@ -358,6 +363,7 @@ for (const engine of ENGINES) {
             problem: "missing",
             kinds: ["body"],
             assets: [],
+            exports: [],
             versions: byVersion(sha),
             app_versions: [],
             renditions: [],
@@ -368,8 +374,8 @@ for (const engine of ENGINES) {
         seen.length = 0;
         const paged = await verifyStore(db, store, { sample: 0, pageSize: 2 });
         expect(paged.problems).toEqual(r.problems);
-        // Three counts + 3 full/partial pages + the empty page + 3 uses batches of four queries.
-        expect(seen).toHaveLength(19);
+        // Three counts + 3 full/partial pages + the empty page + 3 uses batches of five queries.
+        expect(seen).toHaveLength(22);
       } finally {
         await rm(root, { recursive: true, force: true });
       }
@@ -416,6 +422,7 @@ for (const engine of ENGINES) {
             app_versions: [],
             renditions: [],
             assets: [{ id: asset.id, page_id: page.id }],
+            exports: [],
           },
         ]);
         await transaction(t.db(), (ctx) => softDeleteAsset(ctx, asset.id));
@@ -430,6 +437,24 @@ for (const engine of ENGINES) {
             kinds: ["app_file"],
             app_versions: [{ id: v.id, page_id: v.page_id, number: v.number }],
             assets: [],
+            exports: [],
+          },
+        ]);
+
+        // And as a PDF of a version (D47).
+        await transaction(t.db(), (ctx) =>
+          insertExport(ctx, {
+            version_id: v.id,
+            kind: "pdf:a4",
+            sha256: ref.sha256,
+            size: 1,
+            mime: "application/pdf",
+          }),
+        );
+        expect((await verifyStore(t.db(), store, { sample: 0 })).problems).toMatchObject([
+          {
+            kinds: ["app_file", "export"],
+            exports: [{ version_id: v.id, page_id: v.page_id, number: v.number, kind: "pdf:a4" }],
           },
         ]);
       } finally {

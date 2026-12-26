@@ -1,8 +1,9 @@
 /** Page and version rows → `Page`, `Version`, `Grant` from api/openapi.yaml. */
-import { type Actor, canEdit, canManage, canRead, type PageAccess } from "@awiki/core";
+import { type Actor, API_PREFIX, canEdit, canManage, canRead, type PageAccess } from "@awiki/core";
 import type { ServerConfig } from "../config.js";
 import type { PagesTable, VersionsTable } from "../db/schema.js";
 import type { Ctx } from "../store/context.js";
+import { coverVersion } from "../store/exports.js";
 import { getPageLinks } from "../store/page-links.js";
 import { getSpace } from "../store/spaces.js";
 import { getUser } from "../store/users.js";
@@ -45,6 +46,7 @@ export async function pageJson(
 ) {
   const space = await getSpace(ctx, page.space_id);
   const spaceName = space?.name ?? "unknown";
+  const cover = await coverVersion(ctx, page);
   return {
     id: page.id,
     space: space ? spaceRef(space) : { id: page.space_id, name: spaceName },
@@ -58,6 +60,7 @@ export async function pageJson(
     link_edit: page.link_edit === 1,
     display: displayOf(page),
     links: await getPageLinks(ctx, page.id),
+    cover: cover ? `${API_PREFIX}/pages/${page.id}/cover?version=${cover.number}` : null,
     live: page.live_version_id ? { id: page.live_version_id, number: page.live_number } : null,
     created_at: page.created_at,
     updated_at: page.updated_at,

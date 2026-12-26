@@ -42,6 +42,10 @@ export interface StartConfig {
    * happens before the process is killed.
    */
   jobShutdownMs: number;
+  /** `chromium`: a path, `off`, or null to look for one (§14.7). */
+  chromium: string | null;
+  /** Chromium's own sandbox; off only where the container forbids it. */
+  chromiumSandbox: boolean;
 }
 
 /** Default `job_shutdown_ms`: under Docker's 10 s stop timeout, with room for the rest of shutdown. */
@@ -81,10 +85,12 @@ const KEYS = {
   embeddingsDims: ["embeddings_dims", "AWIKI_EMBEDDINGS_DIMS"],
   embeddingsMin: ["embeddings_min", "AWIKI_EMBEDDINGS_MIN"],
   jobShutdownMs: ["job_shutdown_ms", "AWIKI_JOB_SHUTDOWN_MS"],
+  chromium: ["chromium", "AWIKI_CHROMIUM"],
+  chromiumSandbox: ["chromium_sandbox", "AWIKI_CHROMIUM_SANDBOX"],
 } as const;
 
 /** Keys of §18.2 this release reads; others are accepted so later configs still load. */
-const FUTURE_KEYS = /^(chromium|signup|limits\.|content\.)/;
+const FUTURE_KEYS = /^(signup|limits\.|content\.)/;
 
 export class ConfigError extends Error {}
 
@@ -179,6 +185,9 @@ export function loadStartConfig(o: {
       "job_shutdown_ms must be whole milliseconds from 0 to 600000; keep it below the platform's stop timeout.",
     );
   }
+  const sandbox = get("chromiumSandbox") ?? "on";
+  if (sandbox !== "on" && sandbox !== "off")
+    throw new ConfigError("chromium_sandbox must be on or off.");
   const finalPort = port ?? urlPort(publicUrl) ?? DEFAULT_PORT;
   const finalContentPort = contentPortRaw ?? urlPort(contentUrl) ?? (port ?? DEFAULT_PORT) + 1;
   // One port for both origins (container hosts): requests are told apart by Host,
@@ -216,6 +225,8 @@ export function loadStartConfig(o: {
         o.env.AWIKI_EMBEDDINGS_KEY,
       ),
       jobShutdownMs,
+      chromium: get("chromium") ?? null,
+      chromiumSandbox: sandbox === "on",
     },
     warnings,
   };

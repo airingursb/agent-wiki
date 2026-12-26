@@ -96,3 +96,15 @@ export async function jobCounts(ctx: Ctx): Promise<JobCount[]> {
     count: Number(r.count),
   }));
 }
+
+/** Puts a job that failed more than `afterMs` ago back in the queue, for work someone asks for again. */
+export async function retryFailedJob(ctx: Ctx, key: string, afterMs: number): Promise<void> {
+  const now = ctx.now();
+  await ctx.q
+    .updateTable("jobs")
+    .set({ state: "queued", attempts: 0, run_after: now, last_error: null, updated_at: now })
+    .where("key", "=", key)
+    .where("state", "=", "failed")
+    .where("updated_at", "<=", now - afterMs)
+    .execute();
+}
