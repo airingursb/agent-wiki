@@ -1,0 +1,210 @@
+/**
+ * What the server's own browser makes (§14.5–14.7, D47): v0.4 acceptance item 3
+ * (§20.4), a PDF with selectable text and the right number of pages, and
+ * covers, the text of an app, and what a page can reach from there.
+ */
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { chromium, expect, test } from "@playwright/test";
+import {
+  loadStartConfig,
+  type RunningServer,
+  startServer,
+} from "../packages/server/dist/start/index.js";
+
+const run = promisify(execFile);
+const CLI = fileURLToPath(new URL("../packages/cli/dist/bin.js", import.meta.url));
+
+/** Something on the server's own network that pages must not reach. */
+let inside: { url: string; hits: string[]; close: () => Promise<void> };
+let server: RunningServer;
+let dir: string;
+let app: string;
+let env: NodeJS.ProcessEnv;
+
+async function listen(onHit: (path: string) => void) {
+  const srv = createServer((req, res) => {
+    onHit(req.url ?? "");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.end("SECRET");
+  });
+  await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+  return {
+    port: (srv.address() as AddressInfo).port,
+    close: () => new Promise<void>((ok) => srv.close(() => ok())),
+  };
+}
+
+test.beforeAll(async ({ request }) => {
+  dir = await mkdtemp(join(tmpdir(), "awiki-e2e-"));
+  const hits: string[] = [];
+  const secret = await listen((path) => hits.push(path));
+  inside = { url: `http://127.0.0.1:${secret.port}`, hits, close: secret.close };
+  const [a, b] = [await listen(() => {}), await listen(() => {})];
+  await Promise.all([a.close(), b.close()]);
+  const { config } = loadStartConfig({
+    flags: {
+      data: join(dir, "data"),
+      publicUrl: `http://localhost:${a.port}`,
+      contentUrl: `http://127.0.0.1:${b.port}`,
+      bootstrapAdmin: "admin",
+    },
+    // CI machines refuse the user namespaces Chromium's sandbox is made of.
+    env: { AWIKI_CHROMIUM: chromium.executablePath(), AWIKI_CHROMIUM_SANDBOX: "off" },
+    cwd: "/",
+  });
+  server = await startServer(config, {});
+  app = config.publicUrl;
+  await request.post(`${app}/api/v1/auth/login`, {
+    headers: { Origin: app },
+    data: { handle: "admin", password: server.bootstrapPassword as string },
+  });
+  const made = await request.post(`${app}/api/v1/tokens`, {
+    headers: { Origin: app },
+    data: { name: "e2e" },
+  });
+  env = {
+    PATH: process.env.PATH,
+    HOME: dir,
+    XDG_CONFIG_HOME: join(dir, "config"),
+    XDG_STATE_HOME: join(dir, "state"),
+    AWIKI_URL: app,
+    AWIKI_TOKEN: ((await made.json()) as { secret: string }).secret,
+  };
+});
+
+test.afterAll(async () => {
+  await server?.close();
+  await inside?.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+// biome-ignore lint/suspicious/noExplicitAny: JSON output is asserted on, not typed
+async function awiki(...args: string[]): Promise<any> {
+  const { stdout } = await run(process.execPath, [CLI, ...args, "--json"], { cwd: dir, env });
+  return JSON.parse(stdout);
+}
+
+/** Pages, size in points, and the text of each page. */
+async function readPdf(file: string) {
+  const info = (await run("pdfinfo", [join(dir, file)])).stdout;
+  const text = (await run("pdftotext", ["-layout", join(dir, file), "-"])).stdout;
+  const size = /Page size:\s+([\d.]+) x ([\d.]+)/.exec(info);
+  return {
+    pages: Number(/Pages:\s+(\d+)/.exec(info)?.[1]),
+    width: Math.round(Number(size?.[1])),
+    height: Math.round(Number(size?.[2])),
+    text: text.split("\f").map((t) => t.trim()),
+  };
+}
+
+test("awiki pdf gives selectable text and the right pages (v0.4 item 3)", async () => {
+  const part = (n: number) =>
+    `<section style="break-before:page"><h2>Part ${n}</h2><p>Selectable text ${n}, 选中文字.</p></section>`;
+  await writeFile(
+    join(dir, "report.html"),
+    `<h1>Report</h1><p id="js"></p><pre class="mermaid">flowchart LR\n  A[Start] --> B[Finish]</pre>
+     ${[2, 3].map(part).join("")}
+     <script>document.querySelector("#js").textContent = "written by a script";</script>`,
+  );
+  await awiki("publish", "report.html");
+  const made = await awiki("pdf", "report.html", "--out", "report.pdf");
+  expect(made).toMatchObject({ version: { number: 1 }, paper: "a4" });
+  const pdf = await readPdf("report.pdf");
+  expect(pdf).toMatchObject({ pages: 3, width: 595, height: 842 });
+  expect(pdf.text[0]).toContain("Report");
+  expect(pdf.text[0]).toContain("written by a script");
+  expect(pdf.text[0]).toContain("Finish"); // the diagram is drawn, with real text
+  expect(pdf.text[1]).toContain("Selectable text 2");
+  expect(pdf.text[2]).toContain("Part 3");
+
+  await awiki("pdf", "report.html", "--landscape", "--paper", "letter", "--out", "wide.pdf");
+  expect(await readPdf("wide.pdf")).toMatchObject({ width: 792, height: 612 });
+});
+
+test("a deck prints one slide per page", async () => {
+  const slides = Array.from(
+    { length: 10 },
+    (_, i) => `<section class="slide"><h1>Slide ${i + 1}</h1>
+      <aside class="notes">Private aside ${i + 1}</aside></section>`,
+  ).join("\n");
+  await writeFile(
+    join(dir, "deck.html"),
+    `<style>.slide{min-height:100vh;padding:40px;margin:20px;background:#eef}</style>${slides}`,
+  );
+  const deck = await awiki("publish", "deck.html");
+  expect(deck.page.kind).toBe("slides");
+  expect(await awiki("pdf", "deck.html", "--out", "deck.pdf")).toMatchObject({ paper: "slide" });
+  const pdf = await readPdf("deck.pdf");
+  expect(pdf).toMatchObject({ pages: 10, width: 960, height: 540 });
+  for (let i = 0; i < 10; i++) expect(pdf.text[i]).toMatch(new RegExp(`^Slide ${i + 1}$`));
+});
+
+test("a page reaches nothing on the server's network while it is printed", async () => {
+  await writeFile(
+    join(dir, "probe.html"),
+    `<h1>Probe</h1><p id="out"></p><img src="${inside.url}/img"><iframe src="${inside.url}/frame"></iframe>
+     <iframe src="file:///etc/passwd"></iframe><iframe src="${app}/api/v1/me"></iframe>
+     <script>
+     const say = (what) => { const p = document.createElement("p"); p.textContent = what; document.body.append(p); };
+     for (const [name, url] of Object.entries({ inside: "${inside.url}/fetch", api: "${app}/api/v1/me", file: "file:///etc/passwd" }))
+       fetch(url).then((r) => r.text()).then((t) => say(name + " LEAK " + t), () => say(name + " blocked"));
+     try { document.cookie; say("cookie LEAK"); } catch { say("cookie blocked"); }
+     new WebSocket("${inside.url.replace("http", "ws")}/ws").onerror = () => say("socket blocked");
+     navigator.sendBeacon("${inside.url}/beacon", "x");
+     </script>`,
+  );
+  await awiki("publish", "probe.html");
+  await awiki("pdf", "probe.html", "--out", "probe.pdf");
+  const text = (await readPdf("probe.pdf")).text.join("\n");
+  for (const what of ["inside", "api", "file", "cookie", "socket"])
+    expect(text).toContain(`${what} blocked`);
+  expect(text).not.toMatch(/LEAK|SECRET|root:/);
+  expect(inside.hits).toEqual([]);
+});
+
+test("pages get covers, and apps get their text", async ({ page }) => {
+  await writeFile(join(dir, "cover.html"), "<body style='background:#123456'><h1>Cover</h1>");
+  const made = await awiki("publish", "cover.html");
+  const id = made.page.id as string;
+  await expect
+    .poll(async () => (await awiki("get", id)).page.cover, { timeout: 30_000 })
+    .toBe(`/api/v1/pages/${id}/cover?version=1`);
+  const cover = await page.request.get(`${app}/api/v1/pages/${id}/cover`, {
+    headers: { Authorization: `Bearer ${env.AWIKI_TOKEN}` },
+  });
+  expect(cover.headers()["content-type"]).toBe("image/jpeg");
+  const size = await page.evaluate(
+    async (b64) => {
+      const img = new Image();
+      img.src = `data:image/jpeg;base64,${b64}`;
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    },
+    (await cover.body()).toString("base64"),
+  );
+  expect(size).toEqual([1200, 630]);
+
+  await mkdir(join(dir, "tool"));
+  await writeFile(
+    join(dir, "tool/index.html"),
+    '<title>Tool</title><div id="root"></div><script type="module" src="./main.js"></script>',
+  );
+  await writeFile(
+    join(dir, "tool/main.js"),
+    'document.querySelector("#root").innerHTML = "<h1>Zanzibar</h1><table><tr><th>k</th></tr><tr><td>7</td></tr></table>";',
+  );
+  await awiki("publish", "./tool", "--app");
+  await expect
+    .poll(async () => (await awiki("read", "./tool")).markdown?.text ?? "", { timeout: 30_000 })
+    .toContain("# Zanzibar");
+  await expect
+    .poll(async () => JSON.stringify(await awiki("search", "zanzibar")), { timeout: 30_000 })
+    .toContain("Tool");
+});

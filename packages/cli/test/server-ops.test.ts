@@ -212,6 +212,7 @@ for (const engine of engines) {
             problem: "missing",
             kinds: ["body"],
             assets: [],
+            exports: [],
             app_versions: [],
             versions: [
               {
@@ -281,6 +282,7 @@ for (const engine of engines) {
             problem: "missing",
             kinds: ["rendition"],
             assets: [],
+            exports: [],
             app_versions: [],
             versions: [],
             renditions: [
@@ -472,7 +474,9 @@ describe("awiki server help", () => {
     expect(help.stdout).toMatch(/version body \(versions\.body_sha256\), a file of an app/);
     expect(help.stdout).toMatch(/renditions\.markdown_sha256, data_sha256/);
     expect(help.stdout).toMatch(/Avatars are\s+not checked/);
-    expect(help.stdout).toMatch(/kinds: \("body" \| "app_file" \| "rendition" \| "asset"\)\[\]/);
+    expect(help.stdout).toMatch(
+      /kinds: \("body" \| "app_file" \| "rendition" \| "asset" \| "export"\)\[\]/,
+    );
   });
 });
 

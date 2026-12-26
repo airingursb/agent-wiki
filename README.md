@@ -136,7 +136,7 @@ The binary is `awiki`. Conventions that hold for every command:
 | Command | Purpose |
 | --- | --- |
 | `awiki asset put\|ls\|get\|rm` | Manage images and attachments. |
-| `awiki pdf <page> -o out.pdf` | Server-side PDF export (headless Chromium). |
+| `awiki pdf <page> --out out.pdf` | Server-side PDF export (headless Chromium). |
 | `awiki kb mount <space\|folder> <dir>` | Mirror pages you can read into a local Markdown tree for agents to grep. Long pages are split by section; images get captions. |
 | `awiki kb sync` | Refresh mounts incrementally. |
 

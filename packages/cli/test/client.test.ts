@@ -48,11 +48,11 @@ describe("ApiClient", () => {
     const keys: (string | null)[] = [];
     const sleeps: number[] = [];
     const answers: Array<() => Response> = [
-      () => fail(503),
+      () => fail(503, true),
       () => {
         throw new TypeError("fetch failed");
       },
-      () => fail(429),
+      () => fail(429, true),
       ok,
     ];
     const res = await client(async (_url, init) => {

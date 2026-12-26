@@ -62,7 +62,7 @@ export class ApiError extends AwikiError {
 
 /**
  * The typed HTTP client the CLI uses (and MCP will share). Retries network
- * errors, 429 and 502–504, and errors marked `retryable`, always with the
+ * errors, errors marked `retryable`, and 429 and 502–504 without one of our errors, always with the
  * same idempotency key, so a retried publish can never create two versions.
  */
 export class ApiClient {
@@ -123,8 +123,8 @@ export class ApiClient {
       }
       if (res.ok) return res;
       const error = await parseError(res);
-      const retry = RETRY_STATUSES.has(res.status) || error.retryable;
-      if (!retry || delay === undefined) throw error;
+      // An awiki error says for itself; for others (a proxy's page) the status decides.
+      if (!error.retryable || delay === undefined) throw error;
       await sleep(Math.max(jitter(delay, random), retryAfterMs(res)));
     }
   }

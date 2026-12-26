@@ -4,6 +4,7 @@ import { HANDOFF_HELP } from "./help-handoff.js";
 import { MANAGE_HELP } from "./help-manage.js";
 import { MCP_HELP } from "./help-mcp.js";
 import { NOTIFICATIONS_HELP } from "./help-notifications.js";
+import { PDF_HELP } from "./help-pdf.js";
 import { READ_HELP } from "./help-read.js";
 import { REVIEW_HELP } from "./help-review.js";
 import { SEARCH_HELP } from "./help-search.js";
@@ -39,6 +40,7 @@ Commands:
   get <page>         Show a page and one of its versions
   read <page>        Print a page as Markdown (--section, --data, --check)
   content <page>     Print or save the exact stored body of a version
+  pdf <page>         Save a page as a PDF
   versions <page>    List a page's versions
   diff <page>        Diff two versions
   list               List pages you can read
@@ -94,6 +96,10 @@ unless --database-url points at Postgres.
                              AWIKI_S3_ACCESS_KEY_ID / AWIKI_S3_SECRET_ACCESS_KEY
   --config <file>            awiki.toml (also AWIKI_CONFIG)
 
+PDFs, covers and the text of web apps need Chromium on this machine. It is
+found by its usual names; AWIKI_CHROMIUM=<path>|off says otherwise, and
+AWIKI_CHROMIUM_SANDBOX=off is for containers that forbid its sandbox.
+
 Precedence: flags, then AWIKI_* environment variables, then the config file,
 then defaults (§18.2). --json prints one JSON line when listening (with
 app_url, bootstrap_admin { handle, password } and warnings) and one when
@@ -113,9 +119,9 @@ versioning for S3.
 
 verify: the restore check. On SQLite it first runs PRAGMA quick_check. Then
 every blob a version body (versions.body_sha256), a file of an app
-(version_files.sha256), a rendition (renditions.markdown_sha256, data_sha256)
-or an asset (assets.sha256, unless deleted) names must be in the blob store,
-and a random sample of those blobs is read back and re-hashed. Avatars are
+(version_files.sha256), a rendition (renditions.markdown_sha256, data_sha256),
+an asset (assets.sha256, unless deleted) or a PDF or cover
+(version_exports.sha256) names must be in the blob store, and a random sample of those blobs is read back and re-hashed. Avatars are
 not checked. Works on SQLite and Postgres, disk and S3; it only reads. To
 check a restored backup, put it at <dir>/awiki.sqlite and pass --data <dir>
 (and --blobs disk:<copy> if the blobs are elsewhere).
@@ -124,7 +130,7 @@ check a restored backup, put it at <dir>/awiki.sqlite and pass --data <dir>
                              that they exist)
 
 When something is wrong, each missing or corrupt blob is printed with its
-kinds (body, app_file, rendition, asset) and what uses it, e.g.
+kinds (body, app_file, rendition, asset, export) and what uses it, e.g.
   missing rendition      3f2a…  pg_… v2 (v_…) markdown
 stderr gets the error object (code verify_failed,
 "verify found N missing and M corrupt blobs", details { missing_blobs,
@@ -149,10 +155,11 @@ unavailable, exit 7 (dependency "s3"). Nothing is verified in these cases.
 
 --json prints { ok, versions, renditions, assets, blobs, rehashed, database,
 blob_store, quick_check, problems: [{ sha256, problem: "missing" | "corrupt",
-kinds: ("body" | "app_file" | "rendition" | "asset")[],
+kinds: ("body" | "app_file" | "rendition" | "asset" | "export")[],
 versions: [{ id, page_id, number }], app_versions: [{ id, page_id, number }],
 renditions: [{ version_id, page_id, number, part: "markdown" | "data" }],
-assets: [{ id, page_id }] }] }
+assets: [{ id, page_id }],
+exports: [{ version_id, page_id, number, kind: "cover" | "pdf:a4" | … }] }] }
 on stdout, also when it fails. versions, renditions and assets count rows; blobs
 counts distinct blobs (one used by a body and a rendition counts once);
 versions in a problem are the bodies that use it. quick_check is ["ok"] on a
@@ -165,6 +172,7 @@ Examples:
   awiki server verify --data ./restored --blobs disk:./backups/awiki-2026-12-25-blobs --sample 500
 `,
   ...ASSETS_HELP,
+  ...PDF_HELP,
   ...NOTIFICATIONS_HELP,
   ...READ_HELP,
   ...MANAGE_HELP,
