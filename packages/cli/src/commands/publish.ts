@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { AwikiError, inlineImages, isId, parseSelector } from "@awiki/core";
 import {
   type Page,
@@ -11,6 +11,7 @@ import {
   VISIBILITIES,
   type Visibility,
 } from "../api-types.js";
+import { type AppDir, readAppDir, uploadAppFiles } from "../app-dir.js";
 import { boolFlag, listFlag, type ParsedArgs, stringFlag } from "../args.js";
 import { type Binding, bindingKey, getBinding, saveBaseCopy, saveBinding } from "../bindings.js";
 import { type ApiClient, ApiError } from "../client.js";
@@ -39,6 +40,9 @@ export const PUBLISH_FLAGS = {
   base: "string",
   force: "boolean",
   "keep-inline-images": "boolean",
+  app: "boolean",
+  entry: "string",
+  spa: "boolean",
   "dry-run": "boolean",
   provenance: "string",
 } as const;
@@ -71,24 +75,30 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     throw new AwikiError("invalid_argument", "Publish one file at a time.");
   }
 
-  const source = fromStdin ? await ctx.io.readStdin() : await readSource(ctx, file as string);
-  const keepImages = boolFlag(args, "keep-inline-images");
+  const key = file ? await bindingKey(file, ctx.io.cwd) : null;
+  const app = await appSource(ctx, args, file, key);
+  const source = app
+    ? ""
+    : fromStdin
+      ? await ctx.io.readStdin()
+      : await readSource(ctx, file as string);
+  const keepImages = app !== null || boolFlag(args, "keep-inline-images");
   const images = keepImages ? [] : inlineImages(source);
   // What is left once they are taken out decides whether the page is too large.
-  const size =
-    Buffer.byteLength(source, "utf8") - images.reduce((n, i) => n + (i.end - i.start), 0);
-  if (size > MAX_BODY_BYTES) {
+  const size = app
+    ? app.size
+    : Buffer.byteLength(source, "utf8") - images.reduce((n, i) => n + (i.end - i.start), 0);
+  if (!app && size > MAX_BODY_BYTES) {
     throw new AwikiError("payload_too_large", `The page is ${size} bytes; the limit is 10 MiB.`, {
       hint: "Move large images and data out of the page (`awiki asset put`), or split it.",
     });
   }
-  const sha256 = createHash("sha256").update(source, "utf8").digest("hex");
-  const kind = parseKind(args);
+  const sha256 = app?.sha256 ?? createHash("sha256").update(source, "utf8").digest("hex");
+  const kind = app ? "app" : parseKind(args);
   const visibility = parseVisibility(args);
   const provenanceMode = parseProvenanceMode(args);
   const links = parseLinks(listFlag(args, "link"));
   const force = boolFlag(args, "force");
-  const key = file ? await bindingKey(file, ctx.io.cwd) : null;
 
   const withNotes = boolFlag(args, "with-review-notes");
   if (withNotes && !key) {
@@ -135,6 +145,15 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       sha256,
       unchanged_locally: (target.binding?.source_sha256 ?? target.binding?.sha256) === sha256,
       ...(images.length ? { inline_images: images.length } : {}),
+      ...(app
+        ? {
+            app: {
+              entry: app.manifest.entry,
+              spa: app.manifest.spa,
+              files: Object.keys(app.manifest.files).length,
+            },
+          }
+        : {}),
       ...(withNotes ? { review_notes: { open: notes.length } } : {}),
     };
     const what = target.page
@@ -150,6 +169,7 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const { content, images: extracted } = keepImages
     ? { content: source, images: new Map<string, string>() }
     : await extractInlineImages(client, target.page, source);
+  const uploaded = app ? await uploadAppFiles(client, target.page, app) : 0;
   const provenance = await collectProvenance({
     mode: provenanceMode,
     env: ctx.io.env,
@@ -158,12 +178,14 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     hostname: ctx.io.hostname,
     paths: ctx.paths,
   });
-  const fields: Record<string, unknown> = { content, provenance };
+  const fields: Record<string, unknown> = app
+    ? { manifest: app.manifest, provenance }
+    : { content, provenance };
   const title = stringFlag(args, "title");
   if (title) fields.title = title;
   const note = stringFlag(args, "note");
   if (note) fields.note = note;
-  if (kind) fields.kind = kind;
+  if (kind && !app) fields.kind = kind;
   if (visibility) fields.visibility = visibility;
 
   let result: PublishResult;
@@ -191,13 +213,16 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   }
 
   if (key) {
-    await saveBaseCopy(ctx.paths, result.version.sha256, content);
+    if (!app) await saveBaseCopy(ctx.paths, result.version.sha256, content);
     await saveBinding(ctx.paths, key, {
       server: target.server,
       page: result.page.id,
       version: { id: result.version.id, number: result.version.number },
       sha256: result.version.sha256,
       ...(extracted.size ? { source_sha256: sha256, inline_assets: inlineAssets(extracted) } : {}),
+      ...(app
+        ? { source_sha256: sha256, app: { entry: app.manifest.entry, spa: app.manifest.spa } }
+        : {}),
       updated_at: ctx.io.now(),
     });
   }
@@ -209,8 +234,11 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     ? `unchanged (v${result.version.number})  ${result.page.url}`
     : `published v${result.version.number}${result.version.forced ? " (forced)" : ""}  ${result.page.url}`;
   const missing = result.missing_assets ?? [];
+  const files = app ? Object.keys(app.manifest.files).length : 0;
   const lines = [
     human,
+    ...(app ? [`${files} file${files === 1 ? "" : "s"}, ${uploaded} uploaded`] : []),
+    ...(app?.rootUrls ? [`warning: ${ROOT_URLS}`] : []),
     ...(extracted.size
       ? [`moved ${extracted.size} large inline image${extracted.size === 1 ? "" : "s"} to assets`]
       : []),
@@ -227,10 +255,68 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       version: versionOut(result.version, `${result.page.address}@${result.version.number}`),
       binding: key,
       ...(extracted.size ? { extracted_assets: [...extracted.keys()] } : {}),
+      ...(app ? { app: { files, uploaded }, warnings: app.rootUrls ? [ROOT_URLS] : [] } : {}),
       ...(reviewNotes ? { review_notes: reviewNotes } : {}),
     },
     lines.join("\n"),
   );
+}
+
+const ROOT_URLS =
+  "the app loads its files from the root of the site. HTML and CSS were adjusted, but scripts that load more files may fail: build with relative addresses, like `vite build --base=./`.";
+
+const isDirectory = (path: string) =>
+  stat(path).then(
+    (s) => s.isDirectory(),
+    () => false,
+  );
+
+/** Flags that say something about a page body, which an app doesn't have. */
+const NOT_FOR_APPS = ["kind", "with-review-notes", "keep-inline-images"] as const;
+
+/**
+ * The web app to publish, or null for an ordinary page. `--app` starts from the
+ * flags given; a directory published before keeps its entry and `--spa`
+ * when it is published again without it.
+ */
+async function appSource(
+  ctx: Ctx,
+  args: ParsedArgs,
+  file: string | undefined,
+  key: string | null,
+): Promise<AppDir | null> {
+  const wanted = boolFlag(args, "app");
+  const directory = key !== null && (await isDirectory(key));
+  const bad = (message: string, field: string, hint?: string) =>
+    new AwikiError("invalid_argument", message, {
+      ...(hint ? { hint } : {}),
+      details: { field, reason: "app" },
+    });
+  if (!directory) {
+    if (wanted) {
+      if (!file) throw bad("--app needs a directory, not --stdin.", "app");
+      if (!(await stat(key as string).catch(() => null)))
+        throw new AwikiError("not_found", `No such directory: ${file}`);
+      throw bad(`--app needs a directory; ${file} is a file.`, "app");
+    }
+    for (const flag of ["entry", "spa"] as const)
+      if (args.flags.has(flag)) throw bad(`--${flag} only goes with --app.`, flag);
+    return null;
+  }
+  const last = (await getBinding(ctx.paths, key))?.app;
+  if (!wanted && !last) {
+    throw new AwikiError("invalid_argument", `${file} is a directory.`, {
+      hint: "Add --app to publish it as a web app, or give one HTML or Markdown file.",
+      next: [`awiki publish ${file} --app`],
+      details: { field: "file", reason: "directory" },
+    });
+  }
+  for (const flag of NOT_FOR_APPS)
+    if (args.flags.has(flag)) throw bad(`--${flag} doesn't apply to a web app.`, flag);
+  return readAppDir(key, {
+    entry: stringFlag(args, "entry") ?? (wanted ? undefined : last?.entry) ?? "index.html",
+    spa: boolFlag(args, "spa") || (!wanted && last?.spa === true),
+  });
 }
 
 async function readSource(ctx: Ctx, file: string): Promise<string> {
@@ -357,7 +443,7 @@ function parseKind(args: ParsedArgs): PageKind | undefined {
       "invalid_argument",
       `--kind must be one of ${PUBLISHABLE_KINDS.join(", ")}.`,
       {
-        hint: "Web app pages (`--app`) come in v0.4.",
+        hint: "Publish a web app's build directory with --app.",
       },
     );
   }

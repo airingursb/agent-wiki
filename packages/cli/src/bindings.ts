@@ -18,6 +18,8 @@ export interface Binding {
   source_sha256?: string;
   /** Those images: asset id → sha256 of the `data:` URI in the file. */
   inline_assets?: Record<string, string>;
+  /** Set for a web app's directory: what it was last published with (D45). */
+  app?: { entry: string; spa: boolean };
   updated_at: number;
 }
 

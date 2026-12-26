@@ -10,6 +10,7 @@ export type Visibility = "private" | "password" | "internal" | "public";
 export const VISIBILITIES: readonly Visibility[] = ["private", "password", "internal", "public"];
 
 export type PageKind = "html" | "md" | "slides" | "app";
+/** What `--kind` takes; apps are published with `--app`. */
 export const PUBLISHABLE_KINDS: readonly PageKind[] = ["html", "md", "slides"];
 
 export interface UserRef {

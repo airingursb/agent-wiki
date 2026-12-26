@@ -47,6 +47,14 @@ awiki list --link https://github.com/acme/app/issues/12 --json
 - The page runs in a sandbox: no cookies, no storage, no form posts, no access to the wiki.
 - Slides: give each slide a top-level `<section class="slide">`; two or more make a deck.
 
+For something people use rather than read (a calculator, an explorer over a data set), publish a built web app. Build it with relative addresses (Vite: `--base=./`), and keep state in memory and routes in the hash:
+
+```sh
+awiki publish dist --app --title "Capacity explorer" --json
+```
+
+Publishing `dist` again with the same command uploads only the files that changed. `awiki pull` doesn't work for apps: on a conflict, look at `awiki versions ./dist --json` and ask the user before you publish over someone else's build.
+
 After publishing, `awiki read report.html --check --json` lists problems, such as images without alt text.
 
 More on layout: [references/html.md](references/html.md).

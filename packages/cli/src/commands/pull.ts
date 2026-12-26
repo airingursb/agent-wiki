@@ -54,6 +54,13 @@ export async function pull(ctx: Ctx, args: ParsedArgs): Promise<Output> {
 
   const res = await t.client.request<{ page: Page; version: Version }>("GET", `/pages/${t.page}`);
   const { page, version: live } = res.body;
+  if (live.kind === "app") {
+    throw new AwikiError("invalid_argument", "A web app can't be pulled into a file.", {
+      hint: "Its build comes from its source. To publish on top of someone else's build, use --base or --force.",
+      next: [`awiki versions ${t.page}`],
+      details: { field: "page", reason: "app" },
+    });
+  }
   const raw = await t.client.requestRaw("GET", `/pages/${t.page}/content`, {
     query: { version: live.id },
   });

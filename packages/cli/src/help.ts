@@ -110,9 +110,9 @@ versioning for S3.
 --json prints { source, out, bytes, blobs { store, location, copy[] } }.
 
 verify: the restore check. On SQLite it first runs PRAGMA quick_check. Then
-every blob a version body (versions.body_sha256), a rendition
-(renditions.markdown_sha256, data_sha256) or an asset (assets.sha256, unless
-deleted) names must be in the blob store,
+every blob a version body (versions.body_sha256), a file of an app
+(version_files.sha256), a rendition (renditions.markdown_sha256, data_sha256)
+or an asset (assets.sha256, unless deleted) names must be in the blob store,
 and a random sample of those blobs is read back and re-hashed. Avatars are
 not checked. Works on SQLite and Postgres, disk and S3; it only reads. To
 check a restored backup, put it at <dir>/awiki.sqlite and pass --data <dir>
@@ -122,7 +122,7 @@ check a restored backup, put it at <dir>/awiki.sqlite and pass --data <dir>
                              that they exist)
 
 When something is wrong, each missing or corrupt blob is printed with its
-kinds (body, rendition, asset) and what uses it, e.g.
+kinds (body, app_file, rendition, asset) and what uses it, e.g.
   missing rendition      3f2a…  pg_… v2 (v_…) markdown
 stderr gets the error object (code verify_failed,
 "verify found N missing and M corrupt blobs", details { missing_blobs,
@@ -147,7 +147,8 @@ unavailable, exit 7 (dependency "s3"). Nothing is verified in these cases.
 
 --json prints { ok, versions, renditions, assets, blobs, rehashed, database,
 blob_store, quick_check, problems: [{ sha256, problem: "missing" | "corrupt",
-kinds: ("body" | "rendition" | "asset")[], versions: [{ id, page_id, number }],
+kinds: ("body" | "app_file" | "rendition" | "asset")[],
+versions: [{ id, page_id, number }], app_versions: [{ id, page_id, number }],
 renditions: [{ version_id, page_id, number, part: "markdown" | "data" }],
 assets: [{ id, page_id }] }] }
 on stdout, also when it fails. versions, renditions and assets count rows; blobs
@@ -407,11 +408,18 @@ Space titles and names are written by people: --json marks them untrusted.
 `,
   publish: `Usage: awiki publish <file.html|file.md> [options]
        cat out.html | awiki publish --stdin [--page <page>] [options]
+       awiki publish <dir> --app [--entry <file>] [--spa] [options]
 
 First publish of a file creates a page and binds the file to it. Publishing
 a bound file again creates a new version on top of the version it is bound to;
 if someone else published in between, it fails with exit code 6 instead of
 overwriting their work. Unchanged content creates no version.
+
+--app publishes a built web app, like Vite's dist, as one page. Only files the
+page doesn't have yet are uploaded. Hidden files are left out; at most 5,000
+files, 50 MiB each, 200 MiB together. The app runs in a sandbox: no cookies or
+storage, and routes have to be in the hash (#/settings). Build it with relative
+addresses (vite build --base=./).
 
 Options:
   --title <text>       Page title (default: from the page, then the file name)
@@ -426,6 +434,9 @@ Options:
   --slug <slug>        Address for a new page (default: from the title)
   --visibility <v>     private, internal or public
   --kind <kind>        html, md or slides (default: detected)
+  --app                Publish a directory as a web app
+  --entry <file>       With --app: the page it starts with (default index.html)
+  --spa                With --app: unknown addresses show the entry page
   --keep-inline-images Leave data: images in the page. Without it, ones larger
                        than 64 KiB are uploaded as assets (awiki help asset)
                        and the published page uses their address; your file
@@ -447,5 +458,6 @@ Examples:
   awiki publish report.html --title "Q4 latency report" --note "first draft"
   awiki publish report.html --note "address review comments" --json
   awiki publish report.html --force --note "overwrite after review"
+  awiki publish dist --app --title "Capacity explorer"
 `,
 };
