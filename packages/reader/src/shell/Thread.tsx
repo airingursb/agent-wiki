@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { ShellInput } from "../input.js";
 import type { Comment, Thread } from "./comments-api.js";
 import { canHandOffAgain, HandoffRow } from "./Handoff.js";
+import { About } from "./Pick.js";
 import type { CommentsState } from "./useComments.js";
 
 /**
@@ -13,15 +14,6 @@ import type { CommentsState } from "./useComments.js";
 
 function when(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
-
-function quoteOf(t: Thread): string | null {
-  const a = t.anchor.type === "slide" ? t.anchor.anchor : t.anchor;
-  if (!a) return null;
-  if (a.type === "text") return a.quote.exact;
-  if (a.type === "element") return a.text ? `<${a.tag}> ${a.text}` : `<${a.tag}>`;
-  if (a.type === "image") return `Image ${a.src}`;
-  return null;
 }
 
 /** Textarea with Post / Cancel; ⌘/Ctrl+Enter posts. */
@@ -220,7 +212,6 @@ export function ThreadCard({
     if (active) card.current?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
   const { viewer } = input;
-  const quote = quoteOf(t);
   const canState = viewer.can_edit || viewer.me?.handle === t.author.handle;
   const other = t.anchor_version && t.anchor_version.number !== input.version.number;
   return (
@@ -234,7 +225,7 @@ export function ThreadCard({
       }}
       onFocusIn={() => s.setActive(t.id)}
     >
-      {quote && <blockquote class="awiki-quote">{quote}</blockquote>}
+      <About anchor={t.anchor} local={Boolean(input.local)} />
       {orphaned && other && !input.local && (
         <a class="awiki-c-muted" href={`/p/${input.page.id}@${t.anchor_version?.number}`}>
           Made on v{t.anchor_version?.number} — view it there

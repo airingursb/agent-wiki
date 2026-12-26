@@ -1,0 +1,162 @@
+/* What a thread is about (§11.1). */
+.awiki-part {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--awiki-muted);
+}
+.awiki-part b {
+  color: var(--awiki-fg);
+}
+.awiki-part svg {
+  flex: none;
+}
+.awiki-crop {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  margin-bottom: 8px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 6px;
+  background: #fff;
+}
+.awiki-crop img {
+  position: absolute;
+  max-width: none;
+}
+.awiki-comments-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Picking a part of the page. */
+.awiki-pick-hint {
+  position: fixed;
+  top: calc(var(--awiki-bar) + 12px);
+  left: 50%;
+  z-index: 6;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 999px;
+  background: var(--awiki-bg);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 10%);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.awiki-pick-hint svg {
+  flex: none;
+}
+.awiki-pick-hint span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.awiki-pick-hint .awiki-c-btn {
+  border-radius: 999px;
+}
+.with-comments .awiki-pick-hint {
+  left: calc((100vw - var(--awiki-comments)) / 2);
+  max-width: calc(100vw - var(--awiki-comments) - 24px);
+}
+.header-none .awiki-pick-hint,
+.header-float .awiki-pick-hint {
+  top: 12px;
+}
+.awiki-pick-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 24px;
+  border-top: 1px solid var(--awiki-line);
+  border-radius: 12px 12px 0 0;
+  background: var(--awiki-bg);
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 14%);
+}
+.awiki-pick-sheet p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.awiki-pick-sheet .row {
+  display: flex;
+  gap: 8px;
+}
+.awiki-pick-sheet button {
+  all: unset;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  border: 1px solid var(--awiki-line);
+  border-radius: 8px;
+  font-weight: 600;
+}
+.awiki-pick-sheet button:disabled {
+  opacity: 0.4;
+}
+.awiki-pick-sheet button.primary {
+  border-color: var(--awiki-accent);
+  background: var(--awiki-accent);
+  color: #fff;
+}
+
+/* A web app that is loading or didn't start (§14.4). */
+.awiki-app-state {
+  grid-area: frame;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: #fff;
+  color: #1d1d1f;
+  text-align: center;
+  --awiki-line: #d5d7dd;
+  --awiki-accent: #2f5bd3;
+}
+.awiki-app-state.loading {
+  background: none;
+  pointer-events: none;
+}
+.awiki-app-state strong {
+  font-size: 16px;
+}
+.awiki-app-state > span {
+  max-width: 60ch;
+  overflow-wrap: anywhere;
+  color: #5c5f66;
+  font-size: 13px;
+}
+.awiki-app-state .row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.with-comments .awiki-app-state {
+  margin-right: var(--awiki-comments);
+}
+@media (max-width: 720px) {
+  .with-comments .awiki-app-state {
+    margin-right: 0;
+  }
+  .awiki-pick-hint kbd {
+    display: none;
+  }
+}

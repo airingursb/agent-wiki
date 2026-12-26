@@ -11,7 +11,7 @@ Images, video and attachments used by pages (D44).
 - **Delete**: soft; refused while a live version uses it (`conflict`, `details.referenced_by`). Older versions then show a missing image.
 - **Quotas**: per space, 1 GiB personal and 5 GiB team, D18.
 - **Reading back**: `awiki asset get <ast_> -o file`, or `awiki asset get --from <page> -o dir` for every asset a page's version uses, plus a `manifest.json`.
-- **In the browser** assets can be seen, downloaded and deleted; uploading is for agents and the CLI.
+- **In the browser**, the page's ⋯ menu lists them with the versions that use each one. They can be seen and downloaded, and editors can delete those no version uses; uploading is for agents and the CLI.
 
 ## 14.2 Mermaid (v0.4)
 
@@ -25,7 +25,14 @@ Pages may contain `<pre class="mermaid">` or `<div class="mermaid">` (or either 
 
 ## 14.3 Slides (v0.4)
 
-Detected by `isSlideDeck` (≥ 2 top-level `section.slide`). The reader adds a presenter bar: full-screen, overview grid, speaker view (notes from `<aside class="notes">`), per-slide links (`/p/pg_…#slide-3`). The bridge (§8.4) moves between slides by scrolling the iframe document to the n-th section and toggling a `data-awiki-present` attribute on `<html>`, so decks can style presentation mode with CSS. No framework is imposed on authors.
+Detected by `isSlideDeck` (≥ 2 top-level `section.slide`). A deck opens as a page to scroll, with a bar at the bottom: previous and next, an overview of all slides, a link to this slide (`/p/pg_…#slide-3`) and Present. No framework is imposed on authors (D49).
+
+- **Presenting** is full screen, one slide at a time, scaled to show all of it. The bridge (§8.4) sets `data-awiki-present` on `<html>` and `data-awiki-current` on the slide, which a deck can use in its CSS. The arrow keys, Space, Page Up/Down, Home and End move; G is the overview, S the speaker's window, C a comment, Esc leaves. The bar hides after 2 seconds.
+- **Notes** come from `<aside class="notes">`. They are part of the page: everyone who can open it can read them. The slides leave them out, unless the deck's own CSS shows them while reading.
+- **The speaker's window** (`/p/pg_…@4?speaker`) shows this slide, the next one, the notes and a timer. It follows the show and can move it. Most browsers leave full screen when it opens; the show goes on in the window, and the bar has a button for full screen again. On phones, the notes are under the slide instead.
+- **Comments made while presenting** are anchored to the slide (`{"type": "slide", "index": 4}`, with a nested anchor when text on it was selected). Meanwhile only the number of other comments shows, never their words, because the audience sees the screen.
+- **A new version** doesn't replace the slides in the middle of a show; it is offered afterwards.
+- `awiki display --present off` takes the bar away.
 
 ## 14.4 Web app pages (v0.4)
 
@@ -47,6 +54,8 @@ The iframe sandbox and CSP are the same as for HTML pages. What that means for a
 
 `awiki pull` doesn't bring an app back to a directory: the build comes from its source. On a conflict, look at `awiki versions`, then publish with `--base` or `--force`.
 
+**While it loads**, the reader says so; if the app fails before it shows anything, the reader names the error or the missing file, links to the version before, and offers editors to tell the author's agent (a comment with a handoff, §11.4).
+
 **Platform API for apps** (v0.5+, D24): the bridge exposes `window.awiki` inside the iframe:
 
 ```js
@@ -60,6 +69,8 @@ Calls go over `postMessage` to the shell, which forwards them to the API with th
 ## 14.5 PDF export (v0.4)
 
 `awiki pdf <page> [--paper a4|letter|slide] [--landscape] [--out <file>]` → `POST /pages/:id/pdf { version, paper, landscape }` → job → Chromium prints the page as the content origin serves it → PDF stored as a blob, kept per version and options (`version_exports`). The same call says how far it is; `GET /pages/:id/pdf` gives the file. Text stays selectable, backgrounds are printed, and `@page` in the page's CSS wins over the paper size. Any reader can export.
+
+The page's ⋯ menu has the same (Save as PDF); without Chromium on the server it offers the browser's own print dialog.
 
 Slide decks print one slide per page on 13.33 × 7.5 in unless another paper is asked for.
 

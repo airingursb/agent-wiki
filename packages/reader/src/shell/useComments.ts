@@ -1,7 +1,13 @@
 import type { Anchor, ReactionName, TextAnchor } from "@awiki/core/anchors";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ShellInput } from "../input.js";
-import type { BridgeMessage, HighlightItem, ShellMessage, ViewRect } from "../protocol.js";
+import type {
+  BridgeMessage,
+  HighlightItem,
+  PickedPart,
+  ShellMessage,
+  ViewRect,
+} from "../protocol.js";
 import { ApiError } from "./api.js";
 import {
   type Comment,
@@ -14,6 +20,7 @@ import {
   setThreadState,
   type Thread,
 } from "./comments-api.js";
+import { isPhone } from "./useDeck.js";
 
 /** A selection in the page, kept with the page's scroll position when it was made. */
 export interface PageSelection {
@@ -22,9 +29,9 @@ export interface PageSelection {
   scrollY: number;
 }
 
-/** A new thread being written: on the selected text, or on the whole page. */
+/** A new thread being written: on something in the page, or on the whole page. */
 export interface Draft {
-  anchor: TextAnchor | null;
+  anchor: Anchor | null;
 }
 
 export function errorText(err: unknown): string {
@@ -42,6 +49,8 @@ const located = (a: Anchor) => a.type !== "page";
 export interface Placement {
   top: Map<string, number>;
   missing: Set<string>;
+  /** The slide each one is on, in a deck. */
+  slide: Map<string, number>;
 }
 
 /**
@@ -59,6 +68,10 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
   const [selection, setSelection] = useState<PageSelection | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [scrollY, setScrollY] = useState(0);
+  const [picking, setPicking] = useState(false);
+  const [part, setPart] = useState<PickedPart | null>(null);
+  const pickingRef = useRef(false);
+  pickingRef.current = picking;
   const scrollRef = useRef(0);
   const sendRef = useRef(send);
   sendRef.current = send;
@@ -130,6 +143,38 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
     return () => window.removeEventListener("hashchange", onHash);
   }, [enabled, showTarget]);
 
+  const startPick = useCallback(() => {
+    setPicking(true);
+    setPart(null);
+    setSelection(null);
+    // The panel would cover the page.
+    if (isPhone()) setOpen(false);
+    sendRef.current({ type: "pick", on: true });
+  }, []);
+  const stopPick = useCallback(() => {
+    setPicking(false);
+    setPart(null);
+    sendRef.current({ type: "pick", on: false });
+  }, []);
+  const pickStep = useCallback(
+    (to: "wider" | "narrower") => sendRef.current({ type: "pick-step", to }),
+    [],
+  );
+  /** Phones: the part is chosen first, then written about. */
+  const commentOnPart = () => {
+    if (part) setDraft({ anchor: part.anchor });
+    setOpen(true);
+    stopPick();
+  };
+  useEffect(() => {
+    if (!picking) return;
+    const on = (e: KeyboardEvent) => {
+      if (e.key === "Escape") stopPick();
+    };
+    addEventListener("keydown", on);
+    return () => removeEventListener("keydown", on);
+  }, [picking, stopPick]);
+
   /** Messages from the page: none of them writes anything. */
   const onBridge = useCallback(
     (msg: BridgeMessage) => {
@@ -137,6 +182,7 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
       if (msg.type === "ready") {
         lookedFor.current = new Set(); // a new document knows no threads yet
         pushHighlights();
+        if (pickingRef.current) sendRef.current({ type: "pick", on: true });
       } else if (msg.type === "scroll") {
         scrollRef.current = msg.y;
         setScrollY(msg.y);
@@ -150,18 +196,27 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
         setPlace({
           top: new Map(msg.found.map((f) => [f.id, f.top])),
           missing: new Set(msg.missing),
+          slide: new Map(
+            msg.found.flatMap((f) => (f.slide === undefined ? [] : [[f.id, f.slide]])),
+          ),
         });
         lookedFor.current = new Set([...msg.found.map((f) => f.id), ...msg.missing]);
         showTarget();
       } else if (msg.type === "thread-click") {
         setOpen(true);
         setActive(msg.id);
-      }
+      } else if (msg.type === "picked" && pickingRef.current) {
+        setPart(msg.part);
+        if (msg.part && !isPhone()) {
+          setDraft({ anchor: msg.part.anchor });
+          setOpen(true);
+        }
+      } else if (msg.type === "key" && msg.key === "Escape" && pickingRef.current) stopPick();
     },
-    [enabled, pushHighlights, setActive, showTarget],
+    [enabled, pushHighlights, setActive, showTarget, stopPick],
   );
 
-  const startDraft = useCallback((anchor: TextAnchor | null) => {
+  const startDraft = useCallback((anchor: Anchor | null) => {
     setDraft({ anchor });
     setOpen(true);
     setSelection(null);
@@ -170,7 +225,8 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
   const cancelDraft = useCallback(() => {
     setDraft(null);
     sendRef.current({ type: "clear-selection" });
-  }, []);
+    if (pickingRef.current) stopPick();
+  }, [stopPick]);
 
   /** Runs a write, then reloads the threads; returns an error message or null. */
   const write = useCallback(
@@ -190,7 +246,7 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
   const versionNumber = String(input.version.number);
   const actions = useMemo(
     () => ({
-      post: (body: string, anchor: TextAnchor | null) =>
+      post: (body: string, anchor: Anchor | null) =>
         write(async () => {
           const made = await postComment(pageId, {
             body,
@@ -199,6 +255,7 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
           });
           setDraft(null);
           sendRef.current({ type: "clear-selection" });
+          if (pickingRef.current) stopPick();
           setActiveState(made.id);
         }),
       reply: (threadId: string, body: string) =>
@@ -211,7 +268,7 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
       react: (c: Comment, name: ReactionName) =>
         write(() => react(c.id, name, !c.reactions.some((r) => r.name === name && r.mine))),
     }),
-    [write, pageId, versionNumber],
+    [write, pageId, versionNumber, stopPick],
   );
 
   return {
@@ -228,6 +285,12 @@ export function useComments(input: ShellInput, send: (m: ShellMessage) => void) 
     draft,
     startDraft,
     cancelDraft,
+    picking,
+    part,
+    startPick,
+    stopPick,
+    pickStep,
+    commentOnPart,
     onBridge,
     pushHighlights,
     actions,

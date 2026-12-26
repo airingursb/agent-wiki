@@ -453,6 +453,18 @@ All configurable (`limits.*`, §18.2).
   - **Without Chromium** the CLI saves the whole image when it is an asset, and the area is in the anchor as before.
 - Status: **proposed**.
 
+### D49. Presenting happens in the page's own frame, and the shell drives it
+
+- Context: decks are ordinary HTML in a sandboxed frame. A presenter needs full screen, notes for the speaker, a second window and comments, without a slide framework and without trusting the page.
+- **Decisions**:
+  - **The page isn't rebuilt or copied.** The bridge puts one section on top with a fixed position and a scale, by two attributes and one style element, and takes them away again. The author's CSS, fonts and scripts go on working.
+  - **The shell goes full screen, not the frame**, so the bar and the comment box stay reachable and the frame needs no new permission.
+  - **The speaker's window is the same page** with `?speaker`. The two talk over a `BroadcastChannel` of the app origin, which the sandboxed page can't reach. The show leads: a speaker's window that opens late asks where it is. Tabs that only read a deck aren't tied together.
+  - **Small slides are the page again**, in frames as contained as the reader's, loaded when they come into view. There is no job that renders thumbnails.
+  - **Notes are visible to every reader.** They are in the HTML; hiding them in the shell would only look private.
+  - **Picking a part of the page** uses the same frame: while it is on, the bridge catches the clicks and only describes what was picked.
+- Status: **proposed**.
+
 ### D23. Groups later
 
 - **Recommendation**: no groups in v0.x; grants are per user. A `groups` table with plugin-provided membership (e.g. chat groups, IdP groups) comes after v0.5.
