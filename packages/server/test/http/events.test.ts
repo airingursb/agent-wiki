@@ -256,6 +256,42 @@ for (const engine of ENGINES) {
       expect(done).toBe(true);
     });
 
+    it("a page's stream waits quietly while other pages change, and still gets its own", async () => {
+      const alice = await person();
+      const pg = await page(alice);
+      const other = await page(alice);
+      const res = await a.app().request(`/api/v1/pages/${pg}/events`, {
+        headers: { Accept: "text/event-stream", Cookie: alice.cookie },
+      });
+      const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      const read = async () => {
+        const { value, done } = await reader.read();
+        text += decoder.decode(value, { stream: true });
+        return !done;
+      };
+      // Reads all the time, like a browser: a stream nobody reads waits anyway.
+      const reading = (async () => {
+        while (!text.includes("comment.created") && (await read()));
+      })();
+      // Newer than anything this stream will send: it used to ask again without
+      // a pause, which on SQLite left the server no time for anything else.
+      await comment(alice, other, "elsewhere");
+      let turns = 0;
+      const end = Date.now() + 200;
+      while (Date.now() < end) {
+        await new Promise((r) => setTimeout(r, 10));
+        turns++;
+      }
+      expect(turns).toBeGreaterThan(5);
+      await comment(alice, pg, "here");
+      await reading;
+      expect(text).toContain(`"page":"${pg}"`);
+      expect(text).not.toContain(other);
+      await reader.cancel();
+    });
+
     it("/events closes its stream when the token is revoked", async () => {
       const alice = await person();
       const tok = await a.token(alice.cookie, { name: "watch", scopes: ["read"] });

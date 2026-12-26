@@ -51,6 +51,8 @@ export function eventRoutes(app: Hono<AppEnv>, deps: AppDeps, tail: OutboxTail):
       let checkedAt = Date.now();
       let quietSince = Date.now();
       while (!abort.signal.aborted) {
+        // Read before the events: whatever comes after it ends the wait below.
+        const head = tail.head;
         const batch = await select(cursor, 200);
         for (const e of batch.items) {
           await stream.writeSSE({ id: String(e.seq), event: e.type, data: JSON.stringify(e) });
@@ -75,7 +77,9 @@ export function eventRoutes(app: Hono<AppEnv>, deps: AppDeps, tail: OutboxTail):
           quietSince = now;
           continue;
         }
-        await tail.wait(cursor, Math.min(untilCheck, untilPing), abort.signal);
+        // Past `head`, not just `cursor`: newer events may all be about other pages,
+        // and waiting for more than `cursor` would then end at once, forever.
+        await tail.wait(Math.max(cursor, head), Math.min(untilCheck, untilPing), abort.signal);
       }
     });
   }

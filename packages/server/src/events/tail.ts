@@ -17,6 +17,11 @@ export class OutboxTail {
     private readonly pollMs: number,
   ) {}
 
+  /** The newest seq seen so far, -1 before the first look. */
+  get head(): number {
+    return this.seen;
+  }
+
   /** Resolves when the outbox passes `seq`, after `ms`, or on `signal`; true when it grew. */
   wait(seq: number, ms: number, signal: AbortSignal): Promise<boolean> {
     if (this.seen > seq) return Promise.resolve(true);
