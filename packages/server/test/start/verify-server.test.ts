@@ -14,6 +14,9 @@ import { sqlitePath } from "../../src/start/backup.js";
 import { loadStartConfig } from "../../src/start/config.js";
 import { verifyServer } from "../../src/start/verify.js";
 import { classifyPostgresError } from "../../src/start/verify-db.js";
+import { insertAsset } from "../../src/store/assets.js";
+import { recordBlob } from "../../src/store/blobs.js";
+import { transaction } from "../../src/store/tx.js";
 import { fakeS3, s3Store } from "../helpers/fake-s3.js";
 import { TestClock } from "../store/harness.js";
 import { seedPages } from "./seed.js";
@@ -113,6 +116,68 @@ describe("verifyServer on S3", () => {
     }
     const report = await verifyServer(start, {}, { fetch: fake.fetch });
     expect(report).toMatchObject({ ok: true, blobs: 2, blob_store: "s3", quick_check: ["ok"] });
+  });
+
+  it("checks every asset against the bucket and reports a missing one (#169)", async () => {
+    const fake = fakeS3();
+    const data = await tempDir();
+    const start = configFor({ data, blobs: blobsUrl("awiki") }, env);
+    const db = openSqlite(sqlitePath(start));
+    const store = s3Store(fake);
+    let asset: Awaited<ReturnType<typeof insertAsset>>;
+    try {
+      await migrate(db);
+      const clock = new TestClock();
+      const { versions } = await seedPages(db, clock, store, ["one"]);
+      const page = await db.kysely
+        .selectFrom("pages")
+        .selectAll()
+        .where("id", "=", versions[0]?.page_id as string)
+        .executeTakeFirstOrThrow();
+      const ref = await store.put(new TextEncoder().encode("a picture"));
+      asset = await transaction(
+        db,
+        async (ctx) => {
+          await recordBlob(ctx, ref.sha256, ref.size);
+          return insertAsset(ctx, {
+            sha256: ref.sha256,
+            size: ref.size,
+            mime: "image/png",
+            filename: null,
+            alt: null,
+            ownerId: page.owner_id,
+            spaceId: page.space_id,
+            pageId: page.id,
+          });
+        },
+        clock,
+      );
+    } finally {
+      await db.close();
+    }
+    expect(await verifyServer(start, {}, { fetch: fake.fetch })).toMatchObject({
+      ok: true,
+      assets: 1,
+      blobs: 2,
+      rehashed: 2,
+      blob_store: "s3",
+    });
+    const sha = asset.sha256;
+    fake.objects.delete(`blobs/${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}`);
+    const report = await verifyServer(start, {}, { fetch: fake.fetch });
+    expect(report.ok).toBe(false);
+    expect(report.problems).toEqual([
+      {
+        sha256: sha,
+        problem: "missing",
+        kinds: ["asset"],
+        versions: [],
+        app_versions: [],
+        renditions: [],
+        assets: [{ id: asset.id, page_id: asset.page_id }],
+        exports: [],
+      },
+    ]);
   });
 
   it("calls a wrong bucket unavailable instead of reporting every blob missing", async () => {

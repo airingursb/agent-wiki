@@ -5,7 +5,7 @@ import type { KyselyPlugin } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DiskBlobStore } from "../../src/blobs/disk.js";
 import type { BlobStore } from "../../src/blobs/store.js";
-import type { RenditionsTable, VersionsTable } from "../../src/db/schema.js";
+import type { AssetsTable, RenditionsTable, VersionsTable } from "../../src/db/schema.js";
 import { verifyStore } from "../../src/start/verify.js";
 import { linkFiles } from "../../src/store/app-files.js";
 import { insertAsset, softDeleteAsset } from "../../src/store/assets.js";
@@ -254,6 +254,125 @@ for (const engine of ENGINES) {
           ]);
         } finally {
           await restore(row.markdown_sha256, bytes);
+        }
+      });
+    });
+  }
+}
+
+for (const engine of ENGINES) {
+  for (const backend of BACKENDS) {
+    describe(`verifyStore on ${engine.name} with ${backend.name} blobs: asset blobs (#169)`, () => {
+      const t = useDb(engine);
+      let b: Awaited<ReturnType<Backend["open"]>>;
+      let seeded: Awaited<ReturnType<typeof seedPages>>;
+      /** On the page; owned only (no page); deleted. */
+      let onPage: AssetsTable;
+      let ownerOnly: AssetsTable;
+      let deleted: AssetsTable;
+      const bytesOf = new Map<string, Uint8Array>();
+      /** Puts the original bytes back under `sha`. */
+      const restore = async (sha: string) => {
+        await b.remove(sha).catch(() => {});
+        await b.store.put(bytesOf.get(sha) as Uint8Array);
+      };
+      const upload = async (text: string, pageId: string | null) => {
+        const v = seeded.versions[0] as VersionsTable;
+        const page = await t
+          .db()
+          .kysely.selectFrom("pages")
+          .selectAll()
+          .where("id", "=", v.page_id)
+          .executeTakeFirstOrThrow();
+        const bytes = new TextEncoder().encode(text);
+        const ref = await b.store.put(bytes);
+        bytesOf.set(ref.sha256, bytes);
+        return transaction(t.db(), async (ctx) => {
+          await recordBlob(ctx, ref.sha256, ref.size);
+          return insertAsset(ctx, {
+            sha256: ref.sha256,
+            size: ref.size,
+            mime: "image/png",
+            filename: null,
+            alt: null,
+            ownerId: page.owner_id,
+            spaceId: page.space_id,
+            pageId,
+          });
+        });
+      };
+      const assetProblem = (a: AssetsTable, problem: "missing" | "corrupt") => ({
+        sha256: a.sha256,
+        problem,
+        kinds: ["asset"],
+        versions: [],
+        app_versions: [],
+        renditions: [],
+        assets: [{ id: a.id, page_id: a.page_id }],
+        exports: [],
+      });
+      beforeAll(async () => {
+        b = await backend.open();
+        seeded = await seedPages(t.db(), t.clock, b.store, ["<p>a</p>"]);
+        const pageId = (seeded.versions[0] as VersionsTable).page_id;
+        onPage = await upload("a picture", pageId);
+        ownerOnly = await upload("a file of no page yet", null);
+        deleted = await upload("a deleted picture", pageId);
+        await transaction(t.db(), (ctx) => softDeleteAsset(ctx, deleted.id));
+      });
+      afterAll(() => b.close());
+
+      it("passes, counting and re-hashing the blobs of assets that aren't deleted", async () => {
+        expect(await verifyStore(t.db(), b.store)).toEqual({
+          ok: true,
+          versions: 1,
+          renditions: 0,
+          assets: 2,
+          blobs: 3,
+          rehashed: 3,
+          problems: [],
+        });
+      });
+
+      it("reports a missing asset blob with the asset and its page", async () => {
+        await b.remove(onPage.sha256);
+        try {
+          const r = await verifyStore(t.db(), b.store, { sample: 0 });
+          expect(r.ok).toBe(false);
+          expect(r.problems).toEqual([assetProblem(onPage, "missing")]);
+          // Keyset pages of one hash find it too.
+          const paged = await verifyStore(t.db(), b.store, { sample: 0, pageSize: 1 });
+          expect(paged.problems).toEqual(r.problems);
+        } finally {
+          await restore(onPage.sha256);
+        }
+        expect((await verifyStore(t.db(), b.store)).ok).toBe(true);
+      });
+
+      it("reports a corrupt asset blob when it is in the sample, page_id null off a page", async () => {
+        await b.damage(ownerOnly.sha256);
+        try {
+          // Existence alone doesn't notice; re-hashing does.
+          expect((await verifyStore(t.db(), b.store, { sample: 0 })).ok).toBe(true);
+          const r = await verifyStore(t.db(), b.store, { sample: 10 });
+          expect(r.ok).toBe(false);
+          expect(r.problems).toEqual([assetProblem(ownerOnly, "corrupt")]);
+        } finally {
+          await restore(ownerOnly.sha256);
+        }
+        expect((await verifyStore(t.db(), b.store)).ok).toBe(true);
+      });
+
+      it("ignores the blob of a deleted asset", async () => {
+        await b.remove(deleted.sha256);
+        try {
+          expect(await verifyStore(t.db(), b.store)).toMatchObject({
+            ok: true,
+            assets: 2,
+            blobs: 3,
+          });
+        } finally {
+          await restore(deleted.sha256);
         }
       });
     });
