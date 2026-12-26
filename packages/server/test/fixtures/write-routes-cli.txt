@@ -12,6 +12,8 @@ POST /api/v1/pages/:page_id/versions -> awiki publish <file> (bound) / awiki pub
 PATCH /api/v1/pages/:page_id -> awiki share <page> · awiki mv <page> · awiki display <page> · awiki link <page>
 POST /api/v1/assets -> awiki asset put <file>
 DELETE /api/v1/assets/:asset_id -> awiki asset rm <ast_>
+POST /api/v1/blobs:check -> awiki publish <dir> --app
+PUT /api/v1/blobs/:sha256 -> awiki publish <dir> --app
 DELETE /api/v1/pages/:page_id -> awiki delete <page> --yes
 POST /api/v1/pages/:page_id/restore -> awiki restore <page>
 POST /api/v1/pages/:page_id/passes -> awiki open <page> (the reader asks for a pass to load the content origin)

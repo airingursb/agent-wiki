@@ -4,7 +4,12 @@
  */
 import {
   type Actor,
+  APP_MAX_BYTES,
+  type AppManifest,
+  type AppManifestInput,
   AwikiError,
+  appFileMime,
+  appManifestText,
   assetRefs,
   canCreateIn,
   editDenial,
@@ -16,8 +21,11 @@ import {
 import { hashPassword } from "./auth/password.js";
 import type { BlobStore } from "./blobs/index.js";
 import { sha256Hex } from "./blobs/index.js";
+import type { ServerConfig } from "./config.js";
 import type { PagesTable, SpacesTable, VersionsTable } from "./db/schema.js";
 import { denialError } from "./http/pages.js";
+import { lockSpace, overQuota, spaceBytes, spaceQuota } from "./http/space-quota.js";
+import { linkFiles, usableFiles } from "./store/app-files.js";
 import { linkAssets } from "./store/assets.js";
 import { recordBlob } from "./store/blobs.js";
 import type { Ctx } from "./store/context.js";
@@ -31,16 +39,19 @@ import {
   slugState,
   uniqueSlug,
 } from "./store/pages.js";
-import { spaceRole } from "./store/spaces.js";
+import { getSpace, spaceRole } from "./store/spaces.js";
 import { appendVersion, getVersion, type Provenance } from "./store/versions.js";
 
 /** 10 MiB (D18). */
 export const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
-export type Kind = "html" | "md" | "slides";
+export type Kind = "html" | "md" | "slides" | "app";
 
 export interface PublishInput {
+  /** The body; for an app, its manifest's text (`appBody`). */
   content: string;
+  /** Web app pages only (§14.4). */
+  app?: AppBody;
   kind?: Kind;
   title?: string;
   note?: string;
@@ -77,8 +88,97 @@ export async function storeBody(blobs: BlobStore, content: string): Promise<Stor
   return { bytes, sha256 };
 }
 
+export interface AppBody {
+  manifest: AppManifest;
+  /** The entry file's `<title>`. */
+  title: string | null;
+  /** Where the space quotas come from. */
+  config: ServerConfig;
+}
+
+function missingFiles(missing: string[]): AwikiError {
+  const n = missing.length;
+  return new AwikiError(
+    "invalid_argument",
+    `${n} of the app's files ${n === 1 ? "hasn't" : "haven't"} been uploaded.`,
+    {
+      hint: "Upload them with `PUT /blobs/<sha256>` first; `awiki publish <dir> --app` does this.",
+      details: { field: "manifest", reason: "missing_files", missing: missing.slice(0, 100) },
+    },
+  );
+}
+
+const hashesOf = (m: { files: Record<string, { sha256: string }> }) => [
+  ...new Set(Object.values(m.files).map((f) => f.sha256)),
+];
+
+/**
+ * Turns a client's manifest into the body to store: adds sizes and types, and
+ * refuses files the writer may not name (D45). `pageId`: the page being
+ * updated, or null for a new one. The publish checks again in its transaction.
+ */
+export async function appBody(
+  ctx: Ctx,
+  blobs: BlobStore,
+  config: ServerConfig,
+  o: { userId: string; pageId: string | null },
+  input: AppManifestInput,
+): Promise<{ content: string; app: AppBody }> {
+  const hashes = hashesOf(input);
+  const have = await usableFiles(ctx, o, hashes);
+  const missing = hashes.filter((h) => !have.has(h));
+  if (missing.length > 0) throw missingFiles(missing);
+  const files: AppManifest["files"] = {};
+  let total = 0;
+  for (const [path, { sha256 }] of Object.entries(input.files)) {
+    const size = have.get(sha256) as number;
+    total += size;
+    files[path] = { sha256, size, mime: appFileMime(path) };
+  }
+  if (total > APP_MAX_BYTES) {
+    throw new AwikiError(
+      "payload_too_large",
+      `The app is ${total} bytes; the limit is ${APP_MAX_BYTES}.`,
+      {
+        hint: "Leave out files the app doesn't load, or link to large ones hosted elsewhere.",
+        details: { limit: APP_MAX_BYTES, size: total },
+      },
+    );
+  }
+  const manifest: AppManifest = { entry: input.entry, spa: input.spa, files };
+  const entry = await blobs.get((files[input.entry] as { sha256: string }).sha256);
+  const title = entry ? renderPage("html", new TextDecoder().decode(entry)).title : null;
+  return { content: appManifestText(manifest), app: { manifest, title, config } };
+}
+
+/** Records a new app version's files; throws when they take the space over its quota. */
+async function linkApp(
+  ctx: Ctx,
+  w: Writer,
+  page: PagesTable,
+  versionId: string,
+  app: AppBody,
+): Promise<void> {
+  const hashes = hashesOf(app.manifest);
+  const o = { userId: w.actor.userId, pageId: page.id };
+  const have = await usableFiles(ctx, o, hashes);
+  const missing = hashes.filter((h) => !have.has(h));
+  if (missing.length > 0) throw missingFiles(missing);
+  const space = await getSpace(ctx, page.space_id);
+  if (!space) throw new AwikiError("internal", "The space is missing.");
+  await lockSpace(ctx, space.id);
+  const used = await spaceBytes(ctx, space.id);
+  await linkFiles(ctx, versionId, hashes);
+  const after = await spaceBytes(ctx, space.id);
+  const limit = spaceQuota(app.config, space);
+  // A space already over its quota can still publish a version that adds nothing.
+  if (after > limit && after > used)
+    throw overQuota({ space, limit, used, size: after - used, what: "this app adds" });
+}
+
 /** §7.5: an explicit kind is checked; otherwise `.md` sources are Markdown, slide decks are slides. */
 export function detectKind(input: PublishInput): Kind {
+  if (input.app) return "app";
   if (input.kind) {
     if (input.kind === "slides" && !isSlideDeck(input.content)) {
       throw new AwikiError("invalid_argument", "This body is not a slide deck.", {
@@ -152,7 +252,7 @@ export async function createPage(
   const kind = detectKind(input);
   const title =
     input.title ??
-    renderPage(kind, input.content).title ??
+    (input.app ? input.app.title : renderPage(kind, input.content).title) ??
     baseName(input.provenance.source) ??
     "Untitled";
 
@@ -210,6 +310,7 @@ export async function createPage(
     forced: false,
     provenance: provenanceFor(w, input, false),
   });
+  if (input.app) await linkApp(ctx, w, page, version.id, input.app);
   const missingAssets = await linkAssets(ctx, w.actor, page, version.id, assetRefs(input.content));
   if (input.links) await setPageLinks(ctx, page.id, input.links, w.actor.userId);
   const live = (await getPage(ctx, page.id)) as PagesTable;
@@ -227,7 +328,7 @@ export async function createPage(
 }
 
 /** Adds the message and `next` commands of §7.4 to the store's `stale_base` conflict. */
-function staleBaseWithNext(err: unknown, pageId: string): unknown {
+function staleBaseWithNext(err: unknown, pageId: string, app: boolean): unknown {
   if (!(err instanceof AwikiError) || err.code !== "conflict") return err;
   const d = (err.details ?? {}) as {
     reason?: string;
@@ -243,9 +344,11 @@ function staleBaseWithNext(err: unknown, pageId: string): unknown {
       ? `${pageId} changed since ${from !== undefined ? `v${from}` : "your base"}: the live version is v${to}.`
       : err.message,
     {
-      hint: `Pull the live version, merge your changes, then publish again${to !== undefined ? ` with --base v${to}` : ""}; or pass --force to overwrite.`,
+      hint: app
+        ? `Someone published another build. Check that yours includes their changes, then publish again${to !== undefined ? ` with --base v${to}` : ""}; or pass --force to overwrite.`
+        : `Pull the live version, merge your changes, then publish again${to !== undefined ? ` with --base v${to}` : ""}; or pass --force to overwrite.`,
       next: [
-        `awiki pull ${pageId}`,
+        app ? `awiki versions ${pageId}` : `awiki pull ${pageId}`,
         ...(from !== undefined && to !== undefined
           ? [`awiki diff ${pageId} --from ${from} --to ${to}`]
           : []),
@@ -302,9 +405,7 @@ export async function publishVersion(
   const page = loaded.page;
   const live = page.live_version_id ? await getVersion(ctx, page.live_version_id) : undefined;
   const kind =
-    input.kind ??
-    (live?.kind === "app" ? "html" : (live?.kind as Kind | undefined)) ??
-    detectKind(input);
+    input.kind ?? (input.app || live?.kind === "app" ? undefined : live?.kind) ?? detectKind(input);
   if (input.kind) detectKind(input); // validates an explicit slides kind
   const title = input.title ?? live?.title ?? page.title;
 
@@ -337,7 +438,7 @@ export async function publishVersion(
       provenance: provenanceFor(w, input, input.force),
     });
   } catch (err) {
-    throw staleBaseWithNext(err, page.id);
+    throw staleBaseWithNext(err, page.id, input.app !== undefined);
   }
   if (input.visibility !== undefined && input.visibility !== page.visibility) {
     const clear = input.visibility !== "password" ? { password_hash: null } : {};
@@ -347,6 +448,7 @@ export async function publishVersion(
       .where("id", "=", page.id)
       .execute();
   }
+  if (input.app) await linkApp(ctx, w, page, version.id, input.app);
   const missingAssets = await linkAssets(ctx, w.actor, page, version.id, assetRefs(input.content));
   const updated = (await getPage(ctx, page.id)) as PagesTable;
   await appendEvent(ctx, {

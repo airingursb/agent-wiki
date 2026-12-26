@@ -414,7 +414,7 @@ All configurable (`limits.*`, §18.2).
 
 - Context: §14.4 publishes a build as a manifest of hashes, so that only changed files are uploaded. If the server accepted any hash it has, someone who knows or guesses the hash of a file they can't read could publish it on their own page, and `blobs:check` would tell anyone whether a file exists on the server.
 - **Decisions**:
-  - **A hash gives access only to what the caller could already use**: files they uploaded themselves and no version uses yet (`blob_uploads`), and files of earlier versions of the page they are publishing. `POST /blobs:check` answers by the same rule, so the second publish of a build uploads only what changed. The price is one more upload when the same file goes to another page.
+  - **A hash gives access only to what the caller could already use**: files they uploaded themselves in the last 7 days (`blob_uploads`), and files of earlier versions of the page they are publishing. `POST /blobs:check` answers by the same rule, so the second publish of a build uploads only what changed. The price is one more upload when an older file goes to another page.
   - **`version_files`** lists each version's blobs, for quotas, `awiki server verify` and that check. The manifest stays the version's body, written in one canonical form, so hashes, diffs and the unchanged check (§7.7) work as for any page.
   - **`manifest` is its own field** next to `content`, not JSON inside a string.
   - **Types come from file names**, not from the client or the bytes: a script has to be served as a script. Nothing is gained by lying about one, since pages may run scripts anyway and only inside the sandbox.

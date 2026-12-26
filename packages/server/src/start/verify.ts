@@ -1,7 +1,7 @@
 /**
  * `awiki server verify` (§18.3): the restore check. Every blob a version body
  * (`versions.body_sha256`), a rendition (`renditions.markdown_sha256`,
- * `data_sha256`) or an asset (`assets.sha256`) names must be in the store (I3, §6.6), and a random sample of
+ * `data_sha256`), a file of an app (`version_files.sha256`) or an asset (`assets.sha256`) names must be in the store (I3, §6.6), and a random sample of
  * those blobs is read back and re-hashed. Works on SQLite and Postgres, disk
  * and S3; it only reads, through the same `Db` and `BlobStore` the server
  * uses. A SQLite file is first run through `PRAGMA quick_check`. Avatars are
@@ -47,15 +47,17 @@ export interface AssetUse {
 }
 
 /** What can refer to a blob. */
-export type BlobKind = "body" | "rendition" | "asset";
+export type BlobKind = "body" | "app_file" | "rendition" | "asset";
 
 export interface BlobProblem {
   sha256: string;
   problem: "missing" | "corrupt";
-  /** What refers to this blob, in this order: from the three lists below. */
+  /** What refers to this blob, in this order: from the four lists below. */
   kinds: BlobKind[];
   /** The versions whose body is this blob. */
   versions: VersionUse[];
+  /** The app versions that have this file (D45). */
+  app_versions: VersionUse[];
   /** The renditions whose Markdown or data is this blob. */
   renditions: RenditionUse[];
   assets: AssetUse[];
@@ -69,7 +71,7 @@ export interface VerifyReport {
   renditions: number;
   /** Asset rows checked. */
   assets: number;
-  /** Distinct blobs they name (all three together). */
+  /** Distinct blobs they name, files of apps included. */
   blobs: number;
   /** Blobs read back and re-hashed. */
   rehashed: number;
@@ -147,6 +149,7 @@ export async function verifyStore(
   const referenced = q
     .selectFrom("versions")
     .select("body_sha256 as sha256")
+    .union(q.selectFrom("version_files").select("sha256"))
     .union(q.selectFrom("renditions").select("markdown_sha256 as sha256"))
     .union(q.selectFrom("renditions").select("data_sha256 as sha256"))
     .union(q.selectFrom("assets").select("sha256").where("deleted_at", "is", null));
@@ -197,6 +200,7 @@ export async function verifyStore(
   // query: none of the blob columns has an index, so one query per blob would
   // scan the tables once per problem.
   const bodyUses = new Map<string, VersionUse[]>();
+  const fileUses = new Map<string, VersionUse[]>();
   const renditionUses = new Map<string, RenditionUse[]>();
   const assetUses = new Map<string, AssetUse[]>();
   const add = <T>(map: Map<string, T[]>, sha: string, use: T) => {
@@ -215,6 +219,15 @@ export async function verifyStore(
       .orderBy("number")
       .execute();
     for (const { body_sha256, ...use } of versions) add(bodyUses, body_sha256, use);
+    const files = await q
+      .selectFrom("version_files as f")
+      .innerJoin("versions as v", "v.id", "f.version_id")
+      .select(["f.sha256", "v.id", "v.page_id", "v.number"])
+      .where("f.sha256", "in", shas)
+      .orderBy("v.page_id")
+      .orderBy("v.number")
+      .execute();
+    for (const { sha256, ...use } of files) add(fileUses, sha256, use);
     const renditions = await q
       .selectFrom("renditions as r")
       .innerJoin("versions as v", "v.id", "r.version_id")
@@ -244,10 +257,12 @@ export async function verifyStore(
     const renditions = renditionUses.get(b.sha256) ?? [];
     const kinds: BlobKind[] = [];
     if (versions.length) kinds.push("body");
+    const app_versions = fileUses.get(b.sha256) ?? [];
+    if (app_versions.length) kinds.push("app_file");
     if (renditions.length) kinds.push("rendition");
     const assets = assetUses.get(b.sha256) ?? [];
     if (assets.length) kinds.push("asset");
-    return { ...b, kinds, versions, renditions, assets };
+    return { ...b, kinds, versions, app_versions, renditions, assets };
   });
   problems.sort((a, b) => a.sha256.localeCompare(b.sha256));
   return {

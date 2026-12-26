@@ -7,6 +7,7 @@ import { DiskBlobStore } from "../../src/blobs/disk.js";
 import type { BlobStore } from "../../src/blobs/store.js";
 import type { RenditionsTable, VersionsTable } from "../../src/db/schema.js";
 import { verifyStore } from "../../src/start/verify.js";
+import { linkFiles } from "../../src/store/app-files.js";
 import { insertAsset, softDeleteAsset } from "../../src/store/assets.js";
 import { recordBlob } from "../../src/store/blobs.js";
 import { transaction } from "../../src/store/tx.js";
@@ -109,6 +110,7 @@ for (const engine of ENGINES) {
             versions: seeded.versions
               .filter((v) => v.body_sha256 === sha)
               .map((v) => ({ id: v.id, page_id: v.page_id, number: v.number })),
+            app_versions: [],
             renditions: [],
           },
         ]);
@@ -198,6 +200,7 @@ for (const engine of ENGINES) {
               kinds: ["rendition"],
               assets: [],
               versions: [],
+              app_versions: [],
               renditions: [use(row, "markdown")],
             },
           ]);
@@ -222,6 +225,7 @@ for (const engine of ENGINES) {
               kinds: ["rendition"],
               assets: [],
               versions: [],
+              app_versions: [],
               renditions: rows
                 .map((row) => use(row, "data"))
                 .sort((x, y) => x.page_id.localeCompare(y.page_id)),
@@ -291,6 +295,7 @@ for (const engine of ENGINES) {
             kinds: ["body", "rendition"],
             assets: [],
             versions: [{ id: first.id, page_id: first.page_id, number: 1 }],
+            app_versions: [],
             renditions: [
               {
                 version_id: second.id,
@@ -340,8 +345,8 @@ for (const engine of ENGINES) {
         const r = await verifyStore(db, store, { sample: 0 });
         expect(r.problems).toHaveLength(5);
         // Three counts + one page of hashes + the empty page + one uses batch
-        // (a versions, a renditions and an assets query).
-        expect(seen).toHaveLength(8);
+        // (versions, app files, renditions and assets).
+        expect(seen).toHaveLength(9);
         const byVersion = (sha: string) =>
           versions
             .filter((v) => v.body_sha256 === sha)
@@ -354,6 +359,7 @@ for (const engine of ENGINES) {
             kinds: ["body"],
             assets: [],
             versions: byVersion(sha),
+            app_versions: [],
             renditions: [],
           })),
         );
@@ -362,8 +368,8 @@ for (const engine of ENGINES) {
         seen.length = 0;
         const paged = await verifyStore(db, store, { sample: 0, pageSize: 2 });
         expect(paged.problems).toEqual(r.problems);
-        // Three counts + 3 full/partial pages + the empty page + 3 uses batches of three queries.
-        expect(seen).toHaveLength(16);
+        // Three counts + 3 full/partial pages + the empty page + 3 uses batches of four queries.
+        expect(seen).toHaveLength(19);
       } finally {
         await rm(root, { recursive: true, force: true });
       }
@@ -407,12 +413,25 @@ for (const engine of ENGINES) {
             problem: "missing",
             kinds: ["asset"],
             versions: [],
+            app_versions: [],
             renditions: [],
             assets: [{ id: asset.id, page_id: page.id }],
           },
         ]);
         await transaction(t.db(), (ctx) => softDeleteAsset(ctx, asset.id));
         expect(await verifyStore(t.db(), store)).toMatchObject({ ok: true, assets: 0, blobs: 1 });
+
+        // The same bytes as a file of an app (D45).
+        const v = versions[0] as VersionsTable;
+        await transaction(t.db(), (ctx) => linkFiles(ctx, v.id, [ref.sha256]));
+        expect((await verifyStore(t.db(), store, { sample: 0 })).problems).toMatchObject([
+          {
+            sha256: ref.sha256,
+            kinds: ["app_file"],
+            app_versions: [{ id: v.id, page_id: v.page_id, number: v.number }],
+            assets: [],
+          },
+        ]);
       } finally {
         await rm(root, { recursive: true, force: true });
       }

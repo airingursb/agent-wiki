@@ -5,8 +5,8 @@
 -- each once, so that quotas, `awiki server verify` and "which of these does
 -- the page already have?" don't have to read manifests.
 --
--- `blob_uploads` holds files sent ahead of a publish, until a version uses
--- them. A hash alone never gives anyone a file: only its uploader, and editors
+-- `blob_uploads` records who uploaded which file, for 7 days: files are sent
+-- ahead of the publish that names them. A hash alone never gives anyone a file: only its uploader, and editors
 -- of a page that already has it, may name it in a manifest.
 
 CREATE TABLE version_files (

@@ -9,9 +9,10 @@ import type { AppDeps, AppEnv } from "../http/env.js";
 import { denialError, loadPage } from "../http/pages.js";
 import { userRef } from "../http/serialize.js";
 import { isRaster, sniffMime } from "../http/sniff.js";
+import { lockSpace, overQuota, spaceBytes, spaceQuota } from "../http/space-quota.js";
+import { readUpload } from "../http/upload.js";
 import {
   type AssetCursor,
-  assetBytes,
   canReadAsset,
   canReadPage,
   findSameAsset,
@@ -31,11 +32,7 @@ import { getUser } from "../store/users.js";
 
 /** 50 MiB (D18). */
 export const MAX_ASSET_BYTES = 50 * 1024 * 1024;
-/** Per space (D18). */
-export const ASSET_QUOTA = { personal: 1024 ** 3, team: 5 * 1024 ** 3 } as const;
 const MAX_USED_VERSIONS = 20;
-
-const mib = (bytes: number) => `${Math.round((bytes / 1024 ** 2) * 10) / 10} MiB`;
 
 function assetNotFound(id: string): AwikiError {
   return new AwikiError("not_found", `No asset ${id} that you can read.`, {
@@ -64,25 +61,6 @@ async function assetJson(ctx: Ctx, a: AssetsTable) {
       : { id: a.owner_id, handle: "unknown", display_name: "Unknown user" },
     created_at: a.created_at,
   };
-}
-
-/** The upload, refused unread when its declared size is over the limit. */
-async function readUpload(c: Context): Promise<Uint8Array> {
-  const tooLarge = (size: number) =>
-    new AwikiError(
-      "payload_too_large",
-      `The file is ${mib(size)}; the limit is ${mib(MAX_ASSET_BYTES)}.`,
-      {
-        hint: "Compress it, or link to a copy hosted elsewhere.",
-        details: { limit: MAX_ASSET_BYTES, size },
-      },
-    );
-  const length = Number(c.req.header("Content-Length") ?? "0");
-  if (length > MAX_ASSET_BYTES) throw tooLarge(length);
-  const bytes = new Uint8Array(await c.req.arrayBuffer());
-  if (bytes.length > MAX_ASSET_BYTES) throw tooLarge(bytes.length);
-  if (bytes.length === 0) throw invalid("body", "The file is empty.");
-  return bytes;
 }
 
 function filenameOf(raw: string | undefined): string | null {
@@ -116,7 +94,8 @@ export function assetRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     if (alt && alt.length > 500) throw invalid("alt", "`alt` must be at most 500 characters.");
     // Before reading 50 MiB for nothing.
     const page = pageId === undefined ? null : (await loadPage(read(), actor, pageId, "edit")).page;
-    const bytes = await readUpload(c);
+    const bytes = await readUpload(c, MAX_ASSET_BYTES);
+    if (bytes.length === 0) throw invalid("body", "The file is empty.");
     const sha256 = sha256Hex(bytes);
     await deps.blobs.put(bytes);
     const out = await transaction(
@@ -128,35 +107,18 @@ export function assetRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
           ? await getSpace(tx, page.space_id)
           : await getPersonalSpace(tx, auth.user.id);
         if (!space) throw new AwikiError("internal", "The space is missing.");
-        // One upload to a space at a time, so two can't both take the last of its
-        // quota or both add the same file (SQLite transactions already queue).
-        if (tx.dialect === "pg") {
-          await tx.q
-            .selectFrom("spaces")
-            .select("id")
-            .where("id", "=", space.id)
-            .forUpdate()
-            .execute();
-        }
+        // Also keeps two uploads from both adding the same file.
+        await lockSpace(tx, space.id);
         const same = await findSameAsset(tx, {
           sha256,
           pageId: page?.id ?? null,
           ownerId: auth.user.id,
         });
         if (same) return { asset: await assetJson(tx, same), created: false };
-        const limit = deps.config.assetQuota?.[space.kind] ?? ASSET_QUOTA[space.kind];
-        const used = await assetBytes(tx, space.id);
-        if (used + bytes.length > limit) {
-          throw new AwikiError(
-            "payload_too_large",
-            `${space.name} has ${mib(Math.max(0, limit - used))} left for files; this one is ${mib(bytes.length)}.`,
-            {
-              hint: "Delete files that aren't used any more.",
-              next: ["awiki asset ls", "awiki asset rm <ast_…>"],
-              details: { reason: "quota", limit, used, size: bytes.length },
-            },
-          );
-        }
+        const limit = spaceQuota(deps.config, space);
+        const used = await spaceBytes(tx, space.id);
+        if (used + bytes.length > limit)
+          throw overQuota({ space, limit, used, size: bytes.length, what: "this one is" });
         await recordBlob(tx, sha256, bytes.length);
         const row = await insertAsset(tx, {
           sha256,

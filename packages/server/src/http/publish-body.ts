@@ -1,5 +1,12 @@
 /** Validation of `CreatePageRequest` / `PublishVersionRequest` (api/openapi.yaml). */
-import { AwikiError, isId, NAME_PATTERN, parsePageLinks } from "@awiki/core";
+import {
+  type AppManifestInput,
+  AwikiError,
+  isId,
+  NAME_PATTERN,
+  parseAppManifest,
+  parsePageLinks,
+} from "@awiki/core";
 import type { CreateInput, Kind, PublishInput, UpdateInput, Writer } from "../publish.js";
 import type { Auth } from "./env.js";
 
@@ -73,11 +80,8 @@ export function parseProvenance(v: unknown): Record<string, unknown> {
 
 function parseKind(v: unknown): Kind | undefined {
   if (v === undefined || v === null) return undefined;
-  if (v === "app") {
-    throw bad("kind", "Web app pages are published from a directory (v0.4).", "unsupported");
-  }
-  if (v !== "html" && v !== "md" && v !== "slides")
-    throw bad("kind", "`kind` must be html, md or slides.");
+  if (v !== "html" && v !== "md" && v !== "slides" && v !== "app")
+    throw bad("kind", "`kind` must be html, md, slides or app.");
   return v;
 }
 
@@ -104,11 +108,28 @@ export function parsePassword(v: unknown): string | undefined {
   return str(v, "password", 1024, 8);
 }
 
-function publishFields(b: Record<string, unknown>): PublishInput {
-  if (typeof b.content !== "string")
-    throw bad("content", "`content` (the page body) is required.", "missing");
-  const out: PublishInput = { content: b.content, provenance: parseProvenance(b.provenance) };
+/** A manifest is turned into `content` and `app` by `appBody`, which needs the database. */
+export type WithManifest<T> = T & { manifest?: AppManifestInput };
+
+function publishFields(b: Record<string, unknown>): WithManifest<PublishInput> {
   const kind = parseKind(b.kind);
+  const manifest =
+    b.manifest === undefined || b.manifest === null ? undefined : parseAppManifest(b.manifest);
+  if (manifest) {
+    if (b.content !== undefined && b.content !== null)
+      throw bad("content", "Send `content` or `manifest`, not both.", "conflict");
+    if (kind !== undefined && kind !== "app")
+      throw bad("kind", "A `manifest` makes a page of kind app.");
+  } else if (kind === "app") {
+    throw bad("manifest", "A web app page needs a `manifest` of its files.", "missing");
+  } else if (typeof b.content !== "string") {
+    throw bad("content", "`content` (the page body) is required.", "missing");
+  }
+  const out: WithManifest<PublishInput> = {
+    content: manifest ? "" : (b.content as string),
+    provenance: parseProvenance(b.provenance),
+  };
+  if (manifest) out.manifest = manifest;
   const title = str(b.title, "title", 500, 1);
   const note = str(b.note, "note", 200);
   if (kind !== undefined) out.kind = kind;
@@ -119,8 +140,8 @@ function publishFields(b: Record<string, unknown>): PublishInput {
 
 export function parseCreate(
   b: Record<string, unknown>,
-): Omit<CreateInput, "space"> & { spaceName?: string; folderId?: string } {
-  const out: Omit<CreateInput, "space"> & { spaceName?: string; folderId?: string } =
+): WithManifest<Omit<CreateInput, "space"> & { spaceName?: string; folderId?: string }> {
+  const out: WithManifest<Omit<CreateInput, "space"> & { spaceName?: string; folderId?: string }> =
     publishFields(b);
   const space = parseSlug(b.space, "space");
   const slug = parseSlug(b.slug);
@@ -140,11 +161,11 @@ export function parseCreate(
   return out;
 }
 
-export function parseUpdate(b: Record<string, unknown>): UpdateInput {
+export function parseUpdate(b: Record<string, unknown>): WithManifest<UpdateInput> {
   const fields = publishFields(b);
   if (b.force !== undefined && typeof b.force !== "boolean")
     throw bad("force", "`force` must be a boolean.");
-  const out: UpdateInput = { ...fields, force: b.force === true };
+  const out: WithManifest<UpdateInput> = { ...fields, force: b.force === true };
   if (b.base_version !== undefined && b.base_version !== null) {
     if (typeof b.base_version !== "string" || !isId("version", b.base_version)) {
       throw bad("base_version", "`base_version` must be a version id (v_…).", "pattern");

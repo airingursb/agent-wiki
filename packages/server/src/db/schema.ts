@@ -231,7 +231,7 @@ export interface VersionFilesTable {
   sha256: string;
 }
 
-/** Files sent ahead of a publish; dropped once a version uses them (0017, D45). */
+/** Who uploaded which file in the last 7 days, ahead of a publish (0017, D45). */
 export interface BlobUploadsTable {
   user_id: string;
   sha256: string;

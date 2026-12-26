@@ -339,7 +339,7 @@ CREATE TABLE version_files (                     -- (0017, D45) the blobs an app
   PRIMARY KEY (version_id, sha256)
 );
 
-CREATE TABLE blob_uploads (                      -- files sent ahead of a publish; kept 7 days
+CREATE TABLE blob_uploads (                      -- files are sent ahead of the publish; kept 7 days
   user_id     TEXT NOT NULL REFERENCES users(id),
   sha256      TEXT NOT NULL REFERENCES blobs(sha256),
   created_at  INTEGER NOT NULL,

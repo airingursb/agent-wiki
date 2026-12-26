@@ -75,7 +75,9 @@ export function mintPass(
     u: actor.kind === "user" ? actor.userId : null,
     exp: expiresAt,
   });
-  return { url: new URL(`/c/${pass}/index.html`, deps.config.contentUrl).toString(), expiresAt };
+  // An app's `/c/<pass>/` goes to its entry file.
+  const file = version.kind === "app" ? "" : "index.html";
+  return { url: new URL(`/c/${pass}/${file}`, deps.config.contentUrl).toString(), expiresAt };
 }
 
 /**

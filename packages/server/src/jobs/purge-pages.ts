@@ -170,6 +170,7 @@ async function purgePages(tx: Ctx, ids: string[]): Promise<PurgeCounts> {
   await q.deleteFrom("renditions").where("version_id", "in", versionIds).execute();
   // Assets: gone with the page, except ones other pages' versions still show.
   // Those stay with their owner; readers of those pages keep seeing them.
+  await q.deleteFrom("version_files").where("version_id", "in", versionIds).execute();
   await q.deleteFrom("version_assets").where("version_id", "in", versionIds).execute();
   const shown = q.selectFrom("version_assets").select("asset_id");
   await q.deleteFrom("assets").where("page_id", "in", ids).where("id", "not in", shown).execute();

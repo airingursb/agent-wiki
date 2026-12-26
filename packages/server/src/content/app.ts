@@ -13,10 +13,17 @@
  */
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { isId, relativeAssetUrls } from "@awiki/core";
+import {
+  type AppManifest,
+  isId,
+  readAppManifest,
+  relativeAppUrls,
+  relativeAssetUrls,
+} from "@awiki/core";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { appOrigin, passKey } from "../config.js";
+import type { VersionsTable } from "../db/schema.js";
 import { diagrams } from "../diagrams/index.js";
 import type { AppDeps } from "../http/env.js";
 import { escapeHtml } from "../http/html.js";
@@ -61,8 +68,8 @@ function securityHeaders(c: Context, deps: AppDeps): void {
 }
 
 /** The bridge tag at the start of `<head>` (§8.4), adding a head if there is none. */
-export function injectBridge(html: string, parentOrigin: string): string {
-  const tag = `<script src="/bridge.js" data-parent-origin="${escapeHtml(parentOrigin)}"></script>`;
+export function injectBridge(html: string, parentOrigin: string, before = ""): string {
+  const tag = `${before}<script src="/bridge.js" data-parent-origin="${escapeHtml(parentOrigin)}"></script>`;
   const head = /<head(?:\s[^>]*)?>/i.exec(html);
   if (head)
     return (
@@ -101,6 +108,14 @@ function sendRange(c: Context, bytes: Uint8Array): Response {
   return c.body(body.subarray(start, end + 1), 206);
 }
 
+const withCharset = (mime: string) =>
+  /^text\/|^application\/(?:json|manifest\+json|xml)$|^image\/svg/.test(mime)
+    ? `${mime}; charset=utf-8`
+    : mime;
+
+/** A person or a frame going to an address, not a script or an image asking for a file. */
+const wantsPage = (c: Context) => (c.req.header("Accept") ?? "").includes("text/html");
+
 export function createContentApp(deps: AppDeps): Hono {
   const app = new Hono();
   let bridge: Promise<Buffer | null> | undefined;
@@ -130,13 +145,10 @@ export function createContentApp(deps: AppDeps): Hono {
     const ctx = readCtx(deps.db, deps.clock);
     const version = await passed(ctx, c.req.param("pass"));
     if (!version) return c.text("Not found", 404);
+    if (version.kind === "app") return appFile(c, version);
     const bytes = await deps.blobs.get(version.body_sha256);
     if (!bytes) return c.text("Not found", 404);
     const text = new TextDecoder("utf-8").decode(bytes);
-    if (version.kind === "app") {
-      // Web app bundles are v0.4 (§14.4): the manifest is not a page.
-      return c.text("Not found", 404);
-    }
     const html =
       version.kind === "md"
         ? markdownDocument(text, version.title)
@@ -151,6 +163,7 @@ export function createContentApp(deps: AppDeps): Hono {
   app.get("/c/:pass/assets/:asset_id", async (c) => {
     const ctx = readCtx(deps.db, deps.clock);
     const version = await passed(ctx, c.req.param("pass"));
+    if (version?.kind === "app") return appFile(c, version);
     const id = c.req.param("asset_id");
     const asset =
       version && isId("asset", id) ? await getVersionAsset(ctx, version.id, id) : undefined;
@@ -164,6 +177,74 @@ export function createContentApp(deps: AppDeps): Hono {
     // pass in the address is what gives access.
     c.header("Access-Control-Allow-Origin", "*");
     return sendRange(c, bytes);
+  });
+
+  /** Manifests read lately: an app asks for many files, and a manifest never changes. */
+  const manifests = new Map<string, AppManifest>();
+  async function manifestOf(sha256: string): Promise<AppManifest | null> {
+    let m = manifests.get(sha256);
+    if (!m) {
+      const stored = await deps.blobs.get(sha256);
+      if (!stored) return null;
+      m = readAppManifest(new TextDecoder().decode(stored));
+    }
+    manifests.delete(sha256);
+    manifests.set(sha256, m);
+    if (manifests.size > 20) manifests.delete(manifests.keys().next().value as string);
+    return m;
+  }
+
+  /** One file of a web app page (§14.4), or its entry for `/c/<pass>/`. */
+  async function appFile(c: Context, version: VersionsTable): Promise<Response> {
+    const manifest = await manifestOf(version.body_sha256);
+    if (!manifest) return c.text("Not found", 404);
+    // `/c/<pass>/<path>`; the pass has no slash in it.
+    const [, , , ...names] = c.req.path.split("/");
+    let path: string;
+    try {
+      path = names.map(decodeURIComponent).join("/");
+    } catch {
+      return c.text("Not found", 404);
+    }
+    c.header("Cache-Control", "private, max-age=600, immutable");
+    // Module scripts and fonts load with CORS, and a sandboxed page's origin is `null`.
+    c.header("Access-Control-Allow-Origin", "*");
+    const entryUrl = `/c/${c.req.param("pass")}/${manifest.entry.split("/").map(encodeURIComponent).join("/")}`;
+    if (path === "") return c.redirect(entryUrl);
+    let file = manifest.files[path];
+    let base: string | null = null;
+    if (!file && manifest.spa && wantsPage(c)) {
+      path = manifest.entry;
+      file = manifest.files[path];
+      // The browser is at another address than the entry's: its relative links start here.
+      base = entryUrl;
+    }
+    const bytes = file && (await deps.blobs.get(file.sha256));
+    if (!file || !bytes) return c.text("Not found", 404);
+    if (file.mime !== "text/html" && file.mime !== "text/css") {
+      c.header("Content-Type", withCharset(file.mime));
+      return sendRange(c, bytes);
+    }
+    c.header("Content-Type", withCharset(file.mime));
+    return c.body(appText(new TextDecoder().decode(bytes), path, file.mime, manifest, base));
+  }
+
+  function appText(
+    text: string,
+    path: string,
+    mime: string,
+    manifest: AppManifest,
+    base: string | null,
+  ): string {
+    if (mime === "text/css") return relativeAppUrls(text, "css", path, manifest.files);
+    const html = relativeAppUrls(text, "html", path, manifest.files);
+    const head = base && !/<base\b/i.test(html) ? `<base href="${escapeHtml(base)}">` : "";
+    return injectBridge(html, appOrigin(deps.config), head);
+  }
+
+  app.get("/c/:pass/*", async (c) => {
+    const version = await passed(readCtx(deps.db, deps.clock), c.req.param("pass"));
+    return version?.kind === "app" ? appFile(c, version) : c.text("Not found", 404);
   });
 
   app.notFound((c) => c.text("Not found", 404));

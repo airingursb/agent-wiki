@@ -32,7 +32,7 @@ Detected by `isSlideDeck` (≥ 2 top-level `section.slide`). The reader adds a p
 `awiki publish dist --app [--entry index.html] [--spa]` publishes a built directory.
 
 1. The CLI hashes every file. Hidden files (names starting with `.`) are left out; a link that leaves the directory is an error.
-2. `POST /blobs:check` says which of them still have to be sent; the CLI uploads only those (`PUT /blobs/:sha256`). The caller's own unused uploads and files of the page's earlier versions count as there (D45).
+2. `POST /blobs:check` says which of them still have to be sent; the CLI uploads only those (`PUT /blobs/:sha256`). The caller's own uploads of the last 7 days and files of the page's earlier versions count as there (D45).
 3. The CLI publishes the **manifest** `{ entry, spa, files: { "index.html": { sha256 }, "assets/app-3f2a.js": … } }`. The server adds each file's size and type and stores it as the version's body, kind `app`. The rest is the same path as §7.3.
 
 Limits (D18): 5,000 files, 50 MiB per file, 200 MiB per app. The files count against the space's quota, each once however many versions have it.

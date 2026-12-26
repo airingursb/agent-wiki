@@ -2246,8 +2246,8 @@ paths:
         The first step of publishing a web app page (§14.4). Send the sha256 of every file;
         the answer lists the ones to upload with `PUT /blobs/{sha256}` before publishing.
 
-        Only files the caller may already name count as present: their own uploads that no
-        version uses yet, and, with `page` (`canEdit`), files of any version of that page.
+        Only files the caller may already name count as present: their own uploads of
+        the last 7 days, and, with `page` (`canEdit`), files of any version of that page.
         So the answer says nothing about files that belong to someone else (D45).
         CLI `awiki publish <dir> --app`.
       security: [{ bearer: [] }, { session: [] }]
@@ -4630,7 +4630,11 @@ components:
         At most 5,000 files and 200 MiB together (`413`; D18).
       required: [entry, files]
       properties:
-        entry: { type: string, description: "The file shown when the page opens, an HTML file in `files`." }
+        entry:
+          {
+            type: string,
+            description: "The file shown when the page opens, an HTML file in `files`.",
+          }
         spa:
           type: boolean
           default: false
