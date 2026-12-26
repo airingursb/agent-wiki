@@ -3,13 +3,13 @@
   width: 72px;
   white-space: nowrap;
 }
-.pages .row-actions .row-menu-btn {
+.row-actions .row-menu-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   vertical-align: middle;
 }
-.pages .row-actions .row-menu-btn:disabled {
+.row-actions .row-menu-btn:disabled {
   opacity: 0.5;
   cursor: default;
 }

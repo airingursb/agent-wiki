@@ -59,6 +59,19 @@ describe("scrolling to a thread", () => {
     expect(s).toEqual({ y: 2000 - window.innerHeight / 3, calls: 1 });
   });
 
+  it("looks again when the page finished loading before it was asked", () => {
+    const state = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+    const { s, c } = page(0);
+    const el = document.querySelector("p") as HTMLElement;
+    const anchor = { type: "element", css: "#target", tag: "p", text: "p99 is 82 ms" };
+    el.remove();
+    c.handle({ type: "highlight", items: [{ id: T1, anchor, resolved: false }] });
+    document.body.append(el);
+    state.mockReturnValue("complete");
+    c.handle({ type: "focus", id: T1 });
+    expect(s).toEqual({ y: 2000 - window.innerHeight / 3, calls: 1 });
+  });
+
   it("leaves the page alone once the reader moves it", () => {
     const { s, c } = page(1);
     c.handle({ type: "focus", id: T1 });

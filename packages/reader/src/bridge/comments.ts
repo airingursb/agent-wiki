@@ -23,6 +23,10 @@ const STYLE = `::highlight(awiki-comment){background-color:rgba(255,200,0,.32)}
 interface Found {
   id: string;
   resolved: boolean;
+  /** The slide it is on (§14.3). */
+  slide?: number;
+  /** On a slide as a whole: outlined only while it is the active thread. */
+  whole?: boolean;
   range?: Range;
   start?: number;
   end?: number;
@@ -56,7 +60,15 @@ function locateImage(doc: Document, a: ImageAnchor): Element | null {
   return null;
 }
 
-export function startComments(win: Window, post: (msg: Record<string, unknown>) => void) {
+export function startComments(
+  win: Window,
+  post: (msg: Record<string, unknown>) => void,
+  o: {
+    /** Nothing is highlighted while the page is presented or a part is being picked. */
+    quiet?: () => boolean;
+    slides?: () => Element[];
+  } = {},
+) {
   const doc = win.document;
   const css = (win as unknown as { CSS?: { highlights?: HighlightsLike } }).CSS;
   const Highlight = (win as unknown as { Highlight?: HighlightCtor }).Highlight;
@@ -80,9 +92,9 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
       el.removeAttribute(MARK);
       el.removeAttribute(ACTIVE);
     }
-    const open = found.filter((f) => !f.resolved || f.id === active);
+    const open = o.quiet?.() ? [] : found.filter((f) => !f.resolved || f.id === active);
     for (const f of open) {
-      if (!f.el) continue;
+      if (!f.el || (f.whole && f.id !== active)) continue;
       f.el.setAttribute(MARK, f.id);
       if (f.id === active) f.el.setAttribute(ACTIVE, "");
     }
@@ -101,6 +113,7 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
     const budget = searchBudget();
     found = [];
     const missing: string[] = [];
+    const slides = o.slides?.() ?? [];
     for (const item of items) {
       const a = item.anchor.type === "slide" ? item.anchor.anchor : item.anchor;
       const f: Found = { id: item.id, resolved: item.resolved };
@@ -113,6 +126,13 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
       } else if (a?.type === "image") {
         f.el = locateImage(doc, a) ?? undefined;
       }
+      if (item.anchor.type === "slide" && !a) {
+        f.el = slides[item.anchor.index];
+        f.whole = true;
+      }
+      const at = f.range?.startContainer ?? f.el;
+      const slide = at ? slides.findIndex((s) => s.contains(at)) : -1;
+      if (slide >= 0) f.slide = slide;
       if (f.range || f.el) found.push(f);
       else missing.push(item.id);
     }
@@ -122,7 +142,15 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
       const r = (f.range ?? f.el)?.getBoundingClientRect();
       return Math.max(0, Math.round((r?.top ?? 0) + win.scrollY));
     };
-    post({ type: "anchors", found: found.map((f) => ({ id: f.id, top: top(f) })), missing });
+    post({
+      type: "anchors",
+      found: found.map((f) => ({
+        id: f.id,
+        top: top(f),
+        ...(f.slide === undefined ? {} : { slide: f.slide }),
+      })),
+      missing,
+    });
   };
 
   // ── the reader's selection ──
@@ -157,7 +185,7 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
 
   // ── clicks on highlights ──
   doc.addEventListener("click", (e: MouseEvent) => {
-    if (win.getSelection()?.isCollapsed === false) return;
+    if (o.quiet?.() || win.getSelection()?.isCollapsed === false) return;
     const t = e.target as { closest?: (s: string) => Element | null } | null;
     const target = typeof t?.closest === "function" ? t.closest(`[${MARK}]`) : null;
     let id = target?.getAttribute(MARK) ?? null;
@@ -227,7 +255,12 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
     }, next);
   };
   const goToAim = () => {
-    const box = boxOf(aim);
+    let box = boxOf(aim);
+    if (!box && doc.readyState === "complete" && items.some((i) => i.id === aim)) {
+      // Looked for before the end of the page was there, and nothing will ask again.
+      locate();
+      box = boxOf(aim);
+    }
     if (box) {
       scrollToThread(box);
       settle([50, 300, 700]);
@@ -238,6 +271,7 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
 
   let relocate = 0;
   return {
+    repaint: paint,
     /** After layout changes: positions move, so report them again. */
     onResize() {
       if (!items.length) return;
@@ -262,6 +296,8 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
       if (d.type === "focus") {
         active = typeof d.id === "string" ? d.id : null;
         paint();
+        // A presented deck shows a slide, not a place on the page; the shell moves it.
+        if (o.quiet?.()) return true;
         aim = active;
         goToAim();
         return true;

@@ -33,7 +33,7 @@ import { type By, type Notes, PEOPLE } from "./notes.js";
 
 export interface Draft {
   name: string;
-  kind: "html" | "md";
+  kind: "html" | "md" | "slides";
   title: string;
   body: string;
   changedAt: number;
@@ -131,6 +131,7 @@ export function createReviewApp(s: ReviewState): Hono<{ Variables: { by: By } }>
   const version = () => ({
     id: `draft-${s.notes.number}`,
     number: s.notes.number,
+    kind: s.draft.kind,
     title: s.draft.title,
     created_at: s.draft.changedAt,
     author: { handle: PEOPLE.you.handle, display_name: s.draft.name },

@@ -267,3 +267,97 @@ test("agents see what a comment on an image or an element is about (D48)", async
   expect(await look(area)).toEqual({ width: 448, height: 448, at: [0, 0, 255] });
   expect((await look(note)).at[1]).toBeGreaterThan(100);
 });
+
+test("the reader's side: covers in the list, the PDF and files menu, an app that didn't start", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const shot = async (name: string) => {
+    if (process.env.AWIKI_E2E_SHOTS)
+      await page.screenshot({ path: `${process.env.AWIKI_E2E_SHOTS}/${name}.png` });
+  };
+  await page.request.post(`${app}/api/v1/auth/login`, {
+    headers: { Origin: app },
+    data: { handle: "admin", password: server.bootstrapPassword as string },
+  });
+  await writeFile(
+    join(dir, "dot.svg"),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="60"><circle cx="45" cy="30" r="25" fill="#0969da"/></svg>',
+  );
+  await writeFile(join(dir, "menu.html"), "<title>Menu page</title><h1>Menu page</h1><p>Text.</p>");
+  const made = await awiki("publish", "menu.html");
+  const id = made.page.id as string;
+  await awiki("asset", "put", "dot.svg", "--page", id);
+
+  // The list, then the grid, both with the picture the server took.
+  await page.goto(`${app}/`);
+  const row = page.locator("tbody tr", { hasText: "Menu page" });
+  await expect
+    .poll(
+      async () => {
+        await page.reload();
+        await expect(row).toBeVisible();
+        const img = row.locator(".cover img");
+        if ((await img.count()) === 0) return 0;
+        return img.evaluate((el: HTMLImageElement) =>
+          el.decode().then(
+            () => el.naturalWidth,
+            () => 0,
+          ),
+        );
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(1200);
+  await shot("home-list");
+  await page.getByRole("button", { name: "Grid" }).click();
+  const card = page.locator(".page-grid li", { hasText: "Menu page" });
+  await expect(card.locator("img")).toBeVisible();
+  await shot("home-grid");
+  await page.reload();
+  await expect(card).toBeVisible(); // remembered
+  // A click anywhere on the picture opens the page.
+  await card.locator(".cover").click({ force: true });
+  await expect(page).toHaveURL(new RegExp(`/p/${id}`));
+
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("button", { name: "Files" }).click();
+  const file = page.locator(".files li");
+  await expect(file).toContainText("dot.svg");
+  await expect(file).toContainText("not used");
+  await shot("menu-files");
+  await file.getByRole("button", { name: "Delete dot.svg" }).click();
+  await file.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(file).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("button", { name: "Save as PDF" }).click();
+  await page.getByRole("button", { name: "Letter" }).click();
+  await page.getByRole("button", { name: "Make PDF" }).click();
+  const link = page.getByRole("link", { name: "Download" });
+  await expect(link).toBeVisible({ timeout: 30_000 });
+  await shot("menu-pdf");
+  const download = page.waitForEvent("download");
+  await link.click();
+  await (await download).saveAs(join(dir, "menu.pdf"));
+  expect(await readPdf("menu.pdf")).toMatchObject({ pages: 1, width: 612, height: 792 });
+
+  await mkdir(join(dir, "broken"));
+  await writeFile(
+    join(dir, "broken/index.html"),
+    '<title>Broken</title><div id="root"></div><script type="module" src="./main.js"></script>',
+  );
+  await writeFile(join(dir, "broken/main.js"), "start();");
+  const broken = await awiki("publish", "./broken", "--app");
+  await page.goto(`${app}/p/${broken.page.id}`);
+  const state = page.locator(".awiki-app-state");
+  await expect(state).toContainText("This app didn't start");
+  await expect(state).toContainText("main.js: ");
+  await expect(state).toContainText("start is not defined");
+  await shot("app-broken");
+  await state.getByRole("button", { name: "Tell the author's agent" }).click();
+  await expect(state).toContainText("Told the author's agent");
+  const { items } = await awiki("comments", "./broken");
+  expect(JSON.stringify(items)).toContain("start is not defined");
+});

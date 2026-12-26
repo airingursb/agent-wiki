@@ -1,0 +1,22 @@
+name: shots
+on:
+  push:
+    branches: ["ui-shots-*"]
+permissions:
+  contents: read
+jobs:
+  bell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: sudo apt-get install -y --no-install-recommends poppler-utils && mkdir -p /tmp/shots
+      - run: timeout -k 5 280 pnpm exec playwright test notifications slides --repeat-each=12 --reporter=dot 2>&1 | grep -v "^$" | tail -60 | cut -c1-250
+        continue-on-error: true

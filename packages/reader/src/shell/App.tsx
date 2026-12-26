@@ -1,14 +1,21 @@
+import type { Anchor } from "@awiki/core/anchors";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Bell } from "../bell/Bell.js";
 import { activeHeading, showToc, tocItems } from "../display.js";
 import type { ShellInput } from "../input.js";
 import { acceptMessage, type Heading, type ShellMessage, shellMessage } from "../protocol.js";
+import { AppState, type Broken } from "./AppState.js";
 import { liveView } from "./api.js";
 import { CommentsPanel, SelectionButton } from "./Comments.js";
+import { DeckBar, Overview, PhoneNotes, SlideComment } from "./Deck.js";
 import { Links } from "./Links.js";
+import { More } from "./More.js";
+import { PickHint } from "./Pick.js";
 import { Share } from "./Share.js";
+import { SANDBOX } from "./sandbox.js";
 import { Toc } from "./Toc.js";
 import { useComments } from "./useComments.js";
+import { useDeck } from "./useDeck.js";
 import { useLive } from "./useLive.js";
 
 /** What the live-update notice says (§8.8). */
@@ -28,13 +35,7 @@ function pinnedVersion(): boolean {
   }
 }
 
-/**
- * The iframe sandbox (design §8.3). Never add `allow-same-origin`: without it
- * the page runs with an opaque origin and can't read any storage or cookies,
- * even if the content origin were misconfigured.
- */
-export const SANDBOX =
-  "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads";
+export { SANDBOX };
 
 function formatDate(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -75,6 +76,16 @@ export function App({ input }: { input: ShellInput }) {
   const comments = useComments(shown, send);
   const onComment = useRef(comments.onBridge);
   onComment.current = comments.onBridge;
+  const deck = useDeck(shown, send);
+  const onDeck = useRef(deck.onBridge);
+  onDeck.current = deck.onBridge;
+  /** Selected on a slide while presenting: the comment is about it. */
+  const [about, setAbout] = useState<Anchor | null>(null);
+  const onStage = useRef(false);
+  onStage.current = deck.presenting;
+  /** Web apps: whether they got to show something (§14.4). */
+  const [appShown, setAppShown] = useState(false);
+  const [broken, setBroken] = useState<Broken | null>(null);
   const headingsRef = useRef<Heading[]>([]);
   const scrollRef = useRef(0);
   /** After a swap, the heading to scroll back to once the new version reports its headings. */
@@ -96,7 +107,9 @@ export function App({ input }: { input: ShellInput }) {
       } else if (msg.type === "scroll") {
         scrollRef.current = msg.y;
         setScrollY(msg.y);
-      }
+      } else if (msg.type === "shown") setAppShown(true);
+      else if (msg.type === "broken") setBroken({ what: msg.what, text: msg.text });
+      onDeck.current(msg);
       onComment.current(msg);
     };
     window.addEventListener("message", onMessage);
@@ -110,7 +123,8 @@ export function App({ input }: { input: ShellInput }) {
   useLive(input.page.id, {
     published: async (v) => {
       if (v.number <= onNumber.current) return;
-      if (pinned) {
+      // Not in the middle of a show either.
+      if (pinned || onStage.current) {
         setNotice({ kind: "available", number: v.number });
         return;
       }
@@ -120,7 +134,13 @@ export function App({ input }: { input: ShellInput }) {
         if (next.version.number <= onNumber.current) return;
         restoreTo.current = activeHeading(headingsRef.current, scrollRef.current);
         const { title, ...version } = next.version;
-        setView({ url: next.url, version, title });
+        setAppShown(false);
+        setBroken(null);
+        setView((v) => ({
+          url: next.url,
+          version: { ...version, kind: v.version.kind ?? "html" },
+          title,
+        }));
         setNotice({ kind: "updated", number: version.number });
       } catch {
         setNotice({ kind: "available", number: v.number });
@@ -167,13 +187,18 @@ export function App({ input }: { input: ShellInput }) {
       <span class="awiki-sr">Comments</span>
     </button>
   );
+  const isDeck = deck.slides.length > 0;
+  const { commenting, setCommenting } = deck;
+  useEffect(() => {
+    if (!commenting) setAbout(null);
+  }, [commenting]);
   const scrollTo = (id: string) => send({ type: "scroll-to", id });
   const scrollBy = (dy: number) => send({ type: "scroll-by", dy });
   const onPinnedChange = useCallback((p: boolean) => setTocPinned(p), []);
 
   return (
     <div
-      class={`awiki-shell header-${display.header}${tocVisible ? ` with-toc${tocPinned ? " toc-pinned" : ""}` : ""}${comments.enabled && comments.open ? " with-comments" : ""}`}
+      class={`awiki-shell header-${display.header}${tocVisible ? ` with-toc${tocPinned ? " toc-pinned" : ""}` : ""}${comments.enabled && comments.open ? " with-comments" : ""}${deck.presenting ? " presenting" : ""}${deck.presenting && deck.notes ? " with-notes" : ""}`}
     >
       {display.header !== "none" && (
         <header class="awiki-topbar">
@@ -224,6 +249,7 @@ export function App({ input }: { input: ShellInput }) {
             <Share pageId={page.id} visibility={page.visibility} share={input.share} />
           )}
           {commentsButton}
+          {!input.local && <More input={shown} send={send} />}
           {input.viewer.me && !input.local && <Bell />}
         </header>
       )}
@@ -251,6 +277,16 @@ export function App({ input }: { input: ShellInput }) {
           }}
         />
       </main>
+      {shown.version.kind === "app" && (
+        <AppState key={view.url} input={shown} shown={appShown} broken={broken} />
+      )}
+      {isDeck && <DeckBar deck={deck} s={comments} input={shown} />}
+      {deck.presenting && deck.notes && <PhoneNotes deck={deck} />}
+      {deck.overview && <Overview deck={deck} s={comments} input={shown} />}
+      {deck.presenting && deck.commenting && (
+        <SlideComment deck={deck} s={comments} about={about} />
+      )}
+      <PickHint s={comments} />
       {notice && (
         <LiveNotice
           notice={notice}
@@ -261,7 +297,15 @@ export function App({ input }: { input: ShellInput }) {
       )}
       {comments.enabled && comments.open && <CommentsPanel s={comments} input={shown} />}
       {comments.enabled && input.viewer.can_comment && (
-        <SelectionButton s={comments} frame={frame.current} />
+        <SelectionButton
+          s={comments}
+          frame={frame.current}
+          pick={(anchor) => {
+            if (!deck.presenting) return comments.startDraft(anchor);
+            setAbout(anchor);
+            setCommenting(true);
+          }}
+        />
       )}
     </div>
   );

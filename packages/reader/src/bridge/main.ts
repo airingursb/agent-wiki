@@ -17,6 +17,9 @@
 import { isScrollDelta, PROTOCOL_VERSION } from "../protocol.js";
 import { startComments } from "./comments.js";
 import { collectHeadings, findHeading } from "./headings.js";
+import { watchHealth } from "./health.js";
+import { startPick } from "./pick.js";
+import { slidesOf, startSlides } from "./slides.js";
 
 export function startBridge(win: Window, parentOrigin: string): void {
   const doc = win.document;
@@ -27,7 +30,13 @@ export function startBridge(win: Window, parentOrigin: string): void {
     parent.postMessage({ awiki: PROTOCOL_VERSION, ...msg }, parentOrigin);
   };
 
-  const comments = startComments(win, post);
+  watchHealth(win, post);
+  const pick = startPick(win, post);
+  const slides = startSlides(win, post);
+  const comments = startComments(win, post, {
+    quiet: () => slides.presenting() || pick.on(),
+    slides: () => slidesOf(doc),
+  });
   let lastHeadings = "";
   let lastHeight = -1;
   const report = () => {
@@ -43,6 +52,7 @@ export function startBridge(win: Window, parentOrigin: string): void {
       post({ type: "height", px: height });
       comments.onResize();
     }
+    slides.report();
   };
 
   let frame = 0;
@@ -66,15 +76,33 @@ export function startBridge(win: Window, parentOrigin: string): void {
       // The shell may have started listening after our first report.
       lastHeadings = "";
       lastHeight = -1;
+      slides.report(true);
       report();
+    } else if (d.type === "print") {
+      win.print();
+    } else if (slides.handle(d)) {
+      if (d.type === "present") comments.repaint();
+    } else if (pick.handle(d)) {
+      comments.repaint();
     } else {
       comments.handle(d);
     }
   });
-  win.addEventListener("scroll", () => schedule(() => post({ type: "scroll", y: win.scrollY })), {
-    passive: true,
-  });
-  win.addEventListener("resize", () => schedule(report));
+  win.addEventListener(
+    "scroll",
+    () =>
+      schedule(() => {
+        post({ type: "scroll", y: win.scrollY });
+        slides.onScroll();
+      }),
+    { passive: true },
+  );
+  win.addEventListener("resize", () =>
+    schedule(() => {
+      slides.onResize();
+      report();
+    }),
+  );
   const start = () => {
     post({ type: "ready" });
     report();

@@ -345,13 +345,13 @@ body,
   background: #fbefff;
   color: #6e40c9;
 }
-.pages .vis {
+.awiki-home-main .vis {
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--h-line);
 }
-.pages .vis-public {
+.awiki-home-main .vis-public {
   border-color: #d4a72c;
   background: #fff8c5;
   color: #4d2d00;
@@ -405,9 +405,160 @@ body,
   border-radius: 4px;
   user-select: all;
 }
+.awiki-home-main .kinds .layouts {
+  display: flex;
+  margin-left: 10px;
+  border: 1px solid var(--h-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.awiki-home-main .kinds .layouts button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+.awiki-home-main .kinds .layouts button[aria-pressed="true"] {
+  background: var(--h-soft);
+  color: var(--h-fg);
+}
+/* The picture of a page; its kind is in the corner, or alone while there is none. */
+.awiki-home .cover {
+  position: relative;
+  flex-shrink: 0;
+  display: block;
+  box-sizing: border-box;
+  width: 64px;
+  height: 40px;
+  overflow: hidden;
+  border: 1px solid var(--h-line);
+  border-radius: 5px;
+  background: #fff;
+}
+.awiki-home .cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.awiki-home .cover .kind {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: auto;
+  height: 12px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 8px;
+}
+.awiki-home .cover.none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--h-side);
+}
+.page-grid .cover .kind {
+  right: 8px;
+  bottom: 8px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+.awiki-home .cover.none .kind {
+  position: static;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 10px;
+}
+.pages .brief {
+  display: none;
+  font-size: 12px;
+}
+.page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.page-grid li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--h-line);
+  border-radius: 10px;
+}
+.page-grid .cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 40 / 21;
+  border: 0;
+  border-bottom: 1px solid var(--h-line);
+  border-radius: 9px 9px 0 0;
+}
+.page-grid .about {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+}
+.page-grid .title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--h-fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+/* The whole picture opens the page, with one link for keyboards and screen readers. */
+.page-grid .title::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  aspect-ratio: 40 / 21;
+}
+.page-grid .title:hover {
+  color: var(--h-accent);
+  text-decoration: underline;
+}
+.page-grid .where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--h-muted);
+}
+.page-grid .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
 @media (max-width: 720px) {
+  .awiki-home-bar {
+    gap: 10px;
+  }
+  /* The name is still there for screen readers. */
   .awiki-home-bar .brand {
     width: auto;
+    font-size: 0;
+  }
+  .awiki-home-bar .search {
+    min-width: 0;
+  }
+  .awiki-home-bar .key {
+    display: none;
+  }
+  .awiki-home-body {
+    align-content: flex-start;
   }
   .awiki-home-nav {
     max-width: none;
@@ -417,5 +568,35 @@ body,
   }
   .awiki-home-main {
     padding: 16px;
+  }
+  /* Phones: two lines for each page instead of six columns. */
+  .pages:not(.trash) thead {
+    display: none;
+  }
+  .pages:not(.trash) tr {
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--h-soft);
+  }
+  .pages:not(.trash) td {
+    display: none;
+    padding: 10px 0;
+    border: 0;
+  }
+  .pages:not(.trash) td:first-child {
+    display: block;
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .pages:not(.trash) td.row-actions {
+    display: flex;
+    width: auto;
+  }
+  .pages:not(.trash) .where {
+    display: none;
+  }
+  .pages:not(.trash) .brief {
+    display: block;
   }
 }
