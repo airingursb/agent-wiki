@@ -91,6 +91,23 @@ test("a comment rings the bell, and the entry opens its thread", async ({ page, 
   await entry.click();
   await expect(page).toHaveURL(new RegExp(`/p/${pageId}#cm_`));
   await expect(page.locator(".awiki-thread.active")).toContainText("Which board?");
-  await expect(page.frameLocator("iframe").locator("#target")).toBeInViewport();
+  // Measured inside the frame: how far the text is from what the reader sees, 0 when on screen.
+  const offScreen = () =>
+    page
+      .frameLocator("iframe")
+      .locator("#target")
+      .evaluate((el) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        const away = top >= innerHeight ? top - innerHeight + 1 : Math.min(0, bottom - 1);
+        return { away, y: Math.round(scrollY) > 0, state: document.readyState };
+      });
+  const there = { away: 0, y: true, state: "complete" };
+  await expect.poll(offScreen).toEqual(there);
+  // Every time, also when the page comes from the cache and loads in another order.
+  for (let i = 0; i < 5; i++) {
+    await page.reload();
+    await expect(page.locator(".awiki-thread.active")).toContainText("Which board?");
+    await expect.poll(offScreen, `reload ${i + 1}`).toEqual(there);
+  }
   await bob.close();
 });

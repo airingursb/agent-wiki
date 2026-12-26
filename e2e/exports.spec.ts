@@ -117,7 +117,10 @@ test("awiki pdf gives selectable text and the right pages (v0.4 item 3)", async 
   const made = await awiki("pdf", "report.html", "--out", "report.pdf");
   expect(made).toMatchObject({ version: { number: 1 }, paper: "a4" });
   const pdf = await readPdf("report.pdf");
-  expect(pdf).toMatchObject({ pages: 3, width: 595, height: 842 });
+  expect(pdf.pages).toBe(3);
+  // A4 is 595.28 × 841.89 points; Chromium rounds up to whole ones.
+  expect(Math.abs(pdf.width - 595.28)).toBeLessThan(1);
+  expect(Math.abs(pdf.height - 841.89)).toBeLessThan(1);
   expect(pdf.text[0]).toContain("Report");
   expect(pdf.text[0]).toContain("written by a script");
   expect(pdf.text[0]).toContain("Finish"); // the diagram is drawn, with real text
