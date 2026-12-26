@@ -12,7 +12,7 @@ Every version gets one **rendition**: Markdown + extracted data + checks (`core/
 | `app` | headless Chromium loads the app on the content origin, waits for network idle (≤ 10 s), takes `document.body.innerHTML`, then `renderHtml` (v0.4). Until then: `unsupported_kind` check |
 
 - **Data**: every table (`id`, `caption`, `columns`, `rows`) and every `<script type="application/json|ld+json">`.
-- **Checks**: `empty`, `no_title`, `image_missing_alt`, `script_generated`, `invalid_json_data`, `unrendered_graphics`, `unsupported_kind`. Shown to authors after publish ("2 notes about how agents will read this page") and returned by `awiki read --check`.
+- **Checks**: `empty`, `no_title`, `image_missing_alt`, `script_generated`, `invalid_json_data`, `unrendered_graphics`, `invalid_diagram` (a Mermaid diagram that couldn't be drawn, §14.2), `unsupported_kind`. Shown to authors after publish ("2 notes about how agents will read this page") and returned by `awiki read --check`.
 - **Storage**: Markdown and data as blobs; `renditions` row keyed by version with `renderer` = `core@<version>`. When `renderer` changes, a backfill job re-renders lazily (on read) and in the background.
 - **Read API**: `GET /pages/:id/rendition?version=&section=` (`extractSection` for `--section`), `?format=data`, `?format=checks`.
 - **Image captions** (v0.5, optional): a vision model writes a one-line description for images without alt text, stored as rendition data so mounts can include it.

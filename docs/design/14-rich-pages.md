@@ -11,9 +11,15 @@ Images, video and attachments used by pages.
 - Quotas: per user and per space (initial: 1 GiB / 5 GiB), D18.
 - Reading back: `awiki asset get <ast_> -o file`, or `--from <page>` to fetch all assets a page references plus a `manifest.json`.
 
-## 14.2 Mermaid and code (v0.4)
+## 14.2 Mermaid (v0.4)
 
-Pages may contain `<pre class="mermaid">` or `<div data-awiki-mermaid>`; the server renders them to inline SVG at publish time (in a worker with a Mermaid build; no browser needed for most diagrams), keeping the source in a `<details>` block. Readers never see raw diagram source by accident; agents still get the source in the rendition.
+Pages may contain `<pre class="mermaid">`, `<div class="mermaid">` or any element with `data-awiki-mermaid`. The server draws them as inline SVG with [Pele](https://pele.run) (D43), in a worker thread, without a browser, and keeps the source in a `<details>` block below the diagram. Readers never see raw diagram source by accident; agents get the source as a `mermaid` code block in the rendition.
+
+- **The stored body doesn't change.** Drawing happens when the content origin serves the page, and drawings are cached by diagram source, so hashes, diffs, `awiki pull` and the unchanged check (§7.7) see what the author wrote.
+- **A diagram that can't be drawn** shows its source with one sentence naming the line, and gives an `invalid_diagram` check (§13.1). Publishing never fails because of a diagram.
+- **Pages that load Mermaid themselves** (a script whose address or import names `mermaid`) are left alone.
+- **Colours and fonts** follow Pele's CSS variables (`--pele-bg`, `--pele-fg`, `--pele-accent`, …), which a page may set. Without them a diagram is dark on white, so it stays readable on any page.
+- **Limits**, per page: 100 diagrams and 10 MiB of SVG; per diagram: 50,000 characters, 5,000 edges, 1 MiB of SVG and 3 seconds. Past a limit the source is shown.
 
 ## 14.3 Slides (v0.4)
 

@@ -4472,6 +4472,7 @@ components:
               script_generated,
               invalid_json_data,
               unrendered_graphics,
+              invalid_diagram,
               unsupported_kind,
             ]
         level: { type: string, enum: [info, warn] }
