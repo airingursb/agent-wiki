@@ -24,6 +24,8 @@ export interface RequestOptions {
   body?: unknown;
   /** A non-JSON body (an image), sent as-is with its type. */
   raw?: { data: Uint8Array; type: string };
+  /** Instead of the client's own limit, for large files. */
+  timeoutMs?: number;
   /** Send an `Idempotency-Key`, reused across retries. Only for routes that take one. */
   idempotent?: boolean;
 }
@@ -113,7 +115,7 @@ export class ApiClient {
       const delay = RETRY_DELAYS_MS[attempt];
       let res: Response;
       try {
-        res = await this.fetchWithTimeout(url, init);
+        res = await this.fetchWithTimeout(url, init, req.timeoutMs);
       } catch (err) {
         if (delay === undefined) throw unreachable(this.server, err);
         await sleep(jitter(delay, random));
@@ -135,8 +137,12 @@ export class ApiClient {
     return url.toString();
   }
 
-  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
-    const signal = AbortSignal.timeout(this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  private async fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    timeoutMs = this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  ): Promise<Response> {
+    const signal = AbortSignal.timeout(timeoutMs);
     return this.options.fetch(url, { ...init, signal });
   }
 }

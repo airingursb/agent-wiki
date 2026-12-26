@@ -1,4 +1,5 @@
 import { VERSION } from "@awiki/core";
+import { ASSETS_HELP } from "./help-assets.js";
 import { HANDOFF_HELP } from "./help-handoff.js";
 import { MANAGE_HELP } from "./help-manage.js";
 import { NOTIFICATIONS_HELP } from "./help-notifications.js";
@@ -32,6 +33,7 @@ Commands:
   review <file>      Collect notes on a local draft in the browser before publishing
   subscribe <page>   Follow a page's events (unsubscribe <page> stops)
   publish <file>     Publish a page, or a new version of a bound file
+  asset              Images and files that pages use: put, ls, get, rm
   pull <page>        Bring a local file up to the live version (merges local edits)
   get <page>         Show a page and one of its versions
   read <page>        Print a page as Markdown (--section, --data, --check)
@@ -108,8 +110,9 @@ versioning for S3.
 --json prints { source, out, bytes, blobs { store, location, copy[] } }.
 
 verify: the restore check. On SQLite it first runs PRAGMA quick_check. Then
-every blob a version body (versions.body_sha256) or a rendition
-(renditions.markdown_sha256, data_sha256) names must be in the blob store,
+every blob a version body (versions.body_sha256), a rendition
+(renditions.markdown_sha256, data_sha256) or an asset (assets.sha256, unless
+deleted) names must be in the blob store,
 and a random sample of those blobs is read back and re-hashed. Avatars are
 not checked. Works on SQLite and Postgres, disk and S3; it only reads. To
 check a restored backup, put it at <dir>/awiki.sqlite and pass --data <dir>
@@ -119,7 +122,7 @@ check a restored backup, put it at <dir>/awiki.sqlite and pass --data <dir>
                              that they exist)
 
 When something is wrong, each missing or corrupt blob is printed with its
-kinds (body, rendition) and the versions and renditions that use it, e.g.
+kinds (body, rendition, asset) and what uses it, e.g.
   missing rendition      3f2a…  pg_… v2 (v_…) markdown
 stderr gets the error object (code verify_failed,
 "verify found N missing and M corrupt blobs", details { missing_blobs,
@@ -142,11 +145,12 @@ A database verify can't use is one of three kinds:
 An S3 bucket that can't be reached (including a wrong bucket name) is also
 unavailable, exit 7 (dependency "s3"). Nothing is verified in these cases.
 
---json prints { ok, versions, renditions, blobs, rehashed, database,
+--json prints { ok, versions, renditions, assets, blobs, rehashed, database,
 blob_store, quick_check, problems: [{ sha256, problem: "missing" | "corrupt",
-kinds: ("body" | "rendition")[], versions: [{ id, page_id, number }],
-renditions: [{ version_id, page_id, number, part: "markdown" | "data" }] }] }
-on stdout, also when it fails. versions and renditions count rows; blobs
+kinds: ("body" | "rendition" | "asset")[], versions: [{ id, page_id, number }],
+renditions: [{ version_id, page_id, number, part: "markdown" | "data" }],
+assets: [{ id, page_id }] }] }
+on stdout, also when it fails. versions, renditions and assets count rows; blobs
 counts distinct blobs (one used by a body and a rendition counts once);
 versions in a problem are the bodies that use it. quick_check is ["ok"] on a
 sound SQLite file and null on Postgres.
@@ -157,6 +161,7 @@ Examples:
   awiki server backup ./backups/awiki-2026-12-25.sqlite --data ./awiki-data
   awiki server verify --data ./restored --blobs disk:./backups/awiki-2026-12-25-blobs --sample 500
 `,
+  ...ASSETS_HELP,
   ...NOTIFICATIONS_HELP,
   ...READ_HELP,
   ...MANAGE_HELP,
@@ -421,6 +426,10 @@ Options:
   --slug <slug>        Address for a new page (default: from the title)
   --visibility <v>     private, internal or public
   --kind <kind>        html, md or slides (default: detected)
+  --keep-inline-images Leave data: images in the page. Without it, ones larger
+                       than 64 KiB are uploaded as assets (awiki help asset)
+                       and the published page uses their address; your file
+                       isn't changed
   --with-review-notes  Also post the open notes of the file's local review
                        (awiki review) as comments on the new version. Each is
                        posted once, however often you publish

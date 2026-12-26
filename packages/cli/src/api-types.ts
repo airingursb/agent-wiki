@@ -84,6 +84,24 @@ export interface PublishResult {
   page: Page;
   version: Version;
   unchanged: boolean;
+  /** Assets the body names that readers won't see (D44). */
+  missing_assets?: string[];
+}
+
+/** `Asset` (D44). `filename` and `alt` are free text. */
+export interface Asset {
+  id: string;
+  url: string;
+  page_id: string | null;
+  filename: string | null;
+  alt: string | null;
+  mime: string;
+  size: number;
+  sha256: string;
+  owner: PersonRef;
+  created_at: number;
+  /** Only in a page's list. */
+  use?: { live: boolean; versions: number[] };
 }
 
 export interface CliLoginStart {

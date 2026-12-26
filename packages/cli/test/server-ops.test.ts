@@ -166,6 +166,7 @@ for (const engine of engines) {
         ok: true,
         versions: 2,
         renditions: 2,
+        assets: 0,
         blobs: 5,
         rehashed: 5,
         problems: [],
@@ -176,7 +177,7 @@ for (const engine of engines) {
       const human = await verify();
       expect(human.code).toBe(0);
       expect(human.stdout).toMatch(
-        /^ok: 2 versions, 2 renditions, 5 blobs all present, 5 re-hashed/,
+        /^ok: 2 versions, 2 renditions, 0 assets, 5 blobs all present, 5 re-hashed/,
       );
     });
 
@@ -210,6 +211,7 @@ for (const engine of engines) {
             sha256: sha,
             problem: "missing",
             kinds: ["body"],
+            assets: [],
             versions: [
               {
                 id: expect.stringMatching(/^v_/),
@@ -277,6 +279,7 @@ for (const engine of engines) {
             sha256: sha,
             problem: "missing",
             kinds: ["rendition"],
+            assets: [],
             versions: [],
             renditions: [
               {
@@ -366,6 +369,7 @@ for (const engine of engines) {
           ok: true,
           versions: 2,
           renditions: 2,
+          assets: 0,
           blobs: 5,
         });
 
@@ -463,10 +467,10 @@ for (const engine of engines) {
 describe("awiki server help", () => {
   it("says verify checks bodies and renditions, and describes the kinds", async () => {
     const help = await run(["server", "--help"], ioFor(tmpdir()));
-    expect(help.stdout).toMatch(/version body \(versions\.body_sha256\) or a rendition/);
+    expect(help.stdout).toMatch(/version body \(versions\.body_sha256\), a rendition/);
     expect(help.stdout).toMatch(/renditions\.markdown_sha256, data_sha256/);
     expect(help.stdout).toMatch(/Avatars are\s+not checked/);
-    expect(help.stdout).toMatch(/kinds: \("body" \| "rendition"\)\[\]/);
+    expect(help.stdout).toMatch(/kinds: \("body" \| "rendition" \| "asset"\)\[\]/);
   });
 });
 

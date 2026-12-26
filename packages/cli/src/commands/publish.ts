@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { AwikiError, isId, parseSelector } from "@awiki/core";
+import { AwikiError, inlineImages, isId, parseSelector } from "@awiki/core";
 import {
   type Page,
   type PageKind,
@@ -19,6 +19,7 @@ import { type Ctx, clientFor, emit, type Output, serverFor } from "../context.js
 import { notSignedIn } from "../credentials.js";
 import { pageOut, versionOut } from "../marked.js";
 import { collectProvenance, PROVENANCE_MODES, type ProvenanceMode } from "../provenance.js";
+import { extractInlineImages, inlineAssets } from "./asset.js";
 import { folderSpace, resolveFolder } from "./folder.js";
 import { addLinks, parseLinks } from "./link.js";
 import { openNotes, postNotes } from "./review-notes.js";
@@ -37,6 +38,7 @@ export const PUBLISH_FLAGS = {
   page: "string",
   base: "string",
   force: "boolean",
+  "keep-inline-images": "boolean",
   "dry-run": "boolean",
   provenance: "string",
 } as const;
@@ -69,14 +71,18 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     throw new AwikiError("invalid_argument", "Publish one file at a time.");
   }
 
-  const content = fromStdin ? await ctx.io.readStdin() : await readSource(ctx, file as string);
-  const size = Buffer.byteLength(content, "utf8");
+  const source = fromStdin ? await ctx.io.readStdin() : await readSource(ctx, file as string);
+  const keepImages = boolFlag(args, "keep-inline-images");
+  const images = keepImages ? [] : inlineImages(source);
+  // What is left once they are taken out decides whether the page is too large.
+  const size =
+    Buffer.byteLength(source, "utf8") - images.reduce((n, i) => n + (i.end - i.start), 0);
   if (size > MAX_BODY_BYTES) {
     throw new AwikiError("payload_too_large", `The page is ${size} bytes; the limit is 10 MiB.`, {
-      hint: "Move large images out of the page, or split it.",
+      hint: "Move large images and data out of the page (`awiki asset put`), or split it.",
     });
   }
-  const sha256 = createHash("sha256").update(content, "utf8").digest("hex");
+  const sha256 = createHash("sha256").update(source, "utf8").digest("hex");
   const kind = parseKind(args);
   const visibility = parseVisibility(args);
   const provenanceMode = parseProvenanceMode(args);
@@ -127,7 +133,8 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       title: stringFlag(args, "title") ?? null,
       size,
       sha256,
-      unchanged_locally: target.binding?.sha256 === sha256,
+      unchanged_locally: (target.binding?.source_sha256 ?? target.binding?.sha256) === sha256,
+      ...(images.length ? { inline_images: images.length } : {}),
       ...(withNotes ? { review_notes: { open: notes.length } } : {}),
     };
     const what = target.page
@@ -140,6 +147,9 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     );
   }
 
+  const { content, images: extracted } = keepImages
+    ? { content: source, images: new Map<string, string>() }
+    : await extractInlineImages(client, target.page, source);
   const provenance = await collectProvenance({
     mode: provenanceMode,
     env: ctx.io.env,
@@ -187,6 +197,7 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       page: result.page.id,
       version: { id: result.version.id, number: result.version.number },
       sha256: result.version.sha256,
+      ...(extracted.size ? { source_sha256: sha256, inline_assets: inlineAssets(extracted) } : {}),
       updated_at: ctx.io.now(),
     });
   }
@@ -197,6 +208,17 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
   const human = result.unchanged
     ? `unchanged (v${result.version.number})  ${result.page.url}`
     : `published v${result.version.number}${result.version.forced ? " (forced)" : ""}  ${result.page.url}`;
+  const missing = result.missing_assets ?? [];
+  const lines = [
+    human,
+    ...(extracted.size
+      ? [`moved ${extracted.size} large inline image${extracted.size === 1 ? "" : "s"} to assets`]
+      : []),
+    ...(missing.length
+      ? [`warning: readers won't see ${missing.join(", ")}: missing, deleted or not yours to read`]
+      : []),
+    ...(reviewNotes ? [`review notes posted: ${reviewNotes.posted}`] : []),
+  ];
   return emit(
     ctx,
     {
@@ -204,9 +226,10 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
       page: pageOut(result.page),
       version: versionOut(result.version, `${result.page.address}@${result.version.number}`),
       binding: key,
+      ...(extracted.size ? { extracted_assets: [...extracted.keys()] } : {}),
       ...(reviewNotes ? { review_notes: reviewNotes } : {}),
     },
-    reviewNotes ? `${human}\nreview notes posted: ${reviewNotes.posted}` : human,
+    lines.join("\n"),
   );
 }
 

@@ -12,6 +12,7 @@ import {
   SESSIONS_FLAGS,
   sessions,
 } from "./commands/account.js";
+import { ASSET_FLAGS, asset } from "./commands/asset.js";
 import { LOGIN_FLAGS, LOGOUT_FLAGS, login, logout, WHOAMI_FLAGS, whoami } from "./commands/auth.js";
 import {
   COMMENT_FLAGS,
@@ -106,6 +107,7 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   subscribe: { flags: SUBSCRIBE_FLAGS, run: subscribe },
   unsubscribe: { flags: UNSUBSCRIBE_FLAGS, run: unsubscribe },
   publish: { flags: PUBLISH_FLAGS, run: publish },
+  asset: { flags: ASSET_FLAGS, run: asset },
   pull: { flags: PULL_FLAGS, run: pull },
   get: { flags: GET_FLAGS, run: get },
   versions: { flags: VERSIONS_FLAGS, run: versions },

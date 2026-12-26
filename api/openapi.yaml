@@ -4630,7 +4630,8 @@ components:
           description: "Only in `GET /pages/{page_id}/assets`: where this page uses it."
           required: [live, versions]
           properties:
-            live: { type: boolean, description: "The live version uses it, so it can't be deleted." }
+            live:
+              { type: boolean, description: "The live version uses it, so it can't be deleted." }
             versions:
               type: array
               description: Numbers of the page's versions that use it, newest first, at most 20.
