@@ -8,6 +8,7 @@ export const API_PREFIX = "/api/v1";
 export const DEFAULT_PORT = 7420;
 
 export * from "./anchors.js";
+export * from "./assets.js";
 export * from "./chunks.js";
 export * from "./diagrams.js";
 export * from "./diff/index.js";

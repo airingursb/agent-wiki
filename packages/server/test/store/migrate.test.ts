@@ -36,6 +36,8 @@ describe("listMigrations", () => {
       "0014_page_vectors.sql",
       "0014_page_vectors.sqlite.sql",
       "0015_fk_indexes.sql",
+      "0016_assets.sql",
+      "0016_assets.sqlite.sql",
     ]);
     expect(pg).toEqual([
       "0001_init.sql",
@@ -62,6 +64,8 @@ describe("listMigrations", () => {
       "0014_page_vectors.sql",
       "0014_page_vectors.pg.sql",
       "0015_fk_indexes.sql",
+      "0016_assets.sql",
+      "0016_assets.pg.sql",
     ]);
     expect(listMigrations("pg").map((m) => m.id)).toEqual([
       "0001_init",
@@ -88,6 +92,8 @@ describe("listMigrations", () => {
       "0014_page_vectors",
       "0014_page_vectors",
       "0015_fk_indexes",
+      "0016_assets",
+      "0016_assets",
     ]);
   });
 

@@ -214,6 +214,7 @@ export function pageRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
               access: loaded.access,
             }),
             unchanged: false,
+            ...(out.missingAssets.length > 0 ? { missing_assets: out.missingAssets } : {}),
           },
         };
       },

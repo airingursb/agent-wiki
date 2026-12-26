@@ -1,11 +1,11 @@
 /**
  * `awiki server verify` (§18.3): the restore check. Every blob a version body
- * (`versions.body_sha256`) or a rendition (`renditions.markdown_sha256`,
- * `data_sha256`) names must be in the store (I3, §6.6), and a random sample of
+ * (`versions.body_sha256`), a rendition (`renditions.markdown_sha256`,
+ * `data_sha256`) or an asset (`assets.sha256`) names must be in the store (I3, §6.6), and a random sample of
  * those blobs is read back and re-hashed. Works on SQLite and Postgres, disk
  * and S3; it only reads, through the same `Db` and `BlobStore` the server
  * uses. A SQLite file is first run through `PRAGMA quick_check`. Avatars are
- * not checked; assets have no table yet (v0.4, §6.4).
+ * not checked; assets are, unless they were deleted.
  */
 import { existsSync } from "node:fs";
 import { AwikiError, isAwikiError } from "@awiki/core";
@@ -40,18 +40,25 @@ export interface RenditionUse {
   part: "markdown" | "data";
 }
 
-/** What can refer to a blob. `asset` joins when the assets table lands (v0.4). */
-export type BlobKind = "body" | "rendition";
+/** An asset with these bytes. */
+export interface AssetUse {
+  id: string;
+  page_id: string | null;
+}
+
+/** What can refer to a blob. */
+export type BlobKind = "body" | "rendition" | "asset";
 
 export interface BlobProblem {
   sha256: string;
   problem: "missing" | "corrupt";
-  /** What refers to this blob, in this order: from `versions` and `renditions` below. */
+  /** What refers to this blob, in this order: from the three lists below. */
   kinds: BlobKind[];
   /** The versions whose body is this blob. */
   versions: VersionUse[];
   /** The renditions whose Markdown or data is this blob. */
   renditions: RenditionUse[];
+  assets: AssetUse[];
 }
 
 export interface VerifyReport {
@@ -60,7 +67,9 @@ export interface VerifyReport {
   versions: number;
   /** Rendition rows checked. */
   renditions: number;
-  /** Distinct blobs they name (bodies and renditions together). */
+  /** Asset rows checked. */
+  assets: number;
+  /** Distinct blobs they name (all three together). */
   blobs: number;
   /** Blobs read back and re-hashed. */
   rehashed: number;
@@ -127,6 +136,11 @@ export async function verifyStore(
     .selectFrom("renditions")
     .select((eb) => eb.fn.countAll<number>().as("n"))
     .executeTakeFirstOrThrow();
+  const assetsCounted = await q
+    .selectFrom("assets")
+    .select((eb) => eb.fn.countAll<number>().as("n"))
+    .where("deleted_at", "is", null)
+    .executeTakeFirstOrThrow();
   // Every column that names a blob, deduplicated by the union: a blob used by
   // a body and a rendition (a Markdown page's body can be its own Markdown
   // rendition) is checked, sampled and counted once.
@@ -134,7 +148,8 @@ export async function verifyStore(
     .selectFrom("versions")
     .select("body_sha256 as sha256")
     .union(q.selectFrom("renditions").select("markdown_sha256 as sha256"))
-    .union(q.selectFrom("renditions").select("data_sha256 as sha256"));
+    .union(q.selectFrom("renditions").select("data_sha256 as sha256"))
+    .union(q.selectFrom("assets").select("sha256").where("deleted_at", "is", null));
   const missing: string[] = [];
   // Reservoir sample of present blobs, so the whole list is never in memory.
   const reservoir: string[] = [];
@@ -183,6 +198,7 @@ export async function verifyStore(
   // scan the tables once per problem.
   const bodyUses = new Map<string, VersionUse[]>();
   const renditionUses = new Map<string, RenditionUse[]>();
+  const assetUses = new Map<string, AssetUse[]>();
   const add = <T>(map: Map<string, T[]>, sha: string, use: T) => {
     const list = map.get(sha) ?? [];
     list.push(use);
@@ -207,6 +223,14 @@ export async function verifyStore(
       .orderBy("v.page_id")
       .orderBy("v.number")
       .execute();
+    const assets = await q
+      .selectFrom("assets")
+      .select(["id", "page_id", "sha256"])
+      .where("sha256", "in", shas)
+      .where("deleted_at", "is", null)
+      .orderBy("id")
+      .execute();
+    for (const { sha256, ...use } of assets) add(assetUses, sha256, use);
     const wanted = new Set(shas);
     for (const { markdown_sha256, data_sha256, ...use } of renditions) {
       if (wanted.has(markdown_sha256))
@@ -221,13 +245,16 @@ export async function verifyStore(
     const kinds: BlobKind[] = [];
     if (versions.length) kinds.push("body");
     if (renditions.length) kinds.push("rendition");
-    return { ...b, kinds, versions, renditions };
+    const assets = assetUses.get(b.sha256) ?? [];
+    if (assets.length) kinds.push("asset");
+    return { ...b, kinds, versions, renditions, assets };
   });
   problems.sort((a, b) => a.sha256.localeCompare(b.sha256));
   return {
     ok: problems.length === 0,
     versions: Number(counted.n),
     renditions: Number(renditionsCounted.n),
+    assets: Number(assetsCounted.n),
     blobs: distinct,
     rehashed: reservoir.length,
     problems,

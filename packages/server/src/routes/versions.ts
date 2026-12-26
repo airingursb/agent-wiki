@@ -77,6 +77,7 @@ export function versionRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
               access: loaded.access,
             }),
             unchanged: out.unchanged,
+            ...(out.missingAssets.length > 0 ? { missing_assets: out.missingAssets } : {}),
           },
         };
       },

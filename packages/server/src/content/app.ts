@@ -13,12 +13,15 @@
  */
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { isId, relativeAssetUrls } from "@awiki/core";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { appOrigin, passKey } from "../config.js";
 import { diagrams } from "../diagrams/index.js";
 import type { AppDeps } from "../http/env.js";
 import { escapeHtml } from "../http/html.js";
+import { getVersionAsset } from "../store/assets.js";
+import type { Ctx } from "../store/context.js";
 import { readCtx } from "../store/tx.js";
 import { getVersion } from "../store/versions.js";
 import { verifyPass } from "./pass.js";
@@ -44,10 +47,13 @@ export function contentCsp(appOriginValue: string, external: "https" | "none" = 
 }
 
 function securityHeaders(c: Context, deps: AppDeps): void {
-  c.header(
-    "Content-Security-Policy",
-    contentCsp(appOrigin(deps.config), deps.config.contentExternal),
-  );
+  // A route may have set a stricter one (assets).
+  if (!c.res.headers.has("Content-Security-Policy")) {
+    c.header(
+      "Content-Security-Policy",
+      contentCsp(appOrigin(deps.config), deps.config.contentExternal),
+    );
+  }
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "no-referrer");
   c.header("Cross-Origin-Resource-Policy", "cross-origin");
@@ -77,6 +83,24 @@ export function markdownDocument(source: string, title: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:15px/1.6 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem}pre{white-space:pre-wrap;font:inherit}</style></head><body><pre class="awiki-md">${escapeHtml(source)}</pre></body></html>`;
 }
 
+/** The whole file, or the one byte range asked for: Safari plays video only that way. */
+function sendRange(c: Context, bytes: Uint8Array): Response {
+  const body = bytes as Uint8Array<ArrayBuffer>;
+  c.header("Accept-Ranges", "bytes");
+  const m = /^bytes=(\d{0,15})-(\d{0,15})$/.exec(c.req.header("Range") ?? "");
+  if (!m || (m[1] === "" && m[2] === "")) return c.body(body);
+  const size = body.length;
+  // `bytes=-500` means the last 500.
+  const start = m[1] === "" ? Math.max(0, size - Number(m[2])) : Number(m[1]);
+  const end = m[1] === "" || m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+  if (start > end || start >= size) {
+    c.header("Content-Range", `bytes */${size}`);
+    return c.body(null, 416);
+  }
+  c.header("Content-Range", `bytes ${start}-${end}/${size}`);
+  return c.body(body.subarray(start, end + 1), 206);
+}
+
 export function createContentApp(deps: AppDeps): Hono {
   const app = new Hono();
   let bridge: Promise<Buffer | null> | undefined;
@@ -95,11 +119,17 @@ export function createContentApp(deps: AppDeps): Hono {
     return c.body(new Uint8Array(bytes));
   });
 
+  /** The version a pass names, or undefined for every kind of bad pass. */
+  async function passed(ctx: Ctx, raw: string) {
+    const pass = verifyPass(passKey(deps.config), raw, ctx.now());
+    const version = pass ? await getVersion(ctx, pass.v) : undefined;
+    return pass && version?.page_id === pass.p ? version : undefined;
+  }
+
   app.get("/c/:pass/index.html", async (c) => {
     const ctx = readCtx(deps.db, deps.clock);
-    const pass = verifyPass(passKey(deps.config), c.req.param("pass"), ctx.now());
-    const version = pass ? await getVersion(ctx, pass.v) : undefined;
-    if (!pass || !version || version.page_id !== pass.p) return c.text("Not found", 404);
+    const version = await passed(ctx, c.req.param("pass"));
+    if (!version) return c.text("Not found", 404);
     const bytes = await deps.blobs.get(version.body_sha256);
     if (!bytes) return c.text("Not found", 404);
     const text = new TextDecoder("utf-8").decode(bytes);
@@ -108,11 +138,32 @@ export function createContentApp(deps: AppDeps): Hono {
       return c.text("Not found", 404);
     }
     const html =
-      version.kind === "md" ? markdownDocument(text, version.title) : await diagrams.render(text);
+      version.kind === "md"
+        ? markdownDocument(text, version.title)
+        : relativeAssetUrls(await diagrams.render(text));
     c.header("Content-Type", "text/html; charset=utf-8");
     // The pass names one immutable version (§8.6).
     c.header("Cache-Control", "private, max-age=600, immutable");
     return c.body(injectBridge(html, appOrigin(deps.config)));
+  });
+
+  // Assets this version uses, as recorded when it was published (§14.1, D44).
+  app.get("/c/:pass/assets/:asset_id", async (c) => {
+    const ctx = readCtx(deps.db, deps.clock);
+    const version = await passed(ctx, c.req.param("pass"));
+    const id = c.req.param("asset_id");
+    const asset =
+      version && isId("asset", id) ? await getVersionAsset(ctx, version.id, id) : undefined;
+    const bytes = asset && (await deps.blobs.get(asset.sha256));
+    if (!asset || !bytes) return c.text("Not found", 404);
+    c.header("Content-Type", asset.mime);
+    c.header("Cache-Control", "private, max-age=600, immutable");
+    // Opened on its own, an SVG is a document: no scripts, no network.
+    c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    // The page runs with an opaque origin, so its own `fetch`, fonts and canvas need this. The
+    // pass in the address is what gives access.
+    c.header("Access-Control-Allow-Origin", "*");
+    return sendRange(c, bytes);
   });
 
   app.notFound((c) => c.text("Not found", 404));

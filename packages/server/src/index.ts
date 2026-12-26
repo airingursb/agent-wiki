@@ -7,6 +7,7 @@ import { ANONYMOUS, authMiddleware } from "./http/auth.js";
 import type { AppDeps, AppEnv } from "./http/env.js";
 import { loginLimiter } from "./http/login-limiter.js";
 import { accountRoutes } from "./routes/accounts.js";
+import { assetRoutes } from "./routes/assets.js";
 import { authRoutes } from "./routes/auth.js";
 import { commentRoutes } from "./routes/comments.js";
 import { contentAccessRoutes, unlockLimiter } from "./routes/content-access.js";
@@ -82,6 +83,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     notificationRoutes(app, deps);
     pageRoutes(app, deps);
     versionRoutes(app, deps);
+    assetRoutes(app, deps);
     grantRoutes(app, deps);
     sharingRoutes(app, deps, sharing);
     searchRoutes(app, deps);

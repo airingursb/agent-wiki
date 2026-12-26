@@ -5,6 +5,7 @@
 import {
   type Actor,
   AwikiError,
+  assetRefs,
   canCreateIn,
   editDenial,
   isSlideDeck,
@@ -17,6 +18,7 @@ import type { BlobStore } from "./blobs/index.js";
 import { sha256Hex } from "./blobs/index.js";
 import type { PagesTable, SpacesTable, VersionsTable } from "./db/schema.js";
 import { denialError } from "./http/pages.js";
+import { linkAssets } from "./store/assets.js";
 import { recordBlob } from "./store/blobs.js";
 import type { Ctx } from "./store/context.js";
 import { appendEvent } from "./store/events.js";
@@ -120,6 +122,8 @@ export interface PublishOutcome {
   page: PagesTable;
   version: VersionsTable;
   unchanged: boolean;
+  /** Assets the body names that readers won't see (D44). */
+  missingAssets: string[];
 }
 
 /** `POST /pages` (§7.3 create branch). Run in a transaction, after `storeBody`. */
@@ -206,6 +210,7 @@ export async function createPage(
     forced: false,
     provenance: provenanceFor(w, input, false),
   });
+  const missingAssets = await linkAssets(ctx, w.actor, page, version.id, assetRefs(input.content));
   if (input.links) await setPageLinks(ctx, page.id, input.links, w.actor.userId);
   const live = (await getPage(ctx, page.id)) as PagesTable;
   await appendEvent(ctx, {
@@ -218,7 +223,7 @@ export async function createPage(
       note: version.note,
     },
   });
-  return { page: live, version, unchanged: false };
+  return { page: live, version, unchanged: false, missingAssets };
 }
 
 /** Adds the message and `next` commands of §7.4 to the store's `stale_base` conflict. */
@@ -311,7 +316,9 @@ export async function publishVersion(
     live.title === title &&
     (input.visibility === undefined || input.visibility === page.visibility)
   ) {
-    return { page, version: live, unchanged: true };
+    // An asset may have been uploaded or shared since: publishing again picks it up.
+    const missingAssets = await linkAssets(ctx, w.actor, page, live.id, assetRefs(input.content));
+    return { page, version: live, unchanged: true, missingAssets };
   }
 
   await recordBlob(ctx, body.sha256, body.bytes.byteLength);
@@ -340,6 +347,7 @@ export async function publishVersion(
       .where("id", "=", page.id)
       .execute();
   }
+  const missingAssets = await linkAssets(ctx, w.actor, page, version.id, assetRefs(input.content));
   const updated = (await getPage(ctx, page.id)) as PagesTable;
   await appendEvent(ctx, {
     type: "page.published",
@@ -353,5 +361,5 @@ export async function publishVersion(
       unchanged: false,
     },
   });
-  return { page: updated, version, unchanged: false };
+  return { page: updated, version, unchanged: false, missingAssets };
 }

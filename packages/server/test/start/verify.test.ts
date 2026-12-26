@@ -7,6 +7,9 @@ import { DiskBlobStore } from "../../src/blobs/disk.js";
 import type { BlobStore } from "../../src/blobs/store.js";
 import type { RenditionsTable, VersionsTable } from "../../src/db/schema.js";
 import { verifyStore } from "../../src/start/verify.js";
+import { insertAsset, softDeleteAsset } from "../../src/store/assets.js";
+import { recordBlob } from "../../src/store/blobs.js";
+import { transaction } from "../../src/store/tx.js";
 import { fakeS3, s3Store } from "../helpers/fake-s3.js";
 import { ENGINES, useDb } from "../store/harness.js";
 import { seedPages, seedRenditions } from "./seed.js";
@@ -79,6 +82,7 @@ for (const engine of ENGINES) {
           ok: true,
           versions: 4,
           renditions: 0,
+          assets: 0,
           blobs: 3,
           rehashed: 3,
           problems: [],
@@ -101,6 +105,7 @@ for (const engine of ENGINES) {
             sha256: sha,
             problem: "missing",
             kinds: ["body"],
+            assets: [],
             versions: seeded.versions
               .filter((v) => v.body_sha256 === sha)
               .map((v) => ({ id: v.id, page_id: v.page_id, number: v.number })),
@@ -170,6 +175,7 @@ for (const engine of ENGINES) {
           ok: true,
           versions: 2,
           renditions: 2,
+          assets: 0,
           blobs: 5,
           rehashed: 5,
           problems: [],
@@ -190,6 +196,7 @@ for (const engine of ENGINES) {
               sha256: sha,
               problem: "missing",
               kinds: ["rendition"],
+              assets: [],
               versions: [],
               renditions: [use(row, "markdown")],
             },
@@ -213,6 +220,7 @@ for (const engine of ENGINES) {
               sha256: sha,
               problem: "corrupt",
               kinds: ["rendition"],
+              assets: [],
               versions: [],
               renditions: rows
                 .map((row) => use(row, "data"))
@@ -268,6 +276,7 @@ for (const engine of ENGINES) {
           ok: true,
           versions: 2,
           renditions: 1,
+          assets: 0,
           blobs: 3,
           rehashed: 3,
         });
@@ -280,6 +289,7 @@ for (const engine of ENGINES) {
             sha256: sha,
             problem: "missing",
             kinds: ["body", "rendition"],
+            assets: [],
             versions: [{ id: first.id, page_id: first.page_id, number: 1 }],
             renditions: [
               {
@@ -329,9 +339,9 @@ for (const engine of ENGINES) {
 
         const r = await verifyStore(db, store, { sample: 0 });
         expect(r.problems).toHaveLength(5);
-        // Two counts + one page of hashes + the empty page + one uses batch
-        // (a versions and a renditions query).
-        expect(seen).toHaveLength(6);
+        // Three counts + one page of hashes + the empty page + one uses batch
+        // (a versions, a renditions and an assets query).
+        expect(seen).toHaveLength(8);
         const byVersion = (sha: string) =>
           versions
             .filter((v) => v.body_sha256 === sha)
@@ -342,6 +352,7 @@ for (const engine of ENGINES) {
             sha256: sha,
             problem: "missing",
             kinds: ["body"],
+            assets: [],
             versions: byVersion(sha),
             renditions: [],
           })),
@@ -351,8 +362,57 @@ for (const engine of ENGINES) {
         seen.length = 0;
         const paged = await verifyStore(db, store, { sample: 0, pageSize: 2 });
         expect(paged.problems).toEqual(r.problems);
-        // Two counts + 3 full/partial pages + the empty page + 3 uses batches of two queries.
-        expect(seen).toHaveLength(12);
+        // Three counts + 3 full/partial pages + the empty page + 3 uses batches of three queries.
+        expect(seen).toHaveLength(16);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+  });
+}
+
+for (const engine of ENGINES) {
+  describe(`verifyStore on ${engine.name}: asset blobs (D44)`, () => {
+    const t = useDb(engine);
+    it("checks the files of assets that aren't deleted", async () => {
+      const root = await mkdtemp(join(tmpdir(), "awiki-verify-"));
+      try {
+        const store = new DiskBlobStore(root);
+        const { versions } = await seedPages(t.db(), t.clock, store, ["<p>a</p>"]);
+        const page = await t
+          .db()
+          .kysely.selectFrom("pages")
+          .selectAll()
+          .where("id", "=", (versions[0] as VersionsTable).page_id)
+          .executeTakeFirstOrThrow();
+        const ref = await store.put(new TextEncoder().encode("a picture"));
+        const asset = await transaction(t.db(), async (ctx) => {
+          await recordBlob(ctx, ref.sha256, ref.size);
+          return insertAsset(ctx, {
+            sha256: ref.sha256,
+            size: ref.size,
+            mime: "image/png",
+            filename: null,
+            alt: null,
+            ownerId: page.owner_id,
+            spaceId: page.space_id,
+            pageId: page.id,
+          });
+        });
+        expect(await verifyStore(t.db(), store)).toMatchObject({ ok: true, assets: 1, blobs: 2 });
+        await rm(join(root, ref.sha256.slice(0, 2), ref.sha256.slice(2, 4), ref.sha256));
+        expect((await verifyStore(t.db(), store, { sample: 0 })).problems).toEqual([
+          {
+            sha256: ref.sha256,
+            problem: "missing",
+            kinds: ["asset"],
+            versions: [],
+            renditions: [],
+            assets: [{ id: asset.id, page_id: page.id }],
+          },
+        ]);
+        await transaction(t.db(), (ctx) => softDeleteAsset(ctx, asset.id));
+        expect(await verifyStore(t.db(), store)).toMatchObject({ ok: true, assets: 0, blobs: 1 });
       } finally {
         await rm(root, { recursive: true, force: true });
       }
