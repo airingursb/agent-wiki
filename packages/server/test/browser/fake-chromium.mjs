@@ -70,6 +70,15 @@ function answer({ method, params, sessionId }) {
     case "Runtime.evaluate": {
       const css = /textContent = ("(?:[^"\\]|\\.)*")/.exec(params.expression);
       if (css) page.style = JSON.parse(css[1]);
+      if (params.expression.includes("getBoundingClientRect")) {
+        page.anchor = JSON.parse(
+          params.expression.slice(params.expression.lastIndexOf(")({") + 2, -1),
+        );
+        const lost = page.anchor.css === "#lost";
+        return {
+          result: { value: lost ? null : { x: 100, y: 2000, width: 300, height: 50, density: 2 } },
+        };
+      }
       const html = params.expression.includes("outerHTML");
       return {
         result: {
@@ -84,6 +93,8 @@ function answer({ method, params, sessionId }) {
         data: b64(`%PDF-fake ${JSON.stringify({ ...page, params, args: process.argv.slice(2) })}`),
       };
     case "Page.captureScreenshot":
+      if (params.format === "png")
+        return { data: b64(JSON.stringify({ anchor: page.anchor, clip: params.clip })) };
       return {
         data: Buffer.from([0xff, 0xd8, 0xff, 0xe0, params.clip.width & 255]).toString("base64"),
       };

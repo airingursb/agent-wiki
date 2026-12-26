@@ -33,6 +33,33 @@ function pdfOptions(v: VersionsTable, paper: unknown, landscape: unknown): PdfOp
   return { paper: chosen, landscape: landscape === true && chosen !== "slide" };
 }
 
+/** The file of an export; never as something that could run here. */
+export async function sendExport(
+  c: Context<AppEnv>,
+  deps: AppDeps,
+  row: VersionExportsTable,
+  disposition: string,
+  forever: boolean,
+): Promise<Response> {
+  const bytes = await deps.blobs.get(row.sha256);
+  if (!bytes) {
+    throw new AwikiError("unavailable", "This file is missing from the blob store.", {
+      hint: "An operator should check the blob store (`awiki server verify`).",
+    });
+  }
+  return new Response(Buffer.from(bytes), {
+    headers: {
+      "Content-Type": row.mime,
+      "Content-Disposition": disposition,
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cache-Control": forever ? "private, max-age=86400" : "no-cache",
+      ETag: `"${row.sha256}"`,
+      "X-Request-Id": c.get("requestId"),
+    },
+  });
+}
+
 export function exportRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
   const P = API_PREFIX;
   const read = () => readCtx(deps.db, deps.clock);
@@ -79,31 +106,6 @@ export function exportRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     return c.json(pdfJson(page, version, o, "pending"), 202);
   });
 
-  async function send(
-    c: Context<AppEnv>,
-    row: VersionExportsTable,
-    disposition: string,
-    forever: boolean,
-  ): Promise<Response> {
-    const bytes = await deps.blobs.get(row.sha256);
-    if (!bytes) {
-      throw new AwikiError("unavailable", "This file is missing from the blob store.", {
-        hint: "An operator should check the blob store (`awiki server verify`).",
-      });
-    }
-    return new Response(Buffer.from(bytes), {
-      headers: {
-        "Content-Type": row.mime,
-        "Content-Disposition": disposition,
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
-        "Cache-Control": forever ? "private, max-age=86400" : "no-cache",
-        ETag: `"${row.sha256}"`,
-        "X-Request-Id": c.get("requestId"),
-      },
-    });
-  }
-
   app.get(`${P}/pages/:page_id/pdf`, async (c) => {
     const ctx = read();
     const { page, version } = await versionOf(c, ctx, c.req.query("version"));
@@ -119,7 +121,7 @@ export function exportRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         details: { reason: "not_made" },
       });
     }
-    return send(c, row, `attachment; filename="${page.slug}.pdf"`, true);
+    return sendExport(c, deps, row, `attachment; filename="${page.slug}.pdf"`, true);
   });
 
   app.get(`${P}/pages/:page_id/cover`, async (c) => {
@@ -133,6 +135,6 @@ export function exportRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
         details: { reason: "not_made" },
       });
     }
-    return send(c, row, "inline", raw !== undefined);
+    return sendExport(c, deps, row, "inline", raw !== undefined);
   });
 }

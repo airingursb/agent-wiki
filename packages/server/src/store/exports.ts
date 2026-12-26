@@ -1,4 +1,4 @@
-/** PDFs and covers made from versions (0018, §14.5, §14.6, D47). */
+/** PDFs, covers and pictures of comments made from versions (0018, §14.5, §14.6, §11.4, D47, D48). */
 import type { PagesTable, VersionExportsTable, VersionsTable } from "../db/schema.js";
 import type { Ctx } from "./context.js";
 import { type Enqueued, enqueueJob, retryFailedJob } from "./jobs.js";
@@ -14,6 +14,8 @@ export interface PdfOptions {
 export const PDF_JOB = "pdf";
 export const COVER_JOB = "cover";
 export const COVER = "cover";
+export const CROP_JOB = "crop";
+export const cropKind = (commentId: string) => `crop:${commentId}`;
 /** A PDF that failed is tried again when someone asks after this long. */
 const RETRY_AFTER_MS = 10 * 60_000;
 
@@ -31,6 +33,13 @@ export async function enqueuePdf(ctx: Ctx, versionId: string, o: PdfOptions): Pr
     key,
     payload: { version_id: versionId, ...o } satisfies PdfPayload,
   });
+}
+
+/** `commentId` is a thread's root. */
+export async function enqueueCrop(ctx: Ctx, commentId: string): Promise<Enqueued> {
+  const key = cropKind(commentId);
+  await retryFailedJob(ctx, key, RETRY_AFTER_MS);
+  return enqueueJob(ctx, { type: CROP_JOB, key, payload: { comment_id: commentId } });
 }
 
 /** In the publish transaction, like the render job. */

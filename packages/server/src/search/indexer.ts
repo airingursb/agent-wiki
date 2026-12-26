@@ -16,6 +16,7 @@ import type { PagesTable, SearchChunksTable, VersionsTable } from "../db/schema.
 import { readRendition } from "../rendition.js";
 import type { Ctx } from "../store/context.js";
 import { findPageBySlug, getPage } from "../store/pages.js";
+import { getRenditionRow } from "../store/renditions.js";
 import { getSpaceByName } from "../store/spaces.js";
 import { type Clock, readCtx, transaction } from "../store/tx.js";
 import { getVersion } from "../store/versions.js";
@@ -146,6 +147,9 @@ export class SearchIndexer {
     const { db, clock } = this.deps;
     const version = await getVersion(readCtx(db, clock), page.live_version_id as string);
     if (!version) return;
+    // An app's text comes from the render job; until then only its title is found.
+    const unread =
+      version.kind === "app" && !(await getRenditionRow(readCtx(db, clock), version.id));
     const markdown = await this.text(version);
     const built = indexRows(version.title, page.slug, markdown);
     const rows: Insertable<SearchChunksTable>[] = built.rows.map((r) => ({
@@ -160,6 +164,8 @@ export class SearchIndexer {
         const now = await getPage(tx, page.id);
         // Published again meanwhile: the next pass takes the newer version.
         if (now?.live_version_id !== version.id || now.slug !== page.slug) return;
+        // The app's text came while this ran: the render job wakes us for it.
+        if (unread && (await getRenditionRow(tx, version.id))) return;
         const state = { version_id: version.id, slug: page.slug, indexer: INDEXER };
         // First, because its row lock keeps two processes from indexing one page at once.
         await tx.q
@@ -182,7 +188,6 @@ export class SearchIndexer {
 
   private async text(version: VersionsTable): Promise<string> {
     const { db, blobs, clock } = this.deps;
-    // An app's text comes from the render job; until then only its title is found.
     if (version.kind === "app")
       return (await readRendition(readCtx(db, clock), blobs, version, this.log)).markdown;
     const bytes = await blobs.get(version.body_sha256);

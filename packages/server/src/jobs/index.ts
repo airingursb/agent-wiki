@@ -3,11 +3,11 @@ import { pageFetch } from "../browser/index.js";
 import type { ServerConfig } from "../config.js";
 import type { Db } from "../db/connect.js";
 import type { AppDeps } from "../http/env.js";
-import { COVER_JOB, PDF_JOB } from "../store/exports.js";
+import { COVER_JOB, CROP_JOB, PDF_JOB } from "../store/exports.js";
 import type { Clock } from "../store/tx.js";
 import { appText } from "./app-text.js";
 import { CLEANUP_JOB, cleanupHandler } from "./cleanup.js";
-import { coverHandler, pdfHandler } from "./export.js";
+import { coverHandler, cropHandler, pdfHandler } from "./export.js";
 import { RENDER_JOB, type RenderDeps, renderHandler } from "./render.js";
 import type { JobHandlers } from "./worker.js";
 
@@ -25,6 +25,7 @@ export interface JobDeps {
   /** With it, covers are made and, given a browser, PDFs and the text of apps. */
   config?: ServerConfig;
   chromium?: AppDeps["chromium"];
+  indexer?: RenderDeps["indexer"];
   clock?: Clock;
   log?: (message: string) => void;
 }
@@ -47,9 +48,20 @@ export function jobHandlers(deps: JobDeps): JobHandlers {
     : {};
   return {
     ...handlers,
-    [RENDER_JOB]: renderHandler({ db, blobs, clock, ...app }),
+    [RENDER_JOB]: renderHandler({
+      db,
+      blobs,
+      clock,
+      ...app,
+      ...(deps.indexer ? { indexer: deps.indexer } : {}),
+    }),
     [COVER_JOB]: coverHandler({ deps: appDeps, chromium: chromium ?? null, fetch }),
-    // Without a browser nothing asks for PDFs; ones asked for before stay queued.
-    ...(chromium ? { [PDF_JOB]: pdfHandler({ deps: appDeps, chromium, fetch }) } : {}),
+    // Without a browser nothing asks for PDFs or pictures; ones asked for before stay queued.
+    ...(chromium
+      ? {
+          [PDF_JOB]: pdfHandler({ deps: appDeps, chromium, fetch }),
+          [CROP_JOB]: cropHandler({ deps: appDeps, chromium, fetch }),
+        }
+      : {}),
   };
 }

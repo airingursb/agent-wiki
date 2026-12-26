@@ -39,6 +39,7 @@ import {
   resolveVersion,
 } from "../http/pages.js";
 import { FixedWindowLimiter } from "../http/rate-limit.js";
+import { croppable, noBrowser } from "../jobs/export.js";
 import { commentEvent, reactionEvent, threadEvent } from "../store/comment-events.js";
 import {
   addReaction,
@@ -51,8 +52,11 @@ import {
   setThreadState,
 } from "../store/comments.js";
 import type { Ctx } from "../store/context.js";
+import { cropKind, enqueueCrop, getExport } from "../store/exports.js";
 import { latestHandoffs } from "../store/handoffs.js";
 import { readCtx, transaction } from "../store/tx.js";
+import { getVersion } from "../store/versions.js";
+import { sendExport } from "./exports.js";
 import { rawJson } from "./pages.js";
 
 /** New comments per user: generous for people, a brake for runaway agents. */
@@ -129,6 +133,59 @@ export function commentRoutes(app: Hono<AppEnv>, deps: AppDeps): void {
     });
     return { comment, loaded };
   }
+
+  /** The thread and the version its anchor was made on, when there is something to photograph. */
+  async function cropOf(c: Context<AppEnv>, ctx: Ctx) {
+    const actor = c.get("auth").actor;
+    const id = c.req.param("comment_id") ?? "";
+    const { comment } = await loadComment(ctx, actor, id, { allowDeleted: true });
+    const root = comment.parent_id === null ? comment : await getComment(ctx, comment.thread_id);
+    const version =
+      root?.anchor_version_id && croppable(root.anchor)
+        ? await getVersion(ctx, root.anchor_version_id)
+        : undefined;
+    if (!root || !version) {
+      throw new AwikiError(
+        "invalid_argument",
+        "Only comments on an element, an image or a slide have a picture.",
+        {
+          hint: "This one is on text or on the whole page: `anchor` says which.",
+          details: { field: "comment_id", reason: "no_crop" },
+        },
+      );
+    }
+    return { root, version };
+  }
+
+  app.post(`${P}/comments/:comment_id/crop`, async (c) => {
+    const ctx = read();
+    const { root, version } = await cropOf(c, ctx);
+    const row = await getExport(ctx, version.id, cropKind(root.id));
+    const answer = (state: "pending" | "ready" | "failed") => ({
+      state,
+      comment: root.id,
+      version: { id: version.id, number: version.number },
+      size: row?.size ?? null,
+      url: row ? `${P}/comments/${root.id}/crop` : null,
+    });
+    if (row) return c.json(answer("ready"));
+    if (!deps.chromium) throw noBrowser("pictures of comments");
+    const job = await transaction(deps.db, (tx) => enqueueCrop(tx, root.id), deps.clock);
+    return job.state === "failed" ? c.json(answer("failed")) : c.json(answer("pending"), 202);
+  });
+
+  app.get(`${P}/comments/:comment_id/crop`, async (c) => {
+    const ctx = read();
+    const { root, version } = await cropOf(c, ctx);
+    const row = await getExport(ctx, version.id, cropKind(root.id));
+    if (!row) {
+      throw new AwikiError("not_found", `There is no picture for ${root.id} yet.`, {
+        hint: "Ask for it with `POST /comments/{comment_id}/crop` first.",
+        details: { reason: "not_made" },
+      });
+    }
+    return sendExport(c, deps, row, "inline", true);
+  });
 
   app.get(`${P}/pages/:page_id/comments`, async (c) => {
     const actor = c.get("auth").actor;

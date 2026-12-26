@@ -3,17 +3,20 @@
  * makes of a version, stored once. Like the render job, errors name no page,
  * title or text (hard rule 9).
  */
-import { AwikiError, isId } from "@awiki/core";
+import { type Anchor, AwikiError, isId, parseAnchor } from "@awiki/core";
 import type { Chromium, LoadedPage, PageFetch } from "../browser/chromium.js";
 import { withVersion } from "../browser/index.js";
+import { type Box, cropClip, locateScript } from "../browser/locate.js";
 import type { VersionsTable } from "../db/schema.js";
 import type { AppDeps } from "../http/env.js";
 import { isRaster } from "../http/sniff.js";
 import { getVersionAsset } from "../store/assets.js";
 import { recordBlob } from "../store/blobs.js";
-import type { Ctx } from "../store/context.js";
+import { getComment } from "../store/comments.js";
+import { type Ctx, json } from "../store/context.js";
 import {
   COVER,
+  cropKind,
   getExport,
   insertExport,
   PAPERS,
@@ -36,7 +39,7 @@ export interface ExportDeps {
 const COVER_SIZE = { width: 1200, height: 630 };
 /** Inches, portrait; slides are wider than tall already. */
 const PAPER: Record<Paper, { width: number; height: number; margin: number }> = {
-  a4: { width: 8.27, height: 11.69, margin: 0.4 },
+  a4: { width: 210 / 25.4, height: 297 / 25.4, margin: 0.4 },
   letter: { width: 8.5, height: 11, margin: 0.4 },
   slide: { width: 13.333, height: 7.5, margin: 0 },
 };
@@ -216,10 +219,55 @@ export function coverHandler(o: ExportDeps): JobHandler {
   };
 }
 
+/** Threads whose anchor is something to see: an element, an image, a slide. */
+export function croppable(anchorJson: string | null): Anchor | null {
+  const a = anchorJson === null ? null : parseAnchor(json.parse(anchorJson));
+  return a && a.type !== "page" && a.type !== "text" ? a : null;
+}
+
+export function cropHandler(o: ExportDeps & { chromium: Chromium }): JobHandler {
+  return {
+    timeoutMs: 45_000,
+    maxAttempts: 2,
+    backoffMs: () => 2000,
+    async run(payload, job) {
+      const id = (payload as { comment_id?: unknown } | null)?.comment_id;
+      if (typeof id !== "string") throw new Error("crop payload needs comment_id");
+      const { deps } = o;
+      const ctx = readCtx(deps.db, deps.clock);
+      const comment = await getComment(ctx, id);
+      // A deleted comment can still head a thread with replies.
+      const anchor = comment ? croppable(comment.anchor) : null;
+      if (!anchor || !comment?.anchor_version_id) return;
+      const v = await getVersion(ctx, comment.anchor_version_id);
+      if (!v || (await getExport(ctx, v.id, cropKind(id)))) return;
+      const png = await withVersion(
+        o.chromium,
+        deps,
+        o.fetch,
+        v,
+        { signal: job.signal, width: 1200, height: 900 },
+        async (page) => {
+          const box = (await page.evaluate(locateScript(anchor))) as Box | null;
+          if (!box) throw new Error("the anchor is not on the page");
+          const { data } = await page.send("Page.captureScreenshot", {
+            format: "png",
+            captureBeyondViewport: true,
+            clip: cropClip(box),
+          });
+          return Buffer.from(data as string, "base64");
+        },
+      );
+      const row = { version_id: v.id, kind: cropKind(id), mime: "image/png" };
+      await store(deps, job.signal, row, png);
+    },
+  };
+}
+
 /** `503`: PDFs need a browser on the server. */
-export function noBrowser(): AwikiError {
-  return new AwikiError("unavailable", "This server can't make PDFs: it has no Chromium.", {
-    hint: "Ask its operator to install Chromium (§14.7), or print the page from your browser.",
+export function noBrowser(what = "PDFs"): AwikiError {
+  return new AwikiError("unavailable", `This server can't make ${what}: it has no Chromium.`, {
+    hint: "Ask its operator to install Chromium (§14.7).",
     retryable: false,
     details: { dependency: "chromium" },
   });

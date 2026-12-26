@@ -186,7 +186,7 @@ export async function startServer(
     const browser = chromium ? { chromium } : {};
     const jobs = new JobWorker({
       db,
-      handlers: jobHandlers({ db, blobs, config, log, ...browser }),
+      handlers: jobHandlers({ db, blobs, config, log, indexer, ...browser }),
       log,
     });
     const cleanup = new CleanupScheduler({ db, log, onScheduled: () => jobs.wake() });

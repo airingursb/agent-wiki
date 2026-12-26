@@ -38,6 +38,8 @@ export interface RenderDeps {
   clock?: Clock;
   /** Reads what a web app shows, with a browser (§14.7). Without it, apps get no stored rendition. */
   app?: (v: VersionsTable, signal: AbortSignal) => Promise<Rendition>;
+  /** Told when the text of an app can be indexed. */
+  indexer?: { wake(): void };
 }
 
 /** What one run did: `stored` wrote the row, `exists` found one, `gone` found no version, `skipped` can't read it. */
@@ -95,6 +97,7 @@ export async function renderVersion(
     },
     deps.clock,
   );
+  if (v.kind === "app") deps.indexer?.wake();
   return wrote ? "stored" : "exists";
 }
 

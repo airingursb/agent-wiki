@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Chromium, findChromium } from "../../src/browser/index.js";
+import { type Box, cropClip, locateScript } from "../../src/browser/locate.js";
 import { isPublicAddress, publicFetch } from "../../src/browser/public-fetch.js";
 import { firstParagraph } from "../../src/http/link-preview.js";
 import { createApp, JobWorker, jobHandlers, SearchIndexer } from "../../src/index.js";
@@ -39,7 +40,14 @@ for (const engine of ENGINES) {
         clock: a.clock,
         pollMs: 10,
         log: (m) => log.push(m),
-        handlers: jobHandlers({ db: a.db(), blobs: a.blobs, config, clock: a.clock, chromium }),
+        handlers: jobHandlers({
+          db: a.db(),
+          blobs: a.blobs,
+          config,
+          clock: a.clock,
+          chromium,
+          indexer,
+        }),
       });
       worker.start();
     });
@@ -128,7 +136,7 @@ for (const engine of ENGINES) {
       expect(s.params).toMatchObject({
         printBackground: true,
         preferCSSPageSize: true,
-        paperWidth: 8.27,
+        paperWidth: 210 / 25.4,
       });
       expect(s.args).toContain("--host-resolver-rules=MAP * ~NOTFOUND");
       expect(s.args).not.toContain("--no-sandbox");
@@ -235,9 +243,62 @@ for (const engine of ENGINES) {
       });
       expect(r.markdown).toContain("# Drawn by the app");
       expect(r.checks.map((c: Json) => c.code)).not.toContain("unsupported_kind");
-      await indexer.idle();
-      const hits = await api(p.token, "GET", "/search?q=zanzibar");
+      // The job says so itself; nothing else wakes the index here.
+      const hits = await until(async () => {
+        const h = await api(p.token, "GET", "/search?q=zanzibar");
+        return h.json.body.items.length > 0 && h;
+      });
       expect(hits.json.body.items.map((h: Json) => h.page.id)).toEqual([page]);
+    });
+
+    it("photographs what a comment is about", async () => {
+      const [p, other] = [await person(), await person()];
+      const { json } = await api(p.token, "POST", "/pages", { content: "<h1>x</h1>" });
+      const page = json.page.id;
+      const say = async (anchor: Json, more: Json = {}) =>
+        (await api(p.token, "POST", `/pages/${page}/comments`, { body: "hm", anchor, ...more }))
+          .json.id as string;
+      const crop = async (id: string) =>
+        until(async () => {
+          const r = await api(p.token, "POST", `/comments/${id}/crop`);
+          a.clock.advance(3000);
+          return r.json.state !== "pending" && r;
+        });
+      const anchor = { type: "image", src: "/assets/ast_x", rect: { x: 0, y: 0, w: 0.5, h: 1 } };
+      const root = await say(anchor);
+      const early = await api(p.token, "GET", `/comments/${root}/crop`);
+      expect(early.json.error.details).toEqual({ reason: "not_made" });
+      const r = await crop(root);
+      expect(r.json).toMatchObject({
+        state: "ready",
+        comment: root,
+        version: { number: 1 },
+        url: `/api/v1/comments/${root}/crop`,
+      });
+      const png = await api(p.token, "GET", `/comments/${root}/crop`);
+      expect(png.headers.get("Content-Type")).toBe("image/png");
+      // Twice the size it is shown at, because the image has twice the pixels.
+      expect(JSON.parse(String(png.bytes))).toEqual({
+        anchor,
+        clip: { x: 88, y: 1988, width: 324, height: 74, scale: 2 },
+      });
+      // A reply stands for its thread.
+      const reply = (
+        await api(p.token, "POST", `/pages/${page}/comments`, { body: "y", parent_id: root })
+      ).json.id;
+      expect((await crop(reply)).json.comment).toBe(root);
+
+      const lost = await crop(await say({ type: "element", css: "#lost", tag: "p" }));
+      expect(lost.json).toMatchObject({ state: "failed", url: null });
+      for (const at of [{ type: "page" }, { type: "text", quote: { exact: "x" } }]) {
+        const none = await api(p.token, "POST", `/comments/${await say(at)}/crop`);
+        expect(none.json.error).toMatchObject({
+          code: "invalid_argument",
+          details: { reason: "no_crop" },
+        });
+      }
+      for (const method of ["POST", "GET"])
+        expect((await api(other.token, method, `/comments/${root}/crop`)).status).toBe(404);
     });
 
     it("does without a browser", async () => {
@@ -308,6 +369,26 @@ describe("the browser", () => {
   });
 });
 
+describe("the picture of a comment", () => {
+  it("keeps a margin and a size worth sending", () => {
+    const at = (b: Partial<Box>) =>
+      cropClip({ x: 0, y: 0, width: 100, height: 100, density: 1, ...b });
+    expect(at({})).toEqual({ x: 0, y: 0, width: 112, height: 112, scale: 1 });
+    expect(at({ density: 10 }).scale).toBe(3);
+    const long = at({ width: 1200, height: 50_000 });
+    expect(long.height).toBe(6400);
+    expect(long.height * long.scale).toBe(1600);
+  });
+
+  it("puts an anchor in the script as data", () => {
+    const script = locateScript({ type: "element", css: '"); alert("', tag: "p" });
+    expect(script).toContain(String.raw`"css":"\"); alert(\""`);
+    expect(
+      () => new Function(`return ${script.slice(0, script.lastIndexOf(")({") + 1)}`),
+    ).not.toThrow();
+  });
+});
+
 describe("a page's description", () => {
   it.each([
     ["# T\n\nThe **p99** is [82 ms](https://x.example).\n\nMore.", "The p99 is 82 ms."],
@@ -359,8 +440,8 @@ describe("what pages may load", () => {
 
   it("turns the paper", () => {
     expect(paperSize({ paper: "a4", landscape: true })).toMatchObject({
-      width: 11.69,
-      height: 8.27,
+      width: 297 / 25.4,
+      height: 210 / 25.4,
     });
     expect(paperSize({ paper: "slide", landscape: true })).toMatchObject({ width: 13.333 });
   });
