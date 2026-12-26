@@ -194,7 +194,8 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
   /**
    * The thread the shell asked for, until the reader moves the page. A scroll
    * made while the page is still loading can be lost or left behind by what
-   * loads above it, so it is checked again as the page settles.
+   * loads above it, so it is checked again as the page settles. The thread's
+   * place may not even be parsed yet: then it is scrolled to once it is found.
    */
   let aim: string | null = null;
   const letGo = () => {
@@ -225,6 +226,13 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
       if (aim !== null) settle(rest);
     }, next);
   };
+  const goToAim = () => {
+    const box = boxOf(aim);
+    if (box) {
+      scrollToThread(box);
+      settle([50, 300, 700]);
+    } else if (doc.readyState === "complete") letGo();
+  };
   if (doc.readyState !== "complete")
     win.addEventListener("load", () => settle([0, 300, 700]), { once: true });
 
@@ -244,20 +252,18 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
       if (d.type === "highlight") {
         const next = parseHighlightItems(d.items);
         if (next) {
+          const waiting = aim !== null && !boxOf(aim);
           items = next;
           locate();
+          if (waiting) goToAim();
         }
         return true;
       }
       if (d.type === "focus") {
         active = typeof d.id === "string" ? d.id : null;
         paint();
-        const box = boxOf(active);
-        aim = box ? active : null;
-        if (box) {
-          scrollToThread(box);
-          settle([50, 300, 700]);
-        }
+        aim = active;
+        goToAim();
         return true;
       }
       if (d.type === "clear-selection") {

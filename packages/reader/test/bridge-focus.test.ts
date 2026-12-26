@@ -43,6 +43,22 @@ describe("scrolling to a thread", () => {
     expect(s).toEqual({ y: 2000 - window.innerHeight / 3, calls: 3 });
   });
 
+  it("waits for a place that isn't parsed yet", () => {
+    const state = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
+    const { s, c } = page(0);
+    const el = document.querySelector("p") as HTMLElement;
+    const anchor = { type: "element", css: "#target", tag: "p", text: "p99 is 82 ms" };
+    const highlight = { type: "highlight", items: [{ id: T1, anchor, resolved: false }] };
+    el.remove();
+    c.handle(highlight);
+    c.handle({ type: "focus", id: T1 });
+    expect(s.calls).toBe(0);
+    document.body.append(el);
+    state.mockReturnValue("interactive");
+    c.handle(highlight);
+    expect(s).toEqual({ y: 2000 - window.innerHeight / 3, calls: 1 });
+  });
+
   it("leaves the page alone once the reader moves it", () => {
     const { s, c } = page(1);
     c.handle({ type: "focus", id: T1 });
