@@ -543,8 +543,22 @@ body,
   justify-content: space-between;
 }
 @media (max-width: 720px) {
+  .awiki-home-bar {
+    gap: 10px;
+  }
+  /* The name is still there for screen readers. */
   .awiki-home-bar .brand {
     width: auto;
+    font-size: 0;
+  }
+  .awiki-home-bar .search {
+    min-width: 0;
+  }
+  .awiki-home-bar .key {
+    display: none;
+  }
+  .awiki-home-body {
+    align-content: flex-start;
   }
   .awiki-home-nav {
     max-width: none;
@@ -577,6 +591,7 @@ body,
   }
   .pages:not(.trash) td.row-actions {
     display: flex;
+    width: auto;
   }
   .pages:not(.trash) .where {
     display: none;

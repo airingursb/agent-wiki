@@ -249,6 +249,36 @@ test("comments on an element and on an area of a picture (§11.1)", async ({ pag
   await expect(frame.locator("[data-awiki-pick]")).toHaveCount(0);
 });
 
+test("presenting and the page list on a phone", async ({ browser }) => {
+  const viewport = { width: 390, height: 780 };
+  const context = await browser.newContext({ viewport, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const { frame } = await open(page, DECK, "Pocket talk", viewport);
+  const bar = page.locator(".awiki-deck");
+  await expect(bar.locator(".n")).toHaveText("1 / 10");
+  await shot(page, "phone-slides");
+  await bar.getByRole("button", { name: "Present" }).tap();
+  await bar.getByRole("button", { name: "Speaker notes" }).tap();
+  const notes = page.locator(".awiki-deck-notes");
+  await expect(notes).toContainText("Notes for 1: breathe.");
+  await expect(frame.locator("[data-awiki-current] h1")).toHaveText("Topic 1");
+  await shot(page, "phone-present");
+  // The slide keeps its shape and the notes are under it, not over it.
+  const slide = await page.locator(".awiki-frame").boundingBox();
+  const under = await notes.boundingBox();
+  expect((slide?.y ?? 0) + (slide?.height ?? 0)).toBeLessThanOrEqual((under?.y ?? 0) + 1);
+  await bar.getByRole("button", { name: /^Exit/ }).tap();
+  await expect(notes).toHaveCount(0);
+
+  await page.goto(`${app}/`);
+  const row = page.locator("tbody tr", { hasText: "Pocket talk" });
+  await expect(row).toBeVisible();
+  await shot(page, "phone-home");
+  // Nothing is wider than the screen.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await context.close();
+});
+
 test("picking on a phone", async ({ browser }) => {
   const context = await browser.newContext({
     viewport: { width: 390, height: 780 },
