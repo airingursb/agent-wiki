@@ -94,6 +94,8 @@ export interface PageSummary {
   space: { name: string };
   owner: { handle: string; display_name: string };
   live: { number: number } | null;
+  /** The picture of the page, when it has one (§14.6). */
+  cover?: string | null;
   updated_at: number;
   /** Set on pages in the trash, with `purge_at` (D34). */
   deleted_at?: number | null;
@@ -161,6 +163,53 @@ export function listPages(
 
 export function signOut(): Promise<void> {
   return call("POST", "/auth/logout", {});
+}
+
+/** A pass for one version, made now (§8.3): what small slides load. */
+export async function freshUrl(pageId: string, version: string): Promise<string> {
+  const pass = await call<{ url: string }>("POST", `/pages/${enc(pageId)}/passes`, { version });
+  return pass.url;
+}
+
+/** A file of a page (§14.1). The name is user-written: render as text. */
+export interface Asset {
+  id: string;
+  filename: string | null;
+  mime: string;
+  size: number;
+  use?: { live: boolean; versions: number[] };
+}
+
+export async function listAssets(pageId: string): Promise<Asset[]> {
+  const out: Asset[] = [];
+  let cursor = "";
+  do {
+    const r = await call<{ items: Asset[]; next_cursor: string | null }>(
+      "GET",
+      `/pages/${enc(pageId)}/assets?limit=100${cursor ? `&cursor=${enc(cursor)}` : ""}`,
+    );
+    out.push(...r.items);
+    cursor = r.next_cursor ?? "";
+  } while (cursor && out.length < 1000);
+  return out;
+}
+
+export function deleteAsset(id: string): Promise<void> {
+  return call("DELETE", `/assets/${enc(id)}`);
+}
+
+export interface Pdf {
+  state: "pending" | "ready" | "failed";
+  size: number | null;
+  url: string | null;
+}
+
+/** Asks for a PDF, or how far it is (§14.5): the same call for both. */
+export function requestPdf(
+  pageId: string,
+  o: { version: string; paper?: "a4" | "letter"; landscape?: boolean },
+): Promise<Pdf> {
+  return call("POST", `/pages/${enc(pageId)}/pdf`, o);
 }
 
 /** A folder (D31). Names are user-written: render as text. */

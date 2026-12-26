@@ -13,7 +13,14 @@ import { AccountMenu } from "./AccountMenu.js";
 import { FolderActions, FolderNav, useFolders } from "./Folders.js";
 import { ICONS, Icon } from "./icons.js";
 import type { HomeInput } from "./input.js";
-import { KIND_TAG, PageTable } from "./PageTable.js";
+import {
+  KIND_TAG,
+  type Layout,
+  PageGrid,
+  PageTable,
+  savedLayout,
+  saveLayout,
+} from "./PageTable.js";
 import { NewSpace, SpaceGear, SpaceIcon } from "./Spaces.js";
 import { searchFor, TextMatches } from "./TextMatches.js";
 import { TrashTable } from "./Trash.js";
@@ -34,6 +41,8 @@ interface Note {
 export function Home({ input }: { input: HomeInput }) {
   const [view, setView] = useState<View>({ type: "all" });
   const [kind, setKind] = useState<PageKind | null>(null);
+  const [layout, setLayout] = useState<Layout>(savedLayout);
+  const Pages = layout === "grid" ? PageGrid : PageTable;
   const [q, setQ] = useState("");
   const [query, setQuery] = useState<PageListQuery>({});
   const [items, setItems] = useState<PageSummary[] | null>(null);
@@ -285,6 +294,25 @@ export function Home({ input }: { input: HomeInput }) {
             <span class="sort">
               {view.type === "trash" ? "Newest deletion first" : "Newest first"}
             </span>
+            {view.type !== "trash" && (
+              <span class="layouts">
+                {(["list", "grid"] as const).map((l) => (
+                  <button
+                    type="button"
+                    key={l}
+                    aria-pressed={layout === l}
+                    aria-label={l === "list" ? "List" : "Grid"}
+                    title={l === "list" ? "List" : "Grid"}
+                    onClick={() => {
+                      setLayout(l);
+                      saveLayout(l);
+                    }}
+                  >
+                    <Icon d={ICONS[l]} />
+                  </button>
+                ))}
+              </span>
+            )}
           </fieldset>
           {note && (
             <p class="note" role="status">
@@ -325,7 +353,7 @@ export function Home({ input }: { input: HomeInput }) {
             />
           )}
           {items && items.length > 0 && view.type !== "trash" && (
-            <PageTable
+            <Pages
               items={items}
               me={input.me.handle}
               targets={targets}
