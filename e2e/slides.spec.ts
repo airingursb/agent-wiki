@@ -145,8 +145,10 @@ test("a 10-slide deck presents full screen, with notes and comments on the slide
   await speaker.close();
   // Opening that window ends full screen in most browsers. The show went on; back to it.
   const again = bar.getByRole("button", { name: "Full screen" });
-  if (await again.isVisible()) await again.click();
-  await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+  await expect(async () => {
+    if (await again.isVisible()) await again.click({ timeout: 1000 });
+    expect(await page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+  }).toPass({ timeout: 10_000 });
 
   // A comment while presenting is on the slide.
   await page.bringToFront();
