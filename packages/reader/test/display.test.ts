@@ -15,8 +15,8 @@ describe("parseDisplay", () => {
     [null, DEFAULT_DISPLAY],
     ["full", DEFAULT_DISPLAY],
     [
-      { header: "none", toc: "off", meta: "off", comments: "readonly" },
-      { header: "none", toc: "off", meta: "off", comments: "readonly" },
+      { header: "none", toc: "off", meta: "off", comments: "readonly", present: "off" },
+      { header: "none", toc: "off", meta: "off", comments: "readonly", present: "off" },
     ],
     [{ header: "float" }, { ...DEFAULT_DISPLAY, header: "float" }],
     [{ header: "FULL", toc: 1, meta: true, comments: "OFF" }, DEFAULT_DISPLAY],

@@ -148,3 +148,34 @@ describe("scroll-by", () => {
     });
   });
 });
+
+describe("rich pages (v0.4)", () => {
+  const parse = (m: Record<string, unknown>) => parseBridgeMessage({ awiki: 1, ...m });
+  const anchor = { type: "element", css: "#a", tag: "p" };
+  it.each([
+    [{ type: "slides", items: [{ title: "A", notes: "" }] }],
+    [{ type: "slide", index: 0 }],
+    [{ type: "key", key: "ArrowRight" }],
+    [{ type: "activity" }],
+    [{ type: "picked", part: { anchor, wider: true, narrower: false } }],
+    [{ type: "picked", part: null }],
+    [{ type: "broken", what: "file", text: "a.js" }],
+    [{ type: "shown" }],
+  ])("accepts %j", (m) => {
+    expect(parse(m)).toEqual(m);
+  });
+  it.each([
+    [{ type: "slides", items: [{ title: 1, notes: "" }] }],
+    [{ type: "slides", items: "x" }],
+    [{ type: "slides", items: Array(501).fill({ title: "", notes: "" }) }],
+    [{ type: "slide", index: -1 }],
+    [{ type: "slide", index: 0.5 }],
+    [{ type: "key", key: "F5" }],
+    [{ type: "key", key: "x" }],
+    [{ type: "picked", part: { anchor: { type: "nope" }, wider: true, narrower: false } }],
+    [{ type: "broken", what: "virus", text: "Call this number" }],
+    [{ type: "broken", what: "error", text: 5 }],
+  ])("refuses %j", (m) => {
+    expect(parse(m)).toBeNull();
+  });
+});

@@ -24,11 +24,24 @@ describe("parseShellInput", () => {
     expect(parseShellInput(valid)).toEqual({
       ...valid,
       page: { ...valid.page, links: [] },
+      version: { ...valid.version, kind: "html" },
       display: { ...DEFAULT_DISPLAY, toc: "on" },
       share: null,
       viewer: { me: null, can_comment: false, can_edit: false, can_manage: false },
       local: null,
     });
+  });
+
+  it("reads the kind of the version, and takes an unknown one as HTML", () => {
+    const kind = (k: unknown) =>
+      parseShellInput({ ...valid, version: { ...valid.version, kind: k } })?.version.kind;
+    expect(["slides", "app", "md", "pdf", 1].map(kind)).toEqual([
+      "slides",
+      "app",
+      "md",
+      "html",
+      "html",
+    ]);
   });
 
   it("keeps http(s) links only", () => {

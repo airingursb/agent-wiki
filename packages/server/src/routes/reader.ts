@@ -274,6 +274,7 @@ async function shellPage(
     version: {
       id: version.id,
       number: version.number,
+      kind: version.kind,
       created_at: version.created_at,
       author: author
         ? { handle: author.handle, display_name: author.display_name }

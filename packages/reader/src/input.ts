@@ -21,6 +21,8 @@ export interface ShellInput {
   version: {
     id: string;
     number: number;
+    /** Absent from older servers: treated as `html`. */
+    kind?: PageKind;
     /** ms since epoch (D27). */
     created_at: number;
     author: { handle: string; display_name: string };
@@ -41,6 +43,9 @@ export interface ShellInput {
    */
   local?: { file: string } | null | undefined;
 }
+
+export type PageKind = "html" | "md" | "slides" | "app";
+const KINDS = ["html", "md", "slides", "app"] as const;
 
 export interface PageLink {
   rel: string;
@@ -154,6 +159,7 @@ export function parseShellInput(raw: unknown): ShellInput | null {
     version: {
       id: vid,
       number,
+      kind: KINDS.find((k) => k === version.kind) ?? "html",
       created_at: createdAt,
       author: { handle, display_name: displayName },
     },
