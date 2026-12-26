@@ -57,7 +57,7 @@ Because the pass is in the **path**, relative URLs inside the page inherit it:
 | Path under `/c/<pass>/` | Serves |
 | --- | --- |
 | `index.html` | the version body, with the bridge script injected (§8.4) and `/assets/…` references rewritten to `assets/…` |
-| `assets/ast_…` | an asset belonging to the page (§14.1) |
+| `assets/ast_…` | an asset this version uses, as recorded when it was published (§14.1) |
 | `<any path>` | for `app` pages: the file at that path in the bundle (§14.4) |
 
 ## 8.4 Bridge script

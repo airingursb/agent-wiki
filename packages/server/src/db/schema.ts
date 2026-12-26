@@ -205,6 +205,26 @@ export interface GrantsTable {
   created_at: number;
 }
 
+/** Uploaded files (0016, D44). `page_id` null: only the owner can read it. */
+export interface AssetsTable {
+  id: string;
+  sha256: string;
+  size: number;
+  mime: string;
+  filename: string | null;
+  alt: string | null;
+  owner_id: string;
+  space_id: string;
+  page_id: string | null;
+  created_at: number;
+  deleted_at: number | null;
+}
+
+export interface VersionAssetsTable {
+  version_id: string;
+  asset_id: string;
+}
+
 export interface EventsTable {
   seq: Generated<number>;
   id: string;
@@ -361,6 +381,8 @@ export interface Database {
   page_aliases: PageAliasesTable;
   versions: VersionsTable;
   renditions: RenditionsTable;
+  assets: AssetsTable;
+  version_assets: VersionAssetsTable;
   grants: GrantsTable;
   folders: FoldersTable;
   folder_items: FolderItemsTable;
@@ -580,6 +602,20 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
     "decided_at",
     "created_at",
   ],
+  assets: [
+    "id",
+    "sha256",
+    "size",
+    "mime",
+    "filename",
+    "alt",
+    "owner_id",
+    "space_id",
+    "page_id",
+    "created_at",
+    "deleted_at",
+  ],
+  version_assets: ["version_id", "asset_id"],
   events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],
   jobs: [
     "id",

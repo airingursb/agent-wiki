@@ -165,7 +165,7 @@ Terms: *contract files* = `api/openapi.yaml`, `packages/server/migrations/0001_i
 | Inline image extracted to an asset | > 64 KiB |
 | Asset upload | 50 MiB |
 | App bundle | 200 MiB, 5,000 files |
-| Quota | 1 GiB per personal space, 5 GiB per team space |
+| Quota (assets) | 1 GiB per personal space, 5 GiB per team space |
 | Comment body | 10,000 chars |
 | Note | 200 chars |
 | Rate limits | 60 writes/min, 600 reads/min per actor; 10 publishes/min per page |
@@ -395,6 +395,19 @@ All configurable (`limits.*`, §18.2).
   - **`invalid_diagram`** is a rendition check, not a publish error: a report with one broken diagram is still worth publishing. The message gives the diagram's number and line, never its text.
   - **A page that brings its own Mermaid is left alone**, so no existing page changes its look.
 - Why: diagrams work on every deployment, with no script in the page and nothing for readers to download.
+- Status: **proposed**.
+
+### D44. Assets: who can see one, and how a page shows it
+
+- Context: §14.1 let the content origin serve an asset "if it belongs to the page in the pass, or to no page and is owned by the page owner". That breaks a page that reuses another page's image, and lets an editor show the owner's unattached uploads by guessing ids.
+- **Decisions**:
+  - **`version_assets`** is written when a version is published: the assets its body names that the publisher can read. The content origin serves those and nothing else. The publisher could have uploaded the same bytes again, so this gives no one more than they had. An asset an earlier version of the page already uses stays usable by the page's other editors.
+  - **An asset uploaded before its page exists** belongs to nobody but its owner, and moves to the page when its owner publishes one that uses it. The CLI needs this to take large inline images out of a new page.
+  - **Raw body, not multipart**, as for avatars: one file per request, metadata in the query.
+  - **Same bytes, same page → same asset.** Retries need no idempotency key, and publishing an unchanged file with inline images gives the same body again, so the unchanged check (§7.7) still works.
+  - **Unknown assets don't block publishing**; they come back as `missing_assets`.
+  - **Quota per space**, counting assets that aren't deleted. Page bodies don't count.
+  - **No upload in the reader** for page assets: after an upload the page's source still has to change, which is the agent's work. Rule 1 (CLI parity) isn't affected.
 - Status: **proposed**.
 
 ### D23. Groups later

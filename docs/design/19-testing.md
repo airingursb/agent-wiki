@@ -7,7 +7,7 @@
 | `core` unit | ids, selectors, errors, permissions, rendition, diff3, untrusted | Vitest; table tests; snapshot fixtures in `packages/core/test/fixtures/` |
 | Permission equivalence | `canRead` ≡ `readableWhere` | Property test over random actors × pages in in-memory SQLite (§12.4) |
 | Server | Every route | Real Hono app via `app.request`, in-memory SQLite, `MemoryBlobStore` or temp `DiskBlobStore`; no mocking of our own storage |
-| Postgres | Same server suite | CI job with a Postgres service, `AWIKI_TEST_DATABASE_URL` |
+| Postgres | Same server suite | CI job with a Postgres service, `AWIKI_TEST_PG_URL` |
 | CLI | Commands end to end | Built binary against a test server on a random port; assert `--json` stdout, stderr error body, exit code |
 | Reader | Shell + bridge | Playwright against a test server: anchors, re-anchoring, sandbox escape attempts |
 | Security | §16.1 threats | A fixture page that tries T1/T2 attacks; tests assert they fail |

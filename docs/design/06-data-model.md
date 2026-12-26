@@ -309,17 +309,24 @@ CREATE INDEX handoffs_target ON handoffs (target_user_id, state);
 ### Assets (v0.4)
 
 ```sql
-CREATE TABLE assets (
+CREATE TABLE assets (                            -- (0016, D44)
   id          TEXT PRIMARY KEY,                   -- ast_…
   sha256      TEXT NOT NULL REFERENCES blobs(sha256),
   size        INTEGER NOT NULL,
-  mime        TEXT NOT NULL,
+  mime        TEXT NOT NULL,                      -- from the bytes
   filename    TEXT,
   alt         TEXT,
   owner_id    TEXT NOT NULL REFERENCES users(id),
-  page_id     TEXT REFERENCES pages(id),          -- permission follows this page
+  space_id    TEXT NOT NULL REFERENCES spaces(id),-- whose quota it uses
+  page_id     TEXT REFERENCES pages(id),          -- read access follows this page; null: owner only
   created_at  INTEGER NOT NULL,
   deleted_at  INTEGER
+);
+
+CREATE TABLE version_assets (                    -- which assets a version shows; written at publish
+  version_id  TEXT NOT NULL REFERENCES versions(id),
+  asset_id    TEXT NOT NULL REFERENCES assets(id),
+  PRIMARY KEY (version_id, asset_id)
 );
 ```
 

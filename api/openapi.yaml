@@ -48,6 +48,8 @@ tags:
     description: Folders organise pages within a space without changing who can see them (§12.8, D31).
   - name: pages
     description: Publishing, reading and managing pages (§7, §8).
+  - name: assets
+    description: Images, video and files that pages use (§14.1, D44).
   - name: search
     description: Search and related pages (§13.3, §13.4, D39).
   - name: access
@@ -2159,6 +2161,176 @@ paths:
         "500": { $ref: "#/components/responses/Internal" }
 
   # ───────────────────────────── search (D39) ─────────────────────────────
+  /assets:
+    get:
+      tags: [assets]
+      operationId: listAssets
+      summary: The assets I uploaded
+      description: Newest first, without deleted ones. CLI `awiki asset ls`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of assets.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetList" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "500": { $ref: "#/components/responses/Internal" }
+    post:
+      tags: [assets]
+      operationId: uploadAsset
+      summary: Upload an asset
+      description: |
+        The raw file as the body, at most 50 MiB (`413` otherwise; D18). The type is worked
+        out from the bytes, not from `Content-Type`. With `page`, it belongs to that page
+        (`canEdit`) and whoever can read the page can read it. Without, only its owner can,
+        until they publish a page that uses it: then it belongs to that page.
+
+        Use the returned `url` in the page: `<img src="/assets/ast_…">`.
+
+        Uploading the same bytes to the same page again returns the asset that is already
+        there with `200`, so a repeated upload is safe without an `Idempotency-Key`.
+
+        Over the space's quota (1 GiB personal, 5 GiB team; D18): `413 payload_too_large`,
+        `details: { reason: "quota", limit, used, size }`. CLI `awiki asset put <file>`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - name: page
+          in: query
+          schema: { $ref: "#/components/schemas/PageId" }
+        - name: filename
+          in: query
+          description: Kept as a base name; directories are dropped.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: alt
+          in: query
+          description: What the image shows, for people who can't see it and for agents.
+          schema: { type: string, maxLength: 500 }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: The page already has these bytes; this is that asset.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "201":
+          description: Uploaded.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /assets/{asset_id}:
+    get:
+      tags: [assets]
+      operationId: getAsset
+      summary: One asset
+      description: |
+        For its owner, readers of its page, and readers of any page with a version that uses
+        it; `404` for everyone else. CLI `awiki asset get <ast_…>`.
+      parameters:
+        - $ref: "#/components/parameters/AssetIdPath"
+      responses:
+        "200":
+          description: The asset.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [assets]
+      operationId: deleteAsset
+      summary: Delete an asset
+      description: |
+        Its owner, or anyone who can edit its page. Refused with `409 conflict`, `details:
+        { reason: "referenced", referenced_by: [{ page, version }] }`, while the live version of a
+        page uses it; pages the caller can't read are counted in `details.hidden` instead of
+        named. Older versions that used it show a missing image afterwards. Deleting twice
+        succeeds. CLI `awiki asset rm <ast_…>`.
+      security: [{ bearer: [] }, { session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AssetIdPath"
+      responses:
+        "204":
+          description: Deleted.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /assets/{asset_id}/content:
+    get:
+      tags: [assets]
+      operationId: getAssetContent
+      summary: An asset's bytes
+      description: |
+        Same access as `GET /assets/{asset_id}`. Raster images are served with their type;
+        everything else, SVG included, only as a download. Never runs as a document (hard
+        rule 7). Pages don't use this route: they get assets from the content origin.
+      parameters:
+        - $ref: "#/components/parameters/AssetIdPath"
+      responses:
+        "200":
+          description: The bytes.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            ETag:
+              description: The sha256, quoted.
+              schema: { type: string }
+          content:
+            image/*: { schema: { type: string, format: binary } }
+            application/octet-stream: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/assets:
+    get:
+      tags: [assets]
+      operationId: listPageAssets
+      summary: Assets of a page
+      description: |
+        `canRead`. The assets that belong to the page and the ones its versions use from other
+        pages, newest first, without deleted ones. CLI `awiki asset ls --page <page>`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of assets, each with `use`.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetList" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
   /search:
     get:
       tags: [search]
@@ -3095,6 +3267,11 @@ components:
       required: true
       description: A page id. Other selector forms go through `/resolve` first.
       schema: { $ref: "#/components/schemas/PageId" }
+    AssetIdPath:
+      name: asset_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/AssetId" }
     AccessRequestIdPath:
       name: access_request_id
       in: path
@@ -4421,6 +4598,49 @@ components:
             type: boolean,
             description: "`true`: identical to the live version; nothing created (§7.7).",
           }
+        missing_assets:
+          type: array
+          description: |
+            Assets the body names that readers won't see: they don't exist, were deleted, or
+            the publisher can't read them. Absent when there are none.
+          items: { $ref: "#/components/schemas/AssetId" }
+
+    # ── assets ──
+    AssetId: { type: string, pattern: "^ast_[0-9a-hjkmnp-tv-z]{12}$" }
+    Asset:
+      type: object
+      required: [id, url, page_id, filename, alt, mime, size, sha256, owner, created_at]
+      properties:
+        id: { $ref: "#/components/schemas/AssetId" }
+        url:
+          type: string
+          description: What a page's HTML uses, `/assets/ast_…`.
+        page_id:
+          description: The page it belongs to; `null` while only its owner can read it.
+          oneOf: [{ $ref: "#/components/schemas/PageId" }, { type: "null" }]
+        filename: { type: [string, "null"], maxLength: 200 }
+        alt: { type: [string, "null"], maxLength: 500 }
+        mime: { type: string, description: From the bytes., examples: ["image/png"] }
+        size: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        owner: { $ref: "#/components/schemas/UserRef" }
+        created_at: { type: integer }
+        use:
+          type: object
+          description: "Only in `GET /pages/{page_id}/assets`: where this page uses it."
+          required: [live, versions]
+          properties:
+            live: { type: boolean, description: "The live version uses it, so it can't be deleted." }
+            versions:
+              type: array
+              description: Numbers of the page's versions that use it, newest first, at most 20.
+              items: { type: integer, minimum: 1 }
+    AssetList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Asset" } }
+        next_cursor: { type: [string, "null"] }
 
     # ── renditions ──
     Rendition:

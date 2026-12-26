@@ -2,14 +2,16 @@
 
 ## 14.1 Assets (v0.4)
 
-Images, video and attachments used by pages.
+Images, video and attachments used by pages (D44).
 
-- Upload: `awiki asset put chart.png --page <page> [--alt "…"]` → `POST /assets` (multipart, ≤ 50 MiB initial) → `{ id: "ast_…", url: "/assets/ast_…" }`. Bytes go to the blob store; the row records mime (sniffed, not trusted from the client), size, alt, owner, page.
-- Reference from pages as `/assets/ast_…`. When serving content (§8.3) these become `assets/ast_…` under the pass path; the content origin serves an asset only if it belongs to the page in the pass (or to no page and is owned by the page owner).
-- **Inline image extraction**: `awiki publish` replaces `data:` URIs larger than 64 KiB in `<img src>` and CSS `url()` with uploaded assets, so page bodies stay small and images are cacheable (`--keep-inline-images` to skip).
-- Delete: soft; refused while the live version references it (`conflict`, `details.referenced_by`).
-- Quotas: per user and per space (initial: 1 GiB / 5 GiB), D18.
-- Reading back: `awiki asset get <ast_> -o file`, or `--from <page>` to fetch all assets a page references plus a `manifest.json`.
+- **Upload**: `awiki asset put chart.png --page <page> [--alt "…"]` → `POST /assets?page=…&filename=…&alt=…` with the raw bytes (≤ 50 MiB) → `{ id: "ast_…", url: "/assets/ast_…", … }`. The type comes from the bytes. The same bytes on the same page give the same asset again.
+- **Belonging**: an asset belongs to a page and is readable by that page's readers. One uploaded without a page is its owner's alone, until they publish a page that uses it; then it belongs to that page.
+- **Reference** it from pages as `/assets/ast_…`. Publishing records which assets the version uses (`version_assets`), for those the publisher can read; the others come back as `missing_assets` and the CLI warns about them. When serving the page (§8.3), the references become `assets/ast_…` under the pass path, and the content origin serves exactly the recorded ones. So a page can show an image of another page its author can read, and nobody can name an id to see something that isn't theirs.
+- **Inline image extraction**: `awiki publish` uploads `data:` images larger than 64 KiB in `src`, `poster` and CSS `url()` and puts their `/assets/…` address in the published body, so bodies stay small and images are cacheable (`--keep-inline-images` to skip). The local file isn't changed.
+- **Delete**: soft; refused while a live version uses it (`conflict`, `details.referenced_by`). Older versions then show a missing image.
+- **Quotas**: per space, 1 GiB personal and 5 GiB team, D18.
+- **Reading back**: `awiki asset get <ast_> -o file`, or `awiki asset get --from <page> -o dir` for every asset a page's version uses, plus a `manifest.json`.
+- **In the browser** assets can be seen, downloaded and deleted; uploading is for agents and the CLI.
 
 ## 14.2 Mermaid (v0.4)
 
