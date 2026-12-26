@@ -116,8 +116,8 @@ export async function serverVerify(ctx: Ctx, args: ParsedArgs): Promise<Output> 
   throw new FailedWithReport(
     new AwikiError("verify_failed", `verify found ${found}.`, {
       hint: ctx.json
-        ? "The report on stdout lists every problem, its kinds (body, rendition) and the versions and renditions (page id, number, version id) that use each blob."
-        : "The lines above list every problem, its kinds (body, rendition) and the versions and renditions that use each blob; run again with --json for the full machine-readable report.",
+        ? "The report on stdout lists every problem, its kinds (body, app_file, rendition, asset, export) and what uses each blob: versions, renditions, PDFs and covers (page id, number, version id) and assets (asset id, page id)."
+        : "The lines above list every problem, its kinds (body, app_file, rendition, asset, export) and what uses each blob (versions, renditions, assets, PDFs and covers); run again with --json for the full machine-readable report.",
       details: {
         missing_blobs: missing,
         corrupt_blobs: corrupt,

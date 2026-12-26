@@ -8,6 +8,7 @@ import {
   type Database,
   type Db,
   DiskBlobStore,
+  insertAsset,
   insertPage,
   migrate,
   openPostgres,
@@ -53,12 +54,16 @@ interface Seeded {
   shas: string[];
   /** The render job's rows, one per version. */
   renditions: Database["renditions"][];
+  /** An image uploaded to the first page. */
+  asset: Database["assets"];
+  assetBytes: Uint8Array;
 }
 
 /**
  * Two pages, published the way the server does (blob first, then the rows),
  * each with the rendition the render job stores. HTML pages have no data, so
- * the two renditions share one data blob: 5 blobs in all.
+ * the two renditions share one data blob; plus an asset on the first page:
+ * 6 blobs in all.
  */
 async function seed(db: Db, blobs: DiskBlobStore): Promise<Seeded> {
   const { user, space } = await transaction(
@@ -68,6 +73,7 @@ async function seed(db: Db, blobs: DiskBlobStore): Promise<Seeded> {
   );
   const shas: string[] = [];
   const renditions: Database["renditions"][] = [];
+  const pages: string[] = [];
   for (const body of ["<p>first</p>", "<p>second</p>"]) {
     const ref = await blobs.put(new TextEncoder().encode(body));
     shas.push(ref.sha256);
@@ -83,6 +89,7 @@ async function seed(db: Db, blobs: DiskBlobStore): Promise<Seeded> {
           ownerId: user.id,
           visibility: "private",
         });
+        pages.push(page.id);
         return appendVersion(ctx, page, {
           kind: "html",
           title: "T",
@@ -105,7 +112,26 @@ async function seed(db: Db, blobs: DiskBlobStore): Promise<Seeded> {
         .executeTakeFirstOrThrow(),
     );
   }
-  return { shas, renditions };
+  const assetBytes = new TextEncoder().encode("a picture");
+  const ref = await blobs.put(assetBytes);
+  const asset = await transaction(
+    db,
+    async (ctx) => {
+      await recordBlob(ctx, ref.sha256, ref.size);
+      return insertAsset(ctx, {
+        sha256: ref.sha256,
+        size: ref.size,
+        mime: "image/png",
+        filename: "a.png",
+        alt: null,
+        ownerId: user.id,
+        spaceId: space.id,
+        pageId: pages[0] as string,
+      });
+    },
+    clock,
+  );
+  return { shas, renditions, asset, assetBytes };
 }
 
 const blobPath = (root: string, sha: string) => join(root, sha.slice(0, 2), sha.slice(2, 4), sha);
@@ -123,6 +149,8 @@ for (const engine of engines) {
     let env: Record<string, string>;
     let shas: string[];
     let renditions: Database["renditions"][];
+    let asset: Database["assets"];
+    let assetBytes: Uint8Array;
     const verify = (...extra: string[]) =>
       run(
         ["server", "verify", "--data", data, "--blobs", `disk:${blobsDir}`, ...extra],
@@ -144,7 +172,7 @@ for (const engine of engines) {
           : openSqlite(join(data, "awiki.sqlite"));
       try {
         await migrate(db);
-        ({ shas, renditions } = await seed(db, new DiskBlobStore(blobsDir)));
+        ({ shas, renditions, asset, assetBytes } = await seed(db, new DiskBlobStore(blobsDir)));
       } finally {
         await db.close();
       }
@@ -166,9 +194,9 @@ for (const engine of engines) {
         ok: true,
         versions: 2,
         renditions: 2,
-        assets: 0,
-        blobs: 5,
-        rehashed: 5,
+        assets: 1,
+        blobs: 6,
+        rehashed: 6,
         problems: [],
         database: engine.name,
         blob_store: "disk",
@@ -177,7 +205,7 @@ for (const engine of engines) {
       const human = await verify();
       expect(human.code).toBe(0);
       expect(human.stdout).toMatch(
-        /^ok: 2 versions, 2 renditions, 0 assets, 5 blobs all present, 5 re-hashed/,
+        /^ok: 2 versions, 2 renditions, 1 assets, 6 blobs all present, 6 re-hashed/,
       );
     });
 
@@ -229,7 +257,7 @@ for (const engine of engines) {
         expect(human.stdout).toMatch(
           new RegExp(`missing body +${sha}  pg_\\S+ v1 \\(v_\\S+\\) body`),
         );
-        expect(human.stdout).toMatch(/FAILED: 1 of 5 blobs missing or corrupt \(1 body\)/);
+        expect(human.stdout).toMatch(/FAILED: 1 of 6 blobs missing or corrupt \(1 body\)/);
         expect(human.stderr).toMatch(
           /^error: verify found 1 missing and 0 corrupt blobs\.\n.*--json/,
         );
@@ -300,7 +328,7 @@ for (const engine of engines) {
         expect(human.stdout).toMatch(
           new RegExp(`missing rendition +${sha}  pg_\\S+ v1 \\(${row.version_id}\\) markdown`),
         );
-        expect(human.stdout).toMatch(/FAILED: 1 of 5 blobs missing or corrupt \(1 rendition\)/);
+        expect(human.stdout).toMatch(/FAILED: 1 of 6 blobs missing or corrupt \(1 rendition\)/);
       } finally {
         await writeFile(file, bytes);
       }
@@ -332,6 +360,73 @@ for (const engine of engines) {
         expect((await verify("--sample", "0")).code).toBe(0);
       } finally {
         await writeFile(file, bytes);
+      }
+    });
+
+    it("exits 9 and lists a deleted asset blob as kind asset, with its page (#169)", async () => {
+      const file = blobPath(blobsDir, asset.sha256);
+      await rm(file);
+      try {
+        const r = await verify("--json");
+        expect(r.code).toBe(9);
+        expect(JSON.parse(r.stderr).error).toMatchObject({
+          code: "verify_failed",
+          message: "verify found 1 missing and 0 corrupt blobs.",
+          details: {
+            missing_blobs: 1,
+            corrupt_blobs: 0,
+            quick_check_problems: engine.name === "sqlite" ? 0 : null,
+          },
+        });
+        expect(JSON.parse(r.stdout).problems).toEqual([
+          {
+            sha256: asset.sha256,
+            problem: "missing",
+            kinds: ["asset"],
+            versions: [],
+            app_versions: [],
+            renditions: [],
+            assets: [{ id: asset.id, page_id: asset.page_id }],
+            exports: [],
+          },
+        ]);
+        const human = await verify();
+        expect(human.code).toBe(9);
+        expect(human.stdout).toMatch(
+          new RegExp(`missing asset +${asset.sha256}  ${asset.id} on ${asset.page_id} asset`),
+        );
+        expect(human.stdout).toMatch(/FAILED: 1 of 6 blobs missing or corrupt \(1 asset\)/);
+      } finally {
+        await writeFile(file, assetBytes);
+      }
+      expect((await verify()).code).toBe(0);
+    });
+
+    it("exits 9 and lists a corrupted asset blob when it is re-hashed (#169)", async () => {
+      const file = blobPath(blobsDir, asset.sha256);
+      await writeFile(file, "tampered");
+      try {
+        const r = await verify("--json");
+        expect(r.code).toBe(9);
+        expect(JSON.parse(r.stderr).error).toMatchObject({
+          code: "verify_failed",
+          message: "verify found 0 missing and 1 corrupt blob.",
+          details: { missing_blobs: 0, corrupt_blobs: 1 },
+        });
+        expect(JSON.parse(r.stdout).problems).toMatchObject([
+          {
+            sha256: asset.sha256,
+            problem: "corrupt",
+            kinds: ["asset"],
+            assets: [{ id: asset.id, page_id: asset.page_id }],
+          },
+        ]);
+        expect((await verify()).stdout).toMatch(
+          new RegExp(`corrupt asset +${asset.sha256}  ${asset.id} on pg_`),
+        );
+        expect((await verify("--sample", "0")).code).toBe(0);
+      } finally {
+        await writeFile(file, assetBytes);
       }
     });
 
@@ -373,8 +468,8 @@ for (const engine of engines) {
           ok: true,
           versions: 2,
           renditions: 2,
-          assets: 0,
-          blobs: 5,
+          assets: 1,
+          blobs: 6,
         });
 
         const human = await run(
@@ -469,10 +564,12 @@ for (const engine of engines) {
 }
 
 describe("awiki server help", () => {
-  it("says verify checks bodies and renditions, and describes the kinds", async () => {
+  it("says verify checks bodies, renditions and assets, and describes the kinds", async () => {
     const help = await run(["server", "--help"], ioFor(tmpdir()));
     expect(help.stdout).toMatch(/version body \(versions\.body_sha256\), a file of an app/);
     expect(help.stdout).toMatch(/renditions\.markdown_sha256, data_sha256/);
+    expect(help.stdout).toMatch(/an asset \(assets\.sha256, unless deleted\)/);
+    expect(help.stdout).toMatch(/missing asset +3f2a… {2}ast_… on pg_… asset/);
     expect(help.stdout).toMatch(/Avatars are\s+not checked/);
     expect(help.stdout).toMatch(
       /kinds: \("body" \| "app_file" \| "rendition" \| "asset" \| "export"\)\[\]/,

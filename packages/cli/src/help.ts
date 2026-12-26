@@ -121,7 +121,8 @@ verify: the restore check. On SQLite it first runs PRAGMA quick_check. Then
 every blob a version body (versions.body_sha256), a file of an app
 (version_files.sha256), a rendition (renditions.markdown_sha256, data_sha256),
 an asset (assets.sha256, unless deleted) or a PDF or cover
-(version_exports.sha256) names must be in the blob store, and a random sample of those blobs is read back and re-hashed. Avatars are
+(version_exports.sha256) names must be in the blob store, and a random sample
+of all those blobs is read back and re-hashed. Avatars are
 not checked. Works on SQLite and Postgres, disk and S3; it only reads. To
 check a restored backup, put it at <dir>/awiki.sqlite and pass --data <dir>
 (and --blobs disk:<copy> if the blobs are elsewhere).
@@ -132,6 +133,7 @@ check a restored backup, put it at <dir>/awiki.sqlite and pass --data <dir>
 When something is wrong, each missing or corrupt blob is printed with its
 kinds (body, app_file, rendition, asset, export) and what uses it, e.g.
   missing rendition      3f2a…  pg_… v2 (v_…) markdown
+  missing asset          3f2a…  ast_… on pg_… asset
 stderr gets the error object (code verify_failed,
 "verify found N missing and M corrupt blobs", details { missing_blobs,
 corrupt_blobs, quick_check_problems }) and the exit code is 9. Restore another
@@ -162,7 +164,8 @@ assets: [{ id, page_id }],
 exports: [{ version_id, page_id, number, kind: "cover" | "pdf:a4" | … }] }] }
 on stdout, also when it fails. versions, renditions and assets count rows; blobs
 counts distinct blobs (one used by a body and a rendition counts once);
-versions in a problem are the bodies that use it. quick_check is ["ok"] on a
+versions in a problem are the bodies that use it; an asset's page_id is null
+when it is on no page. quick_check is ["ok"] on a
 sound SQLite file and null on Postgres.
 
 Examples:
