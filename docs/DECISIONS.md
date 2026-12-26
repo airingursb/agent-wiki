@@ -432,6 +432,17 @@ All configurable (`limits.*`, §18.2).
   - **Tool failures are results** (`isError`), protocol mistakes are JSON-RPC errors, as MCP asks.
 - Status: **proposed**.
 
+### D47. Headless Chromium: how it is run and what it may reach
+
+- Context: PDFs, covers and the text of apps need a browser on the server. It runs pages written by anyone who can publish, inside the server's network, so a page could try to reach what readers can't: the database, a cloud metadata address, the wiki's own API.
+- **Decisions**:
+  - **DevTools protocol over a pipe, no library.** Puppeteer and Playwright are large and pull in a browser of their own; we need about ten commands (`packages/server/src/browser/`). The operator installs Chromium.
+  - **The browser has no network.** Names resolve to nothing, and every request is intercepted and answered by the server: the content origin by calling the content app in-process, `https:` through a fetch that checks the address it connects to. It also means the server needn't be able to reach its own public URL.
+  - **Not a job API.** `POST /pages/:id/pdf` can be repeated and says `pending`, `ready` or `failed`; readers never see job ids.
+  - **Exports in their own table**, not as assets: they are derived, belong to a version, and shouldn't use up a quota.
+  - **Not in the default Docker image** (it adds about 400 MB); `--build-arg CHROMIUM=1` builds one with it.
+- Status: **proposed**.
+
 ### D23. Groups later
 
 - **Recommendation**: no groups in v0.x; grants are per user. A `groups` table with plugin-provided membership (e.g. chat groups, IdP groups) comes after v0.5.

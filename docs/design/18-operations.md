@@ -32,7 +32,8 @@ Precedence: flags > env > config file (`--config awiki.toml`) > defaults. The fi
 | `embeddings` / `AWIKI_EMBEDDINGS` | `none` | `openai-compatible:<base url>:<model>` turns on semantic search (§13.3, D41). **Page text, private pages included, and search queries are then sent to that server**; use one you run yourself, or one you trust with all of it |
 | `embeddings_dims`, `embeddings_min` / `AWIKI_EMBEDDINGS_DIMS`, `AWIKI_EMBEDDINGS_MIN` | `512`, `0.3` | Vector length to ask for (`0`: the model's own), and the least similarity that counts as a match |
 | `AWIKI_EMBEDDINGS_KEY` (env only) | none | API key for the embeddings server |
-| `chromium` / `AWIKI_CHROMIUM` | auto-detect | path, or `off` |
+| `chromium` / `AWIKI_CHROMIUM` | auto-detect | path, or `off`; PDFs, covers and the text of apps (§14.7) |
+| `chromium_sandbox` / `AWIKI_CHROMIUM_SANDBOX` | `on` | `off` where the container forbids it (§14.7) |
 | `content.external` | `https` | `https` or `none` (§16.2) |
 | `signup` | `invite` | `open`, `invite`, `oidc-only` |
 | `limits.*` | see D18 | body size, uploads, quotas, rate limits |
@@ -75,7 +76,7 @@ awiki server verify --database-url "$DATABASE_URL" --blobs "s3://bucket/blobs?en
 
 | Data | Kept |
 | --- | --- |
-| Versions, renditions, assets, blobs | Forever, unless their page is purged: a purged page's versions, renditions and assets are deleted with it (an asset another page still shows goes back to its owner). Blobs stay until GC of unreferenced blobs (later) |
+| Versions, renditions, PDFs, covers, assets, blobs | Forever, unless their page is purged: a purged page's versions, renditions, PDFs, covers and assets are deleted with it (an asset another page still shows goes back to its owner). Blobs stay until GC of unreferenced blobs (later) |
 | Soft-deleted pages | 30 days, then purged (rows; blobs stay until GC) |
 | Idempotency keys | 7 days (D4) |
 | App file uploads (who sent which file) | 7 days; a file no page has by then must be sent again (blobs stay until GC) |

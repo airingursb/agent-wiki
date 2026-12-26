@@ -231,6 +231,17 @@ export interface VersionFilesTable {
   sha256: string;
 }
 
+/** PDFs and covers made from a version (0018, D47). */
+export interface VersionExportsTable {
+  version_id: string;
+  /** `cover`, or `pdf:<paper>[:landscape]`. */
+  kind: string;
+  sha256: string;
+  size: number;
+  mime: string;
+  created_at: number;
+}
+
 /** Who uploaded which file in the last 7 days, ahead of a publish (0017, D45). */
 export interface BlobUploadsTable {
   user_id: string;
@@ -398,6 +409,7 @@ export interface Database {
   version_assets: VersionAssetsTable;
   version_files: VersionFilesTable;
   blob_uploads: BlobUploadsTable;
+  version_exports: VersionExportsTable;
   grants: GrantsTable;
   folders: FoldersTable;
   folder_items: FolderItemsTable;
@@ -633,6 +645,7 @@ export const TABLES: Record<keyof Database, readonly string[]> = {
   version_assets: ["version_id", "asset_id"],
   version_files: ["version_id", "sha256"],
   blob_uploads: ["user_id", "sha256", "created_at"],
+  version_exports: ["version_id", "kind", "sha256", "size", "mime", "created_at"],
   events: ["seq", "id", "type", "page_id", "actor_id", "payload", "created_at"],
   jobs: [
     "id",

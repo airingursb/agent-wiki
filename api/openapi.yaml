@@ -1943,6 +1943,105 @@ paths:
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
+  /pages/{page_id}/pdf:
+    post:
+      tags: [pages]
+      operationId: requestPdf
+      summary: Make a PDF of a version
+      description: |
+        `canRead` (§14.5). A headless browser on the server prints the page; the text stays
+        selectable. Safe to repeat: the answer says how far it is, so call it again until
+        `state` is `ready`, then fetch `url`. A version's PDF is made once per paper size and
+        orientation.
+
+        A server without Chromium answers `503 unavailable`, `details.dependency: "chromium"`.
+        CLI `awiki pdf <page>`.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                version: { type: string, description: "`3`, `v3` or `v_…`. Default: the live version." }
+                paper: { $ref: "#/components/schemas/Paper" }
+                landscape: { type: boolean, default: false }
+      responses:
+        "200":
+          description: "`ready`, or `failed`: the page could not be printed."
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pdf" }
+        "202":
+          description: "`pending`: being made."
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pdf" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      tags: [pages]
+      operationId: getPdf
+      summary: A PDF that was made before
+      description: |
+        `canRead`. The file `POST /pages/{page_id}/pdf` made for the same version, paper and
+        orientation; `404` when there is none yet.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/VersionQuery"
+        - name: paper
+          in: query
+          schema: { $ref: "#/components/schemas/Paper" }
+        - name: landscape
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: The PDF, as an attachment.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
+  /pages/{page_id}/cover:
+    get:
+      tags: [pages]
+      operationId: getCover
+      summary: The picture of a page in lists and link previews
+      description: |
+        `canRead` (§14.6). 1200×630, or the image the page names with
+        `<meta property="og:image" content="/assets/ast_…">`. `404` when the page has none:
+        covers of other pages need Chromium on the server. `Page.cover` has the address.
+      parameters:
+        - $ref: "#/components/parameters/PageIdPath"
+        - $ref: "#/components/parameters/VersionQuery"
+      responses:
+        "200":
+          description: The image.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            image/*: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
   /pages/{page_id}/diff:
     get:
       tags: [pages]
@@ -4521,6 +4620,7 @@ components:
           display,
           links,
           live,
+          cover,
           created_at,
           updated_at,
           deleted_at,
@@ -4540,6 +4640,12 @@ components:
         display: { $ref: "#/components/schemas/Display" }
         links: { $ref: "#/components/schemas/PageLinks" }
         live: { $ref: "#/components/schemas/VersionRef" }
+        cover:
+          type: [string, "null"]
+          description: |
+            Address of its picture (`GET /pages/{page_id}/cover`), of the newest version that
+            has one; null when there is none.
+          examples: ["/api/v1/pages/pg_7f3k2m9qx0ab/cover?version=3"]
         created_at: { $ref: "#/components/schemas/Timestamp" }
         updated_at: { $ref: "#/components/schemas/Timestamp" }
         deleted_at: { $ref: "#/components/schemas/TimestampOrNull" }
@@ -4554,6 +4660,24 @@ components:
             read: { type: boolean }
             edit: { type: boolean }
             manage: { type: boolean }
+    Paper:
+      type: string
+      enum: [a4, letter, slide]
+      description: |
+        `slide` is 13.33 × 7.5 inches, one slide per page. Default: `slide` for slide decks,
+        `a4` for other pages.
+    Pdf:
+      type: object
+      required: [state, version, paper, landscape, size, url]
+      properties:
+        state: { type: string, enum: [pending, ready, failed] }
+        version: { $ref: "#/components/schemas/VersionRef" }
+        paper: { $ref: "#/components/schemas/Paper" }
+        landscape: { type: boolean }
+        size: { type: [integer, "null"], minimum: 0 }
+        url:
+          type: [string, "null"]
+          description: Where to fetch it (`GET /pages/{page_id}/pdf?…`) once it is ready.
     Provenance:
       type: object
       description: |

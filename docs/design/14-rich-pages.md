@@ -59,12 +59,20 @@ Calls go over `postMessage` to the shell, which forwards them to the API with th
 
 ## 14.5 PDF export (v0.4)
 
-`awiki pdf <page>` → `POST /pages/:id/pdf { version, paper, landscape }` → job → Chromium prints the content-origin URL (with a service pass) → PDF stored as a blob, cached by `(version, options)`. Text stays selectable. Any reader can export.
+`awiki pdf <page> [--paper a4|letter|slide] [--landscape] [--out <file>]` → `POST /pages/:id/pdf { version, paper, landscape }` → job → Chromium prints the page as the content origin serves it → PDF stored as a blob, kept per version and options (`version_exports`). The same call says how far it is; `GET /pages/:id/pdf` gives the file. Text stays selectable, backgrounds are printed, and `@page` in the page's CSS wins over the paper size. Any reader can export.
+
+Slide decks print one slide per page on 13.33 × 7.5 in unless another paper is asked for.
 
 ## 14.6 Covers (v0.4)
 
-A `cover` job screenshots the first 1200×630 of each new version (Chromium), stored as an asset and used by link previews (§8.7) and lists. Pages can override with `<meta property="og:image" content="/assets/ast_…">`.
+A `cover` job screenshots the first 1200×630 of each new version (Chromium), stored as the version's export and used by link previews (§8.7) and lists (`Page.cover`). A page can name its own with `<meta property="og:image" content="/assets/ast_…">`; that works without Chromium. While a new version has no cover yet, lists show the one before. A version that is no longer live when its turn comes is skipped.
 
 ## 14.7 Headless Chromium
 
-Used for app text extraction, PDF, covers. Runs in the job worker, at most 2 concurrent pages (initial), each with a fresh incognito context, no network except the content origin and allowed external hosts, 15 s timeout. Absent Chromium, those features return `unavailable` and the rest of the server works.
+Used for app text extraction, PDF and covers, in the job worker (D47).
+
+- **Finding it**: `chromium` / `AWIKI_CHROMIUM` is a path, `off`, or unset: then the usual names (`chromium`, `google-chrome`, …) are looked up. Without one, PDFs answer `unavailable`, apps have no text, pages have no covers unless they name one, and the rest of the server works.
+- **Running it**: started when a job needs it and stopped after a minute without work; a fresh profile and a fresh context per page; 30 s per page.
+- **Network**: none. Every request of the page is answered by the server: the content origin from the same code that serves it, and `https:` addresses by a fetch that only connects to public IP addresses (hard rule 7 applies to the server's own network too). With `content.external = none` those fail as they do for readers.
+- **Sandbox**: pages run with the CSP `sandbox allow-scripts`, as in the reader, and Chromium's own sandbox is on. Where the container doesn't allow it, `chromium_sandbox = off` turns it off; run the server in a container of its own then.
+- **Settling**: a page counts as loaded when the network has been quiet for half a second, or after 10 s.

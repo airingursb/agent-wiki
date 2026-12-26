@@ -347,6 +347,20 @@ CREATE TABLE blob_uploads (                      -- files are sent ahead of the 
 );
 ```
 
+### PDFs and covers (v0.4)
+
+```sql
+CREATE TABLE version_exports (                   -- (0018, D47) made once per version and kind
+  version_id  TEXT NOT NULL REFERENCES versions(id),
+  kind        TEXT NOT NULL,                      -- cover | pdf:<paper>[:landscape]
+  sha256      TEXT NOT NULL REFERENCES blobs(sha256),
+  size        INTEGER NOT NULL,
+  mime        TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (version_id, kind)
+);
+```
+
 ### Events, jobs, idempotency
 
 ```sql
