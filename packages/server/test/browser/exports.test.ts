@@ -354,6 +354,15 @@ describe("the browser", () => {
     await c.close();
   });
 
+  it("notices a job aborted while it starts", async () => {
+    const c = new Chromium({ path: FAKE });
+    const stop = new AbortController();
+    const early = c.withPage({ url: "http://x.test/", signal: stop.signal, ...ok }, async () => 1);
+    stop.abort(new Error("timed out"));
+    await expect(early).rejects.toThrow("timed out");
+    await c.close();
+  });
+
   it("says why it did not start", async () => {
     const c = new Chromium({ path: "/bin/false" });
     await expect(

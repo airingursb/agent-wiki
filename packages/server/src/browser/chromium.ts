@@ -134,6 +134,8 @@ export class Chromium {
       };
       o.signal.addEventListener("abort", drop, { once: true });
       try {
+        // Aborted while the browser was starting: nothing told `drop`.
+        o.signal.throwIfAborted();
         const page = await this.open(cdp, browserContextId, o, stop.signal);
         return await use(page);
       } catch (err) {
@@ -172,6 +174,7 @@ export class Chromium {
       height: o.height ?? 900,
     });
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+    signal.throwIfAborted();
     signal.addEventListener("abort", () => cdp.forget(sessionId), { once: true });
     const send = (method: string, params?: Params) => cdp.send(method, params, sessionId);
 
