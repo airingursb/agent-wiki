@@ -47,3 +47,16 @@ The four done-when items of design §20.3, and the tests that check them. All ru
 | 4 | With embeddings off, search works (title and body) | Every test in `search.test.ts` runs without a provider; `semantic.test.ts` checks that a failing one leaves keyword results alone |
 
 The untrusted-text sweep (§16.4) covers `search`, `related`, `link`, `list --link`, `notifications`, `access pending`, `access decide` and `share-link ls`.
+
+# v0.4 acceptance: rich pages
+
+The four done-when items of design §20.4, and the tests that check them. All run in CI, the browser tests in real Chromium.
+
+| # | Checks | Tests |
+| --- | --- | --- |
+| 1 | A Vite build publishes with only the changed files uploaded the second time; the app runs in the sandbox and can't read app-origin cookies | `e2e/vite-app.spec.ts` (a real `vite build` and the built CLI: cookies, storage, the parent window and the API are all blocked); `packages/server/test/http/apps.test.ts` (both engines; also that knowing a hash gives nobody a file); `packages/cli/test/app-publish.test.ts` |
+| 2 | A deck of 10 slides presents full screen with speaker notes; a comment made while presenting is anchored to its slide | `e2e/slides.spec.ts` (full screen, the speaker's window in step, the stored anchor, and the same on a phone); `packages/reader/test/deck.test.ts` and `slides.test.ts` |
+| 3 | `awiki pdf` gives selectable text and the expected number of pages | `e2e/exports.spec.ts` (read back with `pdftotext` and `pdfinfo`: a 3-page report, a 10-slide deck); `packages/server/test/browser/exports.test.ts` (permissions, copies, a server without Chromium); `packages/cli/test/pdf-command.test.ts` |
+| 4 | The MCP tools pass the same fixtures as the CLI tests | `packages/cli/test/mcp.test.ts` runs one set of scenarios through the commands and through the tools, and checks that every flag is offered or left out on purpose |
+
+Two rules that this milestone puts to the test elsewhere: a page can't reach the server's own network while it is printed (`e2e/exports.spec.ts`), and picking a part of a page writes nothing until the person posts (D11: `packages/reader/test/page-menu.test.ts`).

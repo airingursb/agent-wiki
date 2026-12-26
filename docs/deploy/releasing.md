@@ -4,7 +4,7 @@ A release is a version tag on `main`. Pushing `vX.Y.Z` runs `.github/workflows/r
 
 1. checks that the tag matches the version in the package manifests, then runs lint, build and tests;
 2. packs the CLI (`scripts/pack-cli.mjs`), installs the tarball into a temp prefix and smoke-tests it (`scripts/npm-smoke.sh`), and publishes it to npm as `awiki` with [provenance](https://docs.npmjs.com/generating-provenance-statements);
-3. builds the server image for `linux/amd64` and `linux/arm64` and pushes it to `ghcr.io/airingursb/agent-wiki` as `X.Y.Z`, `X.Y` and `latest`;
+3. builds the server image for `linux/amd64` and `linux/arm64` and pushes it to `ghcr.io/great-asy/agent-wiki` as `X.Y.Z`, `X.Y` and `latest`;
 4. creates a GitHub release with generated notes once both are out.
 
 A tag with a suffix (`v0.2.0-rc.1`) is a pre-release: npm gets it under the `next` dist-tag, the image gets only its exact tag, and the GitHub release is marked as a pre-release.
