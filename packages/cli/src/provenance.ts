@@ -32,6 +32,7 @@ export interface ProvenanceInput {
   source?: string | undefined;
   hostname: string;
   paths: Paths;
+  client?: string | undefined;
 }
 
 /** Known agent session variables, checked in order. `AWIKI_AGENT_SESSION` wins. */
@@ -42,8 +43,9 @@ const AGENT_ENV: Array<[variable: string, name: string]> = [
   ["CURSOR_SESSION_ID", "cursor"],
 ];
 
-export function clientString(): string {
-  return `awiki/${VERSION} node/${process.versions.node} ${process.platform}-${process.arch}`;
+/** `awiki/…`, or `awiki-mcp/…` for `awiki mcp`: the server tells `via` from it (§7.6). */
+export function clientString(name = "awiki"): string {
+  return `${name}/${VERSION} node/${process.versions.node} ${process.platform}-${process.arch}`;
 }
 
 export function agentFromEnv(env: Env): Provenance["agent"] | undefined {
@@ -60,7 +62,7 @@ export function agentFromEnv(env: Env): Provenance["agent"] | undefined {
 }
 
 export async function collectProvenance(input: ProvenanceInput): Promise<Provenance> {
-  const provenance: Provenance = { client: clientString() };
+  const provenance: Provenance = { client: clientString(input.client) };
   const agent = agentFromEnv(input.env);
   if (agent) provenance.agent = agent;
   if (input.mode === "none") return provenance;

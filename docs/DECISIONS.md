@@ -423,6 +423,15 @@ All configurable (`limits.*`, §18.2).
   - **Quota**: an app's files count against its space together with assets, each file once however many versions have it.
 - Status: **proposed**.
 
+### D46. MCP server without an SDK
+
+- Context: §17.3 wants an MCP server over stdio. MCP's July 2026 revision dropped the `initialize` handshake, and clients of both kinds are in use. The official TypeScript SDK handles both; its server package brings `zod` and the OpenTelemetry API, and the 1.x one a dozen more.
+- **Decisions**:
+  - **Written by hand** (`packages/cli/src/mcp/server.ts`): newline-delimited JSON-RPC with six methods, for a server that only has tools. If we ever serve MCP over HTTP, with its sign-in rules, we take the SDK.
+  - **A tool is a command.** The call becomes a command line and runs through `run()` in the same process. So there is one implementation, and MCP can't be allowed more than the CLI.
+  - **Tool failures are results** (`isError`), protocol mistakes are JSON-RPC errors, as MCP asks.
+- Status: **proposed**.
+
 ### D23. Groups later
 
 - **Recommendation**: no groups in v0.x; grants are per user. A `groups` table with plugin-provided membership (e.g. chat groups, IdP groups) comes after v0.5.

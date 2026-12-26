@@ -2,6 +2,7 @@ import { VERSION } from "@awiki/core";
 import { ASSETS_HELP } from "./help-assets.js";
 import { HANDOFF_HELP } from "./help-handoff.js";
 import { MANAGE_HELP } from "./help-manage.js";
+import { MCP_HELP } from "./help-mcp.js";
 import { NOTIFICATIONS_HELP } from "./help-notifications.js";
 import { READ_HELP } from "./help-read.js";
 import { REVIEW_HELP } from "./help-review.js";
@@ -55,6 +56,7 @@ Commands:
   delete <page>      Move a page to the trash (--yes); restore <page> brings it back
   setup skills       Teach your coding agents to use awiki; setup hooks tells
                      them about threads handed to you when a session starts
+  mcp                The same operations as tools, for MCP clients
   server             Run the server (SQLite + disk by default, or Postgres);
                      server backup / server verify for backups and restore checks
 
@@ -170,6 +172,7 @@ Examples:
   ...REVIEW_HELP,
   ...SEARCH_HELP,
   ...SETUP_HELP,
+  ...MCP_HELP,
   ...SHARING_HELP,
   login: `Usage: awiki login <url> [--token <token>] [--scopes <list>] [--no-browser]
 

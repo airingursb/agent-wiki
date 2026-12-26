@@ -177,6 +177,7 @@ export async function publish(ctx: Ctx, args: ParsedArgs): Promise<Output> {
     source: file,
     hostname: ctx.io.hostname,
     paths: ctx.paths,
+    client: ctx.io.client,
   });
   const fields: Record<string, unknown> = app
     ? { manifest: app.manifest, provenance }

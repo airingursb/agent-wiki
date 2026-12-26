@@ -27,11 +27,13 @@ Each skill shows real commands with `--json`, the failure modes and recovery, an
 | `publish_page` | `awiki publish` (content inline or a file path) |
 | `get_page`, `list_pages`, `search_pages`, `related_pages` | `get`, `list`, `search`, `related` |
 | `read_page` | `read [--section] [--data]` |
-| `list_comments`, `add_comment`, `resolve_thread` | `comments`, `comment` |
+| `list_comments`, `add_comment`, `resolve_thread` | `comments`, `comment`, `comment --resolve` |
 | `watch_handoffs`, `update_handoff` | `watch --once`, `handoff …` |
 | `share_page`, `grant_access` | `share`, `grant` |
 
-Tool descriptions are generated from the same help text source as the CLI, so they cannot drift.
+Tool descriptions and parameters are generated from the CLI's help text and flag tables, so they cannot drift; a test fails when a command gets a flag that is neither offered nor left out on purpose. A tool call runs the command itself in the same process, with `--json`: results, errors and untrusted marking are the CLI's. The result is both `structuredContent` and text; a failed command is a result with `isError: true` holding the error object, so the model can act on `hint` and `next`. Deleting is not offered.
+
+It speaks MCP revision 2026-07-28 (no handshake) and the `initialize` handshake of 2025-11-25 and earlier, which many clients still use (D46). Published versions get `via: mcp` (§7.6).
 
 ## 17.4 Hooks (v0.3)
 

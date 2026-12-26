@@ -1,4 +1,5 @@
 import { homedir, hostname } from "node:os";
+import { createInterface } from "node:readline";
 import { AwikiError, VERSION } from "@awiki/core";
 import { type FlagSpec, parseArgs } from "./args.js";
 import { ACCESS_FLAGS, access } from "./commands/access.js";
@@ -41,6 +42,7 @@ import {
   UNGRANT_FLAGS,
   ungrant,
 } from "./commands/manage.js";
+import { MCP_FLAGS, mcp } from "./commands/mcp.js";
 import { NOTIFICATIONS_FLAGS, notifications } from "./commands/notifications.js";
 import { PUBLISH_FLAGS, publish } from "./commands/publish.js";
 import { PULL_FLAGS, pull } from "./commands/pull.js";
@@ -131,6 +133,7 @@ export const COMMANDS: Record<string, { flags: FlagSpec; run: Command }> = {
   restore: { flags: RESTORE_FLAGS, run: restore },
   hook: { flags: HOOK_FLAGS, run: hook },
   setup: { flags: SETUP_FLAGS, run: setup },
+  mcp: { flags: MCP_FLAGS, run: mcp },
   server: { flags: SERVER_FLAGS, run: server },
 };
 
@@ -149,6 +152,8 @@ export function defaultIo(): Io {
       for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
       return Buffer.concat(chunks).toString("utf8");
     },
+    stdinLines: () =>
+      createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY }),
     log: (line) => process.stderr.write(`${line}\n`),
     ...(process.stdin.isTTY ? { promptSecret, confirm } : {}),
     openUrl: () => {},

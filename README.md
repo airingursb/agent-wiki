@@ -167,7 +167,7 @@ The binary is `awiki`. Conventions that hold for every command:
                                      └──────────────┘ └─────────────────────┘
 ```
 
-- **One TypeScript monorepo** (pnpm workspaces): `cli`, `server`, `reader` (browser UI), `core` (types, selectors, rendition, shared by all), `mcp`, `skills`.
+- **One TypeScript monorepo** (pnpm workspaces): `cli` (with the MCP server), `server`, `reader` (browser UI), `core` (types, selectors, rendition, shared by all), `skills`.
 - **Storage.** Metadata in SQLite by default, Postgres for multi-instance deployments; same SQL, one migration set. Version bodies and assets are content-addressed blobs on local disk or any S3-compatible store; the DB only holds pointers.
 - **Search.** SQLite FTS5 / Postgres full-text for keyword search, with Chinese, Japanese and Korean text split so that two characters are enough to find a page. Semantic search is optional and off by default: it needs an embeddings model, local or hosted, and [sends it the text of every page](docs/deploy/semantic-search.md).
 - **Rendering.** Author content is never injected into the platform's DOM. The reader shell (top bar, TOC, comments, presence) wraps the page in a sandboxed iframe served from a separate content origin. Selection and element anchors cross the boundary through `postMessage`.

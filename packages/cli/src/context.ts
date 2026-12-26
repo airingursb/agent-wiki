@@ -16,6 +16,10 @@ export interface Io {
   sleep: (ms: number) => Promise<void>;
   now: () => number;
   readStdin: () => Promise<string>;
+  /** Stdin line by line, for `awiki mcp`. */
+  stdinLines?: () => AsyncIterable<string>;
+  /** The program name in provenance and `User-Agent`; default `awiki`. */
+  client?: "awiki-mcp";
   /** Asks for a secret on a terminal without echoing it. Absent when stdin isn't a TTY. */
   promptSecret?: (label: string) => Promise<string>;
   /** Asks a yes/no question on a terminal. Absent when stdin isn't a TTY. */
@@ -83,7 +87,7 @@ export async function clientFor(
     token: resolved,
     fetch: ctx.io.fetch,
     sleep: ctx.io.sleep,
-    userAgent: clientString(),
+    userAgent: clientString(ctx.io.client),
   });
 }
 
