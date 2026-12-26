@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<head><title>How a page is served</title></head>
+<body>
+<h1>How a page is served</h1>
+<pre class="mermaid">
+  flowchart LR
+    A[请求] --> B{In the cache?}
+    B -- yes --&gt; C[Send<br>page]
+</pre>
+<div class="mermaid wide">sequenceDiagram
+Ann->>Bo: hello</div>
+<div data-awiki-mermaid>pie
+"a" : 1</div>
+<pre><code class="language-mermaid">flowchart LR
+  shown --> as code</code></pre>
+<div class="mermaid"><svg><text>drawn already</text></svg></div>
+</body>
+</html>

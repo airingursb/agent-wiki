@@ -1,5 +1,6 @@
 import { type ChildNode, type Element, isTag, isText } from "domhandler";
 import { parseDocument } from "htmlparser2";
+import { diagramSource, isDiagram } from "../diagrams.js";
 import type { Rendition, RenditionCheck, RenditionData } from "./types.js";
 
 const SKIP = new Set([
@@ -95,7 +96,7 @@ function collapse(s: string): string {
 }
 
 function isBlock(n: ChildNode): boolean {
-  return isTag(n) && (BLOCK.has(n.name) || SKIP.has(n.name));
+  return isTag(n) && (BLOCK.has(n.name) || SKIP.has(n.name) || isDiagram(n));
 }
 
 /** Scans the whole tree once for things the walk does not visit (scripts, JSON, graphics). */
@@ -228,6 +229,10 @@ function blocks(nodes: ChildNode[], ctx: Ctx): string[] {
 
 function block(el: Element, ctx: Ctx): string[] {
   if (SKIP.has(el.name)) return [];
+  if (isDiagram(el)) {
+    const source = diagramSource(el);
+    return source ? [fence(source, "mermaid")] : [];
+  }
   const heading = /^h([1-6])$/.exec(el.name);
   if (heading) {
     const t = paragraph(inline(el.children, ctx))?.replace(/\\\n/g, " ");
@@ -272,10 +277,13 @@ function fenced(pre: Element): string {
   const code = pre.children.find((c): c is Element => isTag(c) && c.name === "code");
   const lang =
     /(?:^|\s)(?:language|lang)-([\w+-]+)/.exec(code ? (attr(code, "class") ?? "") : "")?.[1] ?? "";
-  const text = textOf(pre.children).replace(/^\n/, "").replace(/\s+$/, "");
+  return fence(textOf(pre.children).replace(/^\n/, "").replace(/\s+$/, ""), lang);
+}
+
+function fence(text: string, lang: string): string {
   const longest = Math.max(2, ...(text.match(/`{3,}/g) ?? []).map((m) => m.length));
-  const fence = "`".repeat(longest + 1);
-  return `${fence}${lang}\n${text}\n${fence}`;
+  const marks = "`".repeat(longest + 1);
+  return `${marks}${lang}\n${text}\n${marks}`;
 }
 
 function list(el: Element, ctx: Ctx): string[] {

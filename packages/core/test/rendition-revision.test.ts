@@ -40,6 +40,7 @@ const FIXTURES: Array<[name: string, kind: PageKind]> = [
   ["h1-title.html", "html"], // title from <h1>; ld+json; generated json-/table- ids; lang- class
   ["scripted.html", "html"], // script_generated; invalid_json_data with a generated id; <svg>
   ["empty.html", "html"], // empty + no_title
+  ["diagrams.html", "html"], // every form of a Mermaid diagram, one shown as code, one drawn already
 ];
 
 /** The sha256 of every fixture's full rendition: title, Markdown, data and checks. */

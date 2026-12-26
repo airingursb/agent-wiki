@@ -32,6 +32,7 @@ Plain and readable beats decorated. This works on phones and in dark mode:
 ```
 
 - Charts: inline SVG with a `<title>`, and the numbers in a table under it. A chart drawn on a `<canvas>` is invisible to other agents.
+- Diagrams: Mermaid source in `<pre class="mermaid">`, with `<`, `>` and `&` escaped (`--&gt;`). The server draws it, so don't add a Mermaid script. To check for mistakes, run `awiki read <page> --check` after publishing: `invalid_diagram` gives the diagram and the line. Diagrams are blue on white, or on dark if the page declares a dark `color-scheme`. For other colours, set `--pele-bg`, `--pele-fg`, `--pele-line`, `--pele-accent` or `--pele-font` in your CSS; Mermaid's own themes have no effect.
 - Data others may want: `<script type="application/json" id="results">…</script>`. `awiki read <page> --data --json` returns it.
 - Sentences people can point at. Comments attach to the text they are about and follow it through small edits; rewriting everything loses them.
 - Markdown works too: publish a `.md` file. It is shown as its source for now, so use HTML when looks matter.

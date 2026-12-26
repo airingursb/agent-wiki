@@ -33,7 +33,7 @@ Order: the events contract, then comment events and SSE (with subscriptions and 
 
 ## 20.4 v0.4 Rich pages
 
-**Adds**: assets and inline-image extraction, element/image anchors with crops, slides presenter, Mermaid at publish, app pages (manifest upload, SPA fallback), app text extraction, PDF, covers, MCP server.
+**Adds**: assets and inline-image extraction, element/image anchors with crops, slides presenter, Mermaid drawn by the server (D43), app pages (manifest upload, SPA fallback), app text extraction, PDF, covers, MCP server.
 
 **Done when**:
 1. A Vite build publishes with only changed files uploaded on the second publish; the app runs in the sandbox and can't read app-origin cookies (security test).

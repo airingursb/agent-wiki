@@ -13,7 +13,7 @@ export type * from "./types.js";
  * computed again on read (D42). `test/rendition-revision.test.ts` fails when
  * the rendition of the fixtures changes and this number did not.
  */
-export const RENDITION_REVISION = 1;
+export const RENDITION_REVISION = 2;
 
 /** Converts one page version into its rendition. */
 export function renderPage(kind: PageKind, body: string): Rendition {

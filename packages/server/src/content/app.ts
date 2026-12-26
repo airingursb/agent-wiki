@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { appOrigin, passKey } from "../config.js";
+import { diagrams } from "../diagrams/index.js";
 import type { AppDeps } from "../http/env.js";
 import { escapeHtml } from "../http/html.js";
 import { readCtx } from "../store/tx.js";
@@ -106,7 +107,8 @@ export function createContentApp(deps: AppDeps): Hono {
       // Web app bundles are v0.4 (§14.4): the manifest is not a page.
       return c.text("Not found", 404);
     }
-    const html = version.kind === "md" ? markdownDocument(text, version.title) : text;
+    const html =
+      version.kind === "md" ? markdownDocument(text, version.title) : await diagrams.render(text);
     c.header("Content-Type", "text/html; charset=utf-8");
     // The pass names one immutable version (§8.6).
     c.header("Cache-Control", "private, max-age=600, immutable");

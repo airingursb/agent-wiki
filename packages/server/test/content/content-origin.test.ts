@@ -405,6 +405,24 @@ for (const engine of ENGINES) {
       expect(spoofed.status).toBe(429);
     });
 
+    it("draws Mermaid diagrams, without changing what is stored", async () => {
+      const o = await owner();
+      const html =
+        '<h1>Flow</h1><pre class="mermaid">flowchart LR\nA[请求] --&gt; B</pre><p>End</p>';
+      const { page, version } = await publish({
+        ownerId: o.user.id,
+        spaceId: o.space.id,
+        body: html,
+      });
+      const res = await call("POST", `/api/v1/pages/${page.id}/passes`, { token: o.token });
+      const got = await fetchContent(res.json.url);
+      expect(got.text).toMatch(/<h1>Flow<\/h1><style [\s\S]*<figure class="awiki-diagram">.*<svg /);
+      expect(got.text).toContain("</figure><p>End</p>");
+      expect(got.text).not.toContain('<pre class="mermaid">');
+      const stored = await blobs.get(version.body_sha256);
+      expect(new TextDecoder().decode(stored ?? new Uint8Array())).toBe(html);
+    });
+
     it("renders Markdown pages escaped inside an HTML document", async () => {
       const o = await owner();
       const { page } = await publish({
