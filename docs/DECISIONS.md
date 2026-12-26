@@ -443,6 +443,16 @@ All configurable (`limits.*`, §18.2).
   - **Not in the default Docker image** (it adds about 400 MB); `--build-arg CHROMIUM=1` builds one with it.
 - Status: **proposed**.
 
+### D48. Pictures of what a comment is about come from the server's browser
+
+- Context: an agent that reads "this bar looks wrong" on an area of a chart needs to see the area. §11.2 planned a `crop` in the anchor: an asset the reader uploads with the comment. The page runs in a frame with an opaque origin, so neither the shell nor the bridge can read its pixels; only the area of an image that is an asset could be cropped that way, and people who may only comment would need to upload to someone else's page.
+- **Decisions**:
+  - **The server makes the picture from the anchor**, with the browser it already has for PDFs (D47). It works for elements, images from anywhere and slides, for comments made by agents too, and nothing has to be sent with the comment.
+  - **On request, once.** Most threads are read as text. The picture shows the version the comment was made on, so it never goes stale; it is kept in `version_exports` as `crop:<comment>`.
+  - **The anchor stays as it was**: no `crop` field.
+  - **Without Chromium** the CLI saves the whole image when it is an asset, and the area is in the anchor as before.
+- Status: **proposed**.
+
 ### D23. Groups later
 
 - **Recommendation**: no groups in v0.x; grants are per user. A `groups` table with plugin-provided membership (e.g. chat groups, IdP groups) comes after v0.5.

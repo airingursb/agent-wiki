@@ -98,6 +98,7 @@ An in-process queue backed by a `jobs` table (so jobs survive restarts and can b
 | `render` | new version | Markdown rendition → blob, `renditions` row (§13.1) |
 | `index` | new version, rename, upgrade | Search index rows (§13.2). Runs without a queue: it compares `search_pages` with the live pages (D39) |
 | `cover` | new version (if Chromium) | Screenshot of the first screen → asset (§14.6) |
+| `crop` | `awiki comments --images` | Photograph what a comment is about, cache by comment (§11.4) |
 | `pdf` | `awiki pdf` | Print with Chromium, cache by version (§14.5) |
 | `kb-sync` | page change in a mounted scope | Bumps the change feed cursor (§13.5) |
 | `webhook` | outbox event | Deliver with retries (§15.3) |

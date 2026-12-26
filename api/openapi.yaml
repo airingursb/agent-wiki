@@ -1144,6 +1144,62 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Internal" }
 
+  /comments/{comment_id}/crop:
+    post:
+      tags: [comments]
+      operationId: requestCrop
+      summary: Make a picture of what a thread is about
+      description: |
+        `canRead` (§11.4, D48). For threads anchored to an element, an image, an area of an image
+        or a slide: a headless browser on the server opens the version the comment was made on and
+        photographs that part. Safe to repeat: call it again until `state` is not `pending`, then
+        fetch `url`. A reply id stands for its thread. `invalid_argument` with
+        `details.reason: "no_crop"` for threads on text or on the whole page.
+
+        A server without Chromium answers `503 unavailable`, `details.dependency: "chromium"`.
+        CLI `awiki comments <page> --images <dir>`.
+      parameters:
+        - $ref: "#/components/parameters/CommentPath"
+      responses:
+        "200":
+          description: "`ready`, or `failed`: it could not be found on the page."
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Crop" }
+        "202":
+          description: "`pending`: being made."
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Crop" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      tags: [comments]
+      operationId: getCrop
+      summary: The picture of what a thread is about
+      description: "`canRead`. What `POST` made; `404` when there is none yet."
+      parameters:
+        - $ref: "#/components/parameters/CommentPath"
+      responses:
+        "200":
+          description: The picture.
+          headers: { X-Request-Id: { $ref: "#/components/headers/XRequestId" } }
+          content:
+            image/png: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "500": { $ref: "#/components/responses/Internal" }
+
   /comments/{comment_id}/resolve:
     post:
       tags: [comments]
@@ -4678,6 +4734,17 @@ components:
         url:
           type: [string, "null"]
           description: Where to fetch it (`GET /pages/{page_id}/pdf?…`) once it is ready.
+    Crop:
+      type: object
+      required: [state, comment, version, size, url]
+      properties:
+        state: { type: string, enum: [pending, ready, failed] }
+        comment: { $ref: "#/components/schemas/CommentId" }
+        version: { $ref: "#/components/schemas/VersionRef" }
+        size: { type: [integer, "null"], minimum: 0 }
+        url:
+          type: [string, "null"]
+          description: Where to fetch it (`GET /comments/{comment_id}/crop`) once it is ready.
     Provenance:
       type: object
       description: |

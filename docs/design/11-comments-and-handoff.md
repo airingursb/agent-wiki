@@ -33,7 +33,7 @@ Anchors follow the W3C Web Annotation selectors so they are stable and tool-frie
 | `page` | — | Comment on the whole page |
 | `text` | `quote {exact, prefix, suffix}` (≤ 32 chars of context each), `position {start, end}` in the document's text content, `heading` (nearest heading) | Selecting text |
 | `element` | `css` (a short unique selector), `text` (first 120 chars of the element's text), `tag`, `rect` as fractions of the document size, `heading` | Comment mode: click or drag over an element (cards, table rows, sections) |
-| `image` | `src` (asset id or URL), `rect {x, y, w, h}` as fractions of the image, `crop` (asset id of a cropped screenshot, v0.4) | Click or drag on an image |
+| `image` | `src` (asset id or URL), `rect {x, y, w, h}` as fractions of the image | Click or drag on an image |
 | `slide` | `index`, plus an optional nested anchor | Comment while presenting |
 
 ## 11.3 Re-anchoring across versions
@@ -53,12 +53,12 @@ Orphaned threads are listed under "No longer found in this version" with the quo
 `awiki comments <page> --json` returns threads with:
 
 - the anchor turned into words: `"on text \"p99 latency dropped by 18%\" under heading \"Summary\""`, `"on element <tr> \"eu | west 15\" under heading \"Numbers\""`, `"on region 40%×20% at (10%, 55%) of image ast_…"`;
-- with `--images <dir>`: crops saved locally, path included;
+- with `--images <dir>`: a picture of each commented element, image area or slide saved there, path included (below);
 - `found_in_live`: whether it is still in the live version (§11.3);
 - with `--file report.html`: for text, element and image anchors, the line range in the local source file that most likely contains it, as `source: { file, lines: { start, end } }`, or null;
 - every body and quote wrapped as untrusted (§16.4).
 
-`--images` comes with image comments (v0.4).
+**Pictures** (v0.4, D48): `POST /comments/:id/crop` makes one, the way PDFs are made (§14.5): the server's browser opens the version the comment was made on, finds the anchor by the rules of §11.3 (exact match only) and photographs it, with a little margin; an area of an image comes at the image's own resolution. `GET /comments/:id/crop` gives the PNG. It is made when someone asks for it, not when the comment is written. Without Chromium, `awiki comments --images` saves the whole image for comments on an asset, says so (`picture.part: "whole"`), and leaves out the others.
 
 ## 11.5 Handoffs
 

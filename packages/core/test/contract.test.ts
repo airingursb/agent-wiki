@@ -149,6 +149,8 @@ describe("route contract", () => {
     "POST /blobs:check",
     "PUT /blobs/{sha256}",
     // v0.4 PDF and covers contract (D47)
+    "POST /comments/{comment_id}/crop",
+    "GET /comments/{comment_id}/crop",
     "POST /pages/{page_id}/pdf",
     "GET /pages/{page_id}/pdf",
     "GET /pages/{page_id}/cover",
