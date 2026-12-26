@@ -190,13 +190,54 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
     if (id) post({ type: "thread-click", id });
   });
 
+  // ── scrolling to a thread ──
+  /**
+   * The thread the shell asked for, until the reader moves the page. A scroll
+   * made while the page is still loading can be lost or left behind by what
+   * loads above it, so it is checked again as the page settles.
+   */
+  let aim: string | null = null;
+  const letGo = () => {
+    aim = null;
+  };
+  for (const type of ["wheel", "touchstart", "pointerdown", "keydown"])
+    win.addEventListener(type, letGo, { passive: true, capture: true });
+  const boxOf = (id: string | null) => {
+    const f = found.find((x) => x.id === id);
+    return (f?.range ?? f?.el)?.getBoundingClientRect();
+  };
+  const scrollToThread = (box: DOMRect) =>
+    win.scrollTo({ top: Math.max(0, box.top + win.scrollY - win.innerHeight / 3) });
+  /** Scrolls to the thread again if it isn't on screen any more. */
+  const keepAim = () => {
+    const box = aim === null ? undefined : boxOf(aim);
+    if (box && (box.bottom <= 0 || box.top >= win.innerHeight)) scrollToThread(box);
+  };
+  /** Checks again shortly after a scroll, then stops minding it once the page has loaded. */
+  const settle = (delays: number[]) => {
+    const [next, ...rest] = delays;
+    if (next === undefined) {
+      if (doc.readyState === "complete") letGo();
+      return;
+    }
+    win.setTimeout(() => {
+      keepAim();
+      if (aim !== null) settle(rest);
+    }, next);
+  };
+  if (doc.readyState !== "complete")
+    win.addEventListener("load", () => settle([0, 300, 700]), { once: true });
+
   let relocate = 0;
   return {
     /** After layout changes: positions move, so report them again. */
     onResize() {
       if (!items.length) return;
       win.clearTimeout(relocate);
-      relocate = win.setTimeout(locate, 200);
+      relocate = win.setTimeout(() => {
+        locate();
+        keepAim();
+      }, 200);
     },
     /** Handles a shell message; returns false for messages that aren't about comments. */
     handle(d: Record<string, unknown>): boolean {
@@ -211,9 +252,12 @@ export function startComments(win: Window, post: (msg: Record<string, unknown>) 
       if (d.type === "focus") {
         active = typeof d.id === "string" ? d.id : null;
         paint();
-        const f = found.find((x) => x.id === active);
-        const box = (f?.range ?? f?.el)?.getBoundingClientRect();
-        if (box) win.scrollTo({ top: Math.max(0, box.top + win.scrollY - win.innerHeight / 3) });
+        const box = boxOf(active);
+        aim = box ? active : null;
+        if (box) {
+          scrollToThread(box);
+          settle([50, 300, 700]);
+        }
         return true;
       }
       if (d.type === "clear-selection") {
